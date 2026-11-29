@@ -41,11 +41,14 @@ function useAmarsoftPulse(enabled = true) {
     refetchInterval: 60_000,
     queryFn: async () => {
       const { start, end } = daysToRange(tripoliToday(), tripoliToday());
-      const [sync, deleted] = await Promise.all([
+      const [sync, deleted, missing] = await Promise.all([
         sb.from("amarsoft_sync_log").select("received_at").order("received_at", { ascending: false }).limit(1).maybeSingle(),
         sb.from("amarsoft_doc_events").select("trn_no", { count: "exact", head: true }).eq("trn_type", "RSL").eq("status", "D").gte("at", start).lt("at", end),
+        sb.rpc("stock_issues_recent"),
       ]);
-      return { lastSync: (sync.data?.received_at as string | undefined) ?? null, deletedToday: deleted.count ?? 0 };
+      const m = (missing.data ?? null) as { vanished: number; reports: number } | null;
+      return { lastSync: (sync.data?.received_at as string | undefined) ?? null, deletedToday: deleted.count ?? 0,
+        missing: (m?.vanished ?? 0) + (m?.reports ?? 0) };
     },
   });
 }
@@ -60,6 +63,11 @@ export default function ShopsHub() {
         {!!data?.deletedToday && (
           <Link to="/shops?tab=log" className="flex items-center gap-1 rounded-full border border-destructive bg-destructive/10 px-2.5 py-1 text-xs font-bold text-destructive">
             <AlertTriangle className="size-3.5 shrink-0" />انمسحت {data.deletedToday} فاتورة اليوم ←
+          </Link>
+        )}
+        {!!data?.missing && (
+          <Link to="/stock?tab=missing" className="flex items-center gap-1 rounded-full border border-destructive bg-destructive/10 px-2.5 py-1 text-xs font-bold text-destructive">
+            <AlertTriangle className="size-3.5 shrink-0" />{data.missing} قطعة اختفت من المخزون ولا تبلّغ عليها ←
           </Link>
         )}
       </div>

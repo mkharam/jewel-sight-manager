@@ -1,0 +1,137 @@
+// «شيّك قطعة»: الموظف يكتب ولا يمسح باركود القطعة قبل ما يقول للزبون «تمام» — ولو أمارسوفت قاله «No Stock»
+// يعرف السبب فوراً (مستند إدخالها انمسح، في فرع ثاني، متباعة قبل…) وشن يدير، ويبلّغ الإدارة بضغطة.
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Loader2, ScanLine, Search, Send } from "lucide-react";
+import { toast } from "sonner";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import TagScanDialog from "@/components/TagScanDialog";
+import { sb, branchLabel, BRANCH_NAMES, formatTripoli } from "@/lib/amarsoft";
+import { REASONS, TONE, verdict, machineLabel, whenTripoli, NOTE_STATUS, type CheckResult } from "@/lib/stockIssues";
+
+const BRANCHES = Object.keys(BRANCH_NAMES).filter((b) => b !== "04");
+
+export default function PieceCheck({ initialTag = "" }: { initialTag?: string }) {
+  const qc = useQueryClient();
+  const [input, setInput] = useState(initialTag);
+  const [tag, setTag] = useState(initialTag);
+  const [scan, setScan] = useState(false);
+  const [branch, setBranch] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  useEffect(() => { if (initialTag) { setInput(initialTag); setTag(initialTag); } }, [initialTag]);
+
+  const q = useQuery({
+    queryKey: ["stock-tag-check", tag],
+    enabled: tag.replace(/\D/g, "").length >= 5 || tag.trim().length >= 3,
+    queryFn: async () => {
+      const { data, error } = await sb.rpc("stock_tag_check", { p_tag: tag });
+      if (error) throw error;
+      return data as CheckResult;
+    },
+  });
+  const r = q.data;
+  const here = branch ?? r?.my_branch ?? null;
+  const v = r ? verdict(r, here) : null;
+  const info = v ? REASONS[v] : null;
+  const row = r?.stock.find((s) => s.in_stock) ?? r?.stock[0];
+
+  const report = useMutation({
+    mutationFn: async () => {
+      const { error } = await sb.from("stock_issue_reports").insert({ tag: r!.tag, branch_code: here, note: note.trim() || null });
+      if (error) throw error;
+    },
+    onSuccess: () => { toast.success("وصل البلاغ للإدارة"); setNote(""); qc.invalidateQueries({ queryKey: ["stock-tag-check", tag] }); qc.invalidateQueries({ queryKey: ["stock-issues"] }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const go = () => setTag(input.trim());
+
+  return (
+    <div className="space-y-3">
+      <Card className="p-3 space-y-2">
+        <p className="font-bold">شيّك قطعة</p>
+        <p className="text-xs text-muted-foreground">اكتب ولا امسح باركود القطعة — يقولك موجودة في أمارسوفت ولا لا، وليش لو مش موجودة، وشن تدير.</p>
+        <div className="flex gap-1.5">
+          <Input inputMode="numeric" dir="ltr" placeholder="مثلاً 03001880" value={input} onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && go()} className="h-11 text-lg tabular-nums" />
+          <Button className="h-11 shrink-0" onClick={go}><Search className="size-4" /></Button>
+          <Button className="h-11 shrink-0" variant="outline" onClick={() => setScan(true)} aria-label="مسح بالكاميرا"><ScanLine className="size-4" /></Button>
+        </div>
+        {!r?.my_branch && (
+          <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
+            <span className="shrink-0 self-center text-xs text-muted-foreground">أنت في:</span>
+            {BRANCHES.map((b) => <Button key={b} size="sm" variant={branch === b ? "default" : "outline"} className="h-7 shrink-0 text-xs" onClick={() => setBranch(b)}>{branchLabel(b)}</Button>)}
+          </div>
+        )}
+      </Card>
+      {scan && <TagScanDialog onDetect={(t) => { setScan(false); setInput(t); setTag(t); }} onClose={() => setScan(false)} />}
+
+      {q.isFetching && !r && <div className="flex justify-center py-8"><Loader2 className="size-6 animate-spin text-primary" /></div>}
+      {q.error && <Card className="p-3 text-sm text-destructive">ما قدرناش نشيّكوا: {(q.error as Error).message}</Card>}
+
+      {r && info && (
+        <>
+          <Card className={`border-2 p-3 space-y-1.5 ${TONE[info.tone]}`}>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-lg font-black tabular-nums" dir="ltr">{r.tag}</p>
+              <span className="text-sm font-bold">{info.label}</span>
+            </div>
+            {row && <p className="text-sm">{row.type ?? "—"} · عيار {row.karat ?? "—"} · {row.grams_in} جم · دخلت {row.received_on ?? "—"}</p>}
+            <p className="text-sm">{info.why}</p>
+            {v === "elsewhere" && <p className="text-sm font-semibold">أمارسوفت يقول هي في: {r.stock.filter((s) => s.in_stock).map((s) => branchLabel(s.branch)).join("، ")}</p>}
+            <p className="text-sm"><b>شن تدير:</b> {info.fix}</p>
+            {v !== "in_stock" && <p className="text-xs">للزبون: «القطعة محتاجة تتسجّل من جديد في المنظومة، دقايق ونجهزوها» — وبلّغ الإدارة من تحت.</p>}
+            {r.note && <p className="text-xs">الإدارة: {NOTE_STATUS[r.note.status] ?? r.note.status}{r.note.note ? ` — ${r.note.note}` : ""}</p>}
+          </Card>
+
+          <Card className="p-3 space-y-2 text-sm">
+            <p className="font-bold">التفاصيل</p>
+            <div className="space-y-0.5">
+              <p className="text-xs font-semibold text-muted-foreground">في مخزون أمارسوفت</p>
+              {!r.stock.length && <p className="text-xs">ما فيش.</p>}
+              {r.stock.map((s, i) => (
+                <p key={i} className="text-xs">
+                  {branchLabel(s.branch)}: {s.in_stock ? <span className="text-emerald-700">موجودة ({s.grams} جم)</span> : <span className="text-red-600">مش موجودة (الوزن {s.grams})</span>}
+                  {s.sold_on && ` · مبيوعة ${s.sold_on}`}{s.changed_at && ` · تبدّلت ${whenTripoli(s.changed_at)}`}
+                </p>
+              ))}
+            </div>
+            <div className="space-y-0.5">
+              <p className="text-xs font-semibold text-muted-foreground">مستند إدخالها (TSF {Number(r.tag.slice(2)) || "—"})</p>
+              {!r.entry.length && <p className="text-xs">ما عندناش حركة عليه.</p>}
+              {r.entry.map((e, i) => (
+                <p key={i} className={`text-xs ${e.status === "D" ? "font-semibold text-red-600" : ""}`}>
+                  {e.status === "D" ? "انمسح" : e.status === "E" ? "تعدّل" : e.status === "A" ? "تزاد" : e.status} · {whenTripoli(e.at)} · {machineLabel(e.machine)}
+                </p>
+              ))}
+            </div>
+            <div className="space-y-0.5">
+              <p className="text-xs font-semibold text-muted-foreground">فواتير البيع</p>
+              {!r.invoices.length && <p className="text-xs">ما تباعتش ولا مرة.</p>}
+              {r.invoices.map((x, i) => (
+                <p key={i} className={`text-xs ${x.deleted ? "text-red-600" : ""}`}>
+                  فاتورة {x.no} · {branchLabel(x.branch)} · {x.seller ?? "—"} · {whenTripoli(x.at)}{x.grams != null && ` · ${x.grams} جم`}{x.deleted && " · انمسحت"}
+                </p>
+              ))}
+              {r.returns.map((x, i) => <p key={`r${i}`} className="text-xs text-emerald-700">رجوع: فاتورة {x.no} · {branchLabel(x.branch)} · {whenTripoli(x.at)}</p>)}
+            </div>
+            <p className="text-[11px] text-muted-foreground">آخر تحديث لمخزون أمارسوفت: {formatTripoli(r.stock_synced_at)}</p>
+          </Card>
+
+          {v !== "in_stock" && (
+            <Card className="p-3 space-y-2">
+              <p className="font-bold text-sm">بلّغ الإدارة</p>
+              {r.reports > 0 && <p className="text-xs text-muted-foreground">تبلّغ عليها {r.reports} مرة قبل.</p>}
+              <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة (اختياري): الزبون مستني، القطعة في الفترينة…" />
+              <Button className="w-full gap-1.5" disabled={report.isPending || !here} onClick={() => report.mutate()}>
+                <Send className="size-4" />{here ? `بلّغ — القطعة في ${branchLabel(here)}` : "اختار فرعك فوق"}
+              </Button>
+            </Card>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

@@ -7,6 +7,7 @@ import {
   Award, Layers, Scale, Building2, Wallet, TrendingUp, History, Link2, CalendarDays, CreditCard, ShoppingBag, Gem,
   Bell, Tags, ScanLine, Store, UserCheck, UsersRound, BriefcaseBusiness, type LucideIcon,
   SlidersHorizontal,
+  AlertTriangle,
 } from "lucide-react";
 import { normalizeAr } from "@/lib/arabic-search";
 
@@ -114,12 +115,14 @@ export const NAV: NavSection[] = [
       { to: "/pieces?tab=sets", label: "الأطقم الناقصة", hint: "أطقم بيعت منها قطعة", icon: Layers, roles: ALL, searchOnly: true, keywords: "طقم طاقم" },
       { to: "/pieces?tab=link", label: "ربط القطع بأمارسوفت", hint: "قطع التطبيق بلا رقم أمارسوفت", icon: Link2, roles: A, searchOnly: true, keywords: "باركود تاق" },
       { to: "/pieces?tab=manage", label: "إدارة القطع", hint: "تعديل وأرشفة القطع بالجملة", icon: ListChecks, roles: AS, searchOnly: true, keywords: "ارشيف تعديل بالجملة" },
+      { to: "/check", label: "شيّك قطعة", hint: "القطعة ما تتباعش في أمارسوفت؟ اعرف ليش وبلّغ الإدارة", icon: ScanLine, roles: ALL, keywords: "مفيش فستوك no stock باركود ما تتباعش موجودة امارسوفت" },
       { to: "/transfers", label: "التحويلات والطلبات", hint: "نقل قطع بين الفروع، وطلب قطعة نفدت", icon: ArrowLeftRight, roles: ALL, badgeKey: "requests", keywords: "تحويل نقل" },
       { to: "/transfers?tab=reorders", label: "إعادة الطلب", hint: "طلب قطعة نفدت من المورد", icon: PackagePlus, roles: ALL, badgeKey: "reorders", searchOnly: true, keywords: "مورد نفدت" },
       { to: "/watches", label: "الساعات", hint: "مخزون الساعات", icon: Watch, roles: ALL },
       { to: "/admin/repairs", label: "الصيانة", hint: "قطع الزبائن عند الفني", icon: Wrench, roles: AMS, keywords: "تصليح" },
       { to: "/stock", label: "المخزون والجرد", hint: "شن موجود في كل فرع، والجرد بالباركود", icon: Boxes, roles: AMS, keywords: "جرد مسح باركود امارسوفت" },
       { to: "/stock?tab=amarsoft", label: "مخزون الفروع", hint: "شن موجود في كل فرع من أمارسوفت", icon: Boxes, roles: AMS, searchOnly: true, keywords: "مخزون بضاعة موجود" },
+      { to: "/stock?tab=missing", label: "قطع مختفية", hint: "قطع في المحل وأمارسوفت يقول No Stock — السبب ومين", icon: AlertTriangle, roles: AMS, searchOnly: true, keywords: "مفيش فستوك no stock مختفية ناقصة مستند انمسح ما تتباعش" },
       { to: "/stock?tab=scan", label: "الجرد بالباركود", hint: "امسح القطع وقارن بمخزون أمارسوفت", icon: ScanLine, roles: AMS, searchOnly: true, keywords: "جرد مسح" },
       { to: "/stock?tab=appcount", label: "جرد قطع التطبيق", hint: "القطع المسجّلة في التطبيق", icon: ClipboardCheck, roles: AS, searchOnly: true },
       { to: "/stock?tab=app", label: "تقرير مخزون التطبيق", hint: "المخزون والحركة شهر بشهر", icon: ClipboardCheck, roles: A, searchOnly: true, keywords: "جرد شهري" },
