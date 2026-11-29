@@ -215,3 +215,15 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.stock_tag_search(text, int) from public, anon;
 grant execute on function public.stock_tag_search(text, int) to authenticated;
+
+-- قطعة انمسحت في الجرد (موجودة في المحل) وأمارسوفت يقول مبيوعة ولا مش موجودة = تطلع في «قطع مختفية» بروحها
+-- (مثلاً 05001533: تباعت في فاتورة 685 ورجعت من الزبون بلا فاتورة رجوع).
+do $do$
+declare d text := pg_get_functiondef('public.stock_issues()'::regprocedure);
+begin
+  if d ~ 'amarsoft_count_scans' then return; end if;
+  d := replace(d, $$    union select rep.t from rep$$,
+                  $$    union select rep.t from rep
+    union select distinct cs.tag from amarsoft_count_scans cs where not exists (select 1 from live where live.t = cs.tag)$$);
+  execute d;
+end $do$;
