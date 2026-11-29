@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { sb } from "@/lib/amarsoft";
+import { sb, sharedSalesmen, isSoloSeller } from "@/lib/amarsoft";
 
 type Row = {
   branch_code: string; branch_name: string; members: number; installed: number; bronze: number; silver: number; gold: number;
@@ -144,9 +144,10 @@ function StaffUsage({ days, names }: { days: number; names: Record<string, strin
     queryFn: async () => {
       const end = new Date();
       const start = new Date(end.getTime() - days * 86_400_000);
-      const { data, error } = await sb.rpc("loyalty_staff_report", { p_start: start.toISOString(), p_end: end.toISOString() });
+      const [{ data, error }, shared] = await Promise.all([
+        sb.rpc("loyalty_staff_report", { p_start: start.toISOString(), p_end: end.toISOString() }), sharedSalesmen()]);
       if (error) throw error;
-      return ((data ?? []) as StaffRow[]).filter((r) => r.sman && r.sales >= 3)
+      return ((data ?? []) as StaffRow[]).filter((r) => isSoloSeller(shared, r) && r.sales >= 3)
         .sort((a, b) => b.member_sales / b.sales - a.member_sales / a.sales || b.sales - a.sales);
     },
   });

@@ -8,7 +8,7 @@ import { Loader2, ClipboardList, SlidersHorizontal, Info } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { sb, periodDays, daysToRange, addDays, type Period } from "@/lib/amarsoft";
+import { sb, periodDays, daysToRange, addDays, type Period, sharedSalesmen, isSoloSeller } from "@/lib/amarsoft";
 import MarketRatesCard from "@/components/MarketRatesCard";
 
 type Raw = {
@@ -368,15 +368,16 @@ export default function StaffEval() {
     return { cur: daysToRange(from, to), prev: daysToRange(addDays(from, -len), addDays(from, -1)) };
   }, [period]);
   const fetchAll = async (r: { start: string; end: string }) => {
-    const [a, b, c, d, e] = await Promise.all([
+    const [a, b, c, d, e, shared] = await Promise.all([
       sb.rpc("amarsoft_staff_eval", { p_start: r.start, p_end: r.end, p_branch: null }),
       sb.rpc("amarsoft_staff_eval_extra", { p_start: r.start, p_end: r.end, p_branch: null }),
       sb.rpc("amarsoft_staff_eval_gold", { p_start: r.start, p_end: r.end, p_branch: null }),
       sb.rpc("amarsoft_customer_capture", { p_start: r.start, p_end: r.end }),
       sb.rpc("loyalty_staff_report", { p_start: r.start, p_end: r.end }),
+      sharedSalesmen(),
     ]);
     if (a.error) throw a.error;
-    return { rows: (a.data ?? []) as Raw[], extra: (b.data ?? []) as Extra[], gold: (c.data ?? []) as Gold[], capture: (d.data ?? []) as Capture[], loyal: e.error ? null : ((e.data ?? []) as Loyal[]) };
+    return { rows: (a.data ?? []) as Raw[], extra: (b.data ?? []) as Extra[], gold: (c.data ?? []) as Gold[], capture: (d.data ?? []) as Capture[], loyal: e.error ? null : ((e.data ?? []) as Loyal[]), shared };
   };
   const q = useQuery({ queryKey: ["staff-eval", period], queryFn: () => fetchAll(ranges.cur) });
   const qPrev = useQuery({ queryKey: ["staff-eval-prev", period], queryFn: () => fetchAll(ranges.prev) });
@@ -397,7 +398,7 @@ export default function StaffEval() {
   }, [q.data]);
 
   // الأشخاص أو الفروع، مع الفترة اللي قبلها، والنقاط محسوبة بين نفس المجموعة.
-  const build = (data: { rows: Raw[]; extra: Extra[]; gold: Gold[]; capture: Capture[]; loyal: Loyal[] | null } | undefined): { id: string; name: string; sub: string; m: M }[] => {
+  const build = (data: { rows: Raw[]; extra: Extra[]; gold: Gold[]; capture: Capture[]; loyal: Loyal[] | null; shared: Set<string> } | undefined): { id: string; name: string; sub: string; m: M }[] => {
     if (!data) return [];
     const key = (r: { branch_code: string; sman: string }) => `${r.branch_code}|${r.sman}`;
     if (level === "branches") {
@@ -407,7 +408,8 @@ export default function StaffEval() {
         return { id: code, name: rs[0].branch_name, sub: `${rs.length} بائع`, m: measure(rs, data.extra.filter((x) => x.branch_code === code), data.gold.filter((x) => x.branch_code === code), data.capture.filter((x) => keys.has(key(x))), data.loyal && data.loyal.filter((x) => x.branch_code === code)) };
       });
     }
-    return data.rows.filter((r) => branch === "all" || r.branch_code === branch).map((r) => ({
+    // البائعين: اللي باسم موظف واحد بس — البيعات المشتركة تبقى في مجموع الفرع (فوق).
+    return data.rows.filter((r) => (branch === "all" || r.branch_code === branch) && isSoloSeller(data.shared, r)).map((r) => ({
       id: key(r), name: r.salesman_name, sub: r.branch_name,
       m: measure([r], data.extra.filter((x) => key(x) === key(r)), data.gold.filter((x) => key(x) === key(r)), data.capture.filter((x) => key(x) === key(r)), data.loyal && data.loyal.filter((x) => key(x) === key(r))),
     }));

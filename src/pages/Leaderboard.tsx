@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useAuth, hasRole } from "@/hooks/useAuth";
-import { sb, periodDays, daysToRange, type Period } from "@/lib/amarsoft";
+import { sb, periodDays, daysToRange, type Period, sharedSalesmen, isSoloSeller } from "@/lib/amarsoft";
 
 type Row = {
   branch_code: string; branch_name: string | null; sman: string; salesman_name: string | null; profile_id: string | null;
@@ -29,9 +29,11 @@ const PERIODS: { key: Period; label: string }[] = [
 async function fetchBoard(period: Period, branch: string | null) {
   const { from, to } = periodDays(period);
   const { start, end } = daysToRange(from, to);
-  const { data, error } = await sb.rpc("amarsoft_leaderboard_v2", { p_start: start, p_end: end, p_branch: branch });
+  const [{ data, error }, shared] = await Promise.all([
+    sb.rpc("amarsoft_leaderboard_v2", { p_start: start, p_end: end, p_branch: branch }), sharedSalesmen()]);
   if (error) throw error;
-  return (data ?? []) as Row[];
+  // البيعات المشتركة («بيعة مشتركة»، «المحل»، اسمين) ما تدخلش في الترتيب.
+  return ((data ?? []) as Row[]).filter((r) => isSoloSeller(shared, r));
 }
 
 const nameOf = (r: Row) => r.salesman_name || r.sman;

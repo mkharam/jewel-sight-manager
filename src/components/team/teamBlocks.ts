@@ -12,7 +12,7 @@ import { matchPeople } from "@/lib/teamMatch";
 type EvalRow = { branch_code: string; branch_name: string; sman: string; salesman_name: string; invoices: number; grams: number; amount: number };
 type GoldRow = { branch_code: string; sman: string; valued_grams: number; amount_lyd: number; gold_lyd: number };
 type CapRow = { branch_code: string; sman: string; invoices: number; with_both: number };
-type Seller = { branch_code: string; sman: string; name: string; profile_id: string | null };
+type Seller = { branch_code: string; sman: string; name: string; profile_id: string | null; shared?: boolean };
 
 export type Sales = { grams: number; invoices: number; lyd: number; goldLyd: number; valuedLyd: number; capInv: number; capBoth: number };
 const noSales = (): Sales => ({ grams: 0, invoices: 0, lyd: 0, goldLyd: 0, valuedLyd: 0, capInv: 0, capBoth: 0 });
@@ -48,7 +48,7 @@ export function useTeamBlocks(from: string, to: string) {
         sb.rpc("amarsoft_staff_eval", { p_start: r.start, p_end: r.end, p_branch: null }),
         sb.rpc("amarsoft_staff_eval_gold", { p_start: r.start, p_end: r.end, p_branch: null }),
         sb.rpc("amarsoft_customer_capture", { p_start: r.start, p_end: r.end }),
-        sb.from("amarsoft_salesmen").select("branch_code,sman,name,profile_id"),
+        sb.from("amarsoft_salesmen").select("branch_code,sman,name,profile_id,shared"),
         sb.from("branches").select("id,code,name").eq("is_active", true),
         db.from("eval_staff").select("*, branch:branches(name)").order("name"),
         db.from("staff_evaluations").select("*").eq("month", month),
@@ -94,7 +94,9 @@ export function useTeamBlocks(from: string, to: string) {
     // التقييم (الشهر الحالي، من تقييمهم لبعض)
     const board = buildBoard(d.staff, d.evals, month, today);
     const people = board.people.map((p) => ({ id: p.id, name: p.name, branch_code: p.branch_id ? codeOf.get(p.branch_id) ?? null : null, profile_id: p.profile_id ?? null }));
-    const sellers = [...new Set([...sales.keys(), ...d.sellers.map((s) => k(s.branch_code, s.sman))])].map((key) => {
+    // البيعات المشتركة («بيعة مشتركة»، «المحل»، اسمين) ما تطلعش كبائع — مبيعاتها في مجموع الفرع بس.
+    const sharedKeys = new Set(d.sellers.filter((s) => s.shared).map((s) => k(s.branch_code, s.sman)));
+    const sellers = [...new Set([...sales.keys(), ...d.sellers.map((s) => k(s.branch_code, s.sman))])].filter((key) => !sharedKeys.has(key) && !/\|(null)?$/.test(key)).map((key) => {
       const [branch_code, sman] = key.split("|");
       const row = d.sellers.find((s) => s.branch_code === branch_code && s.sman === sman);
       return { branch_code, sman, name: sellerName.get(key) ?? row?.name ?? sman, profile_id: row?.profile_id ?? null };

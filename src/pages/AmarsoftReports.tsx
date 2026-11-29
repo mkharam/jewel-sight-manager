@@ -8,7 +8,7 @@ import { AlertTriangle, BarChart3, CalendarRange, Lightbulb, Loader2, TrendingDo
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { sb, periodDays, daysToRange, formatLD, formatGrams, formatTripoli, tripoliToday, type Period } from "@/lib/amarsoft";
+import { sb, periodDays, daysToRange, formatLD, formatGrams, formatTripoli, tripoliToday, type Period, sharedSalesmen, isSoloSeller } from "@/lib/amarsoft";
 
 type Overview = {
   branch_code: string; branch_name: string; invoices: number; returns: number; grams: number;
@@ -354,7 +354,10 @@ export default function AmarsoftReports() {
         sb.rpc("amarsoft_branch_overview", { p_start: pr.start, p_end: pr.end }),
         sb.rpc("amarsoft_daily", { p_start: trend.start, p_end: trend.end }),
         sb.rpc("amarsoft_sales_analytics", { p_start: r.start, p_end: r.end }),
-        sb.rpc("amarsoft_leaderboard_v2", { p_start: r.start, p_end: r.end }),
+        sb.rpc("amarsoft_leaderboard_v2", { p_start: r.start, p_end: r.end }).then(async (x: { data: Leader[] | null; error: unknown }) => {
+          const shared = await sharedSalesmen();
+          return { ...x, data: (x.data ?? []).filter((l) => isSoloSeller(shared, l as unknown as { branch_code: string; sman: string })) };
+        }),
         sb.rpc("amarsoft_suppliers", { p_start: from, p_end: to }),
         sb.from("expenses").select("amount").gte("expense_date", from).lte("expense_date", to).limit(2000),
         sb.from("amarsoft_sync_log").select("received_at").order("received_at", { ascending: false }).limit(1).maybeSingle(),

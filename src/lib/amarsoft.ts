@@ -55,3 +55,18 @@ export function formatTripoli(iso: string | null | undefined) {
     timeZone: TZ, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
   }).format(new Date(iso));
 }
+
+/** الحسابات المشتركة في أمارسوفت («بيعة مشتركة»، «المحل»، اسمين مع بعض): ما تدخلش في ترتيب البائعين —
+ *  الترتيب للبيعات اللي باسم موظف واحد بس. مبيعاتها تبقى محسوبة في مجموع الفرع. المفتاح «فرع|رقم البائع». */
+let sharedP: Promise<Set<string>> | null = null;
+export function sharedSalesmen(): Promise<Set<string>> {
+  sharedP ??= (async () => {
+    const { data, error } = await sb.from("amarsoft_salesmen").select("branch_code, sman").eq("shared", true);
+    if (error) { sharedP = null; return new Set<string>(); }
+    return new Set((data ?? []).map((r: { branch_code: string; sman: string }) => `${r.branch_code}|${r.sman}`));
+  })();
+  return sharedP;
+}
+/** بائع واحد حقيقي؟ (مش حساب مشترك، ومش فاتورة بلا بائع.) */
+export const isSoloSeller = (shared: Set<string>, r: { branch_code: string; sman: string | null }) =>
+  !!r.sman && !shared.has(`${r.branch_code}|${r.sman}`);
