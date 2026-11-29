@@ -8,9 +8,10 @@ import { Loader2, ClipboardList, SlidersHorizontal, Info } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { sb, periodDays, daysToRange, addDays, type Period, sharedSalesmen, isSoloSeller } from "@/lib/amarsoft";
+import { sb, periodDays, daysToRange, addDays, previousDays, type Period, sharedSalesmen, isSoloSeller } from "@/lib/amarsoft";
 import MarketRatesCard from "@/components/MarketRatesCard";
 import SalesHours from "@/components/staff/SalesHours";
+import MonthPicker from "@/components/MonthPicker";
 
 type Raw = {
   branch_code: string; branch_name: string; sman: string; salesman_name: string;
@@ -374,8 +375,8 @@ export default function StaffEval() {
   });
   const ranges = useMemo(() => {
     const { from, to } = periodDays(period);
-    const len = Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000) + 1;
-    return { cur: daysToRange(from, to), prev: daysToRange(addDays(from, -len), addDays(from, -1)) };
+    const p = previousDays(period);
+    return { cur: daysToRange(from, to), prev: daysToRange(p.from, p.to) };
   }, [period]);
   const fetchAll = async (r: { start: string; end: string }) => {
     const [a, b, c, d, e, shared] = await Promise.all([
@@ -441,6 +442,7 @@ export default function StaffEval() {
         <Tabs value={period} onValueChange={(v) => setPeriod(v as Period)}>
           <TabsList className="grid w-full grid-cols-3">{PERIODS.map((p) => <TabsTrigger key={p.key} value={p.key}>{p.label}</TabsTrigger>)}</TabsList>
         </Tabs>
+        {view !== "hours" && <div className="lg:col-span-2"><MonthPicker value={period} onChange={setPeriod} /></div>}
         <div className="flex gap-1">
           <Button size="sm" className="flex-1" variant={level === "staff" ? "default" : "outline"} onClick={() => setLevel("staff")}>البائعين</Button>
           <Button size="sm" className="flex-1" variant={level === "branches" ? "default" : "outline"} onClick={() => setLevel("branches")}>الفروع</Button>

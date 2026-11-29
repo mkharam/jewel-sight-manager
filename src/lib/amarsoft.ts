@@ -24,11 +24,36 @@ export function addDays(ymd: string, n: number) {
   return d.toISOString().slice(0, 10);
 }
 
-export type Period = "today" | "yesterday" | "week" | "month" | "year";
+/** «m:2026-10» = شهر بعينه (أكتوبر 2026) — باش كل صفحة تقدر تشوف أي شهر وتقارنه باللي قبله. */
+export type MonthPeriod = `m:${string}`;
+export type Period = "today" | "yesterday" | "week" | "month" | "year" | MonthPeriod;
+export const isMonthPeriod = (p: string): p is MonthPeriod => p.startsWith("m:");
+const lastOfMonth = (ym: string) => `${ym}-${String(new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate()).padStart(2, "0")}`;
+/** الشهر اللي قبل الشهر هذا (YYYY-MM). */
+export const prevMonth = (ym: string) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 2, 1)).toISOString().slice(0, 7);
+const AR_MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+export const monthName = (ym: string) => `${AR_MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
+/** آخر n شهور (الحالي أول) كـ YYYY-MM. */
+export function recentMonths(n = 12, now = new Date()) {
+  const cur = tripoliToday(now).slice(0, 7);
+  return Array.from({ length: n }, (_, i) => new Date(Date.UTC(+cur.slice(0, 4), +cur.slice(5, 7) - 1 - i, 1)).toISOString().slice(0, 7));
+}
+/** الفترة اللي قبلها للمقارنة: للشهر = الشهر اللي قبله كامل؛ لغيره = نفس عدد الأيام قبلها. */
+export function previousDays(p: Period, now = new Date()): { from: string; to: string } {
+  if (isMonthPeriod(p)) { const m = prevMonth(p.slice(2)); return { from: `${m}-01`, to: lastOfMonth(m) }; }
+  const { from, to } = periodDays(p, now);
+  const len = Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000) + 1;
+  return { from: addDays(from, -len), to: addDays(from, -1) };
+}
+export function periodLabel(p: Period) {
+  if (isMonthPeriod(p)) return monthName(p.slice(2));
+  return { today: "اليوم", yesterday: "أمس", week: "الأسبوع", month: "الشهر", year: "السنة" }[p];
+}
 
 /** نطاق تاريخي [from, to] بالأيام (شامل) — الأسبوع يبدأ السبت */
 export function periodDays(p: Period, now = new Date()): { from: string; to: string } {
   const today = tripoliToday(now);
+  if (isMonthPeriod(p)) { const ym = p.slice(2); const last = lastOfMonth(ym); return { from: `${ym}-01`, to: last < today ? last : today }; }
   if (p === "today") return { from: today, to: today };
   if (p === "yesterday") { const y = addDays(today, -1); return { from: y, to: y }; }
   if (p === "week") {

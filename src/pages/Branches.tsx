@@ -13,6 +13,7 @@ import { BranchCard } from "@/components/team/TeamCompare";
 import { useTeamBlocks } from "@/components/team/teamBlocks";
 import { monthLabel } from "@/lib/evaluation";
 import { sb, periodDays, daysToRange, formatLD, formatGrams, formatTripoli, tripoliToday, type Period } from "@/lib/amarsoft";
+import MonthPicker from "@/components/MonthPicker";
 
 type Overview = {
   branch_code: string; branch_id: string; branch_name: string; invoices: number; returns: number; tagged: number;
@@ -69,6 +70,7 @@ function PeriodTabs({ period, setPeriod }: { period: Sel; setPeriod: (p: Sel) =>
           <CalendarDays className="size-4" />يوم…
         </Button>
       </div>
+      <MonthPicker value={period} onChange={setPeriod} />
       {day && (
         <Card className="p-2 space-y-1.5">
           <div className="flex items-center gap-1.5">

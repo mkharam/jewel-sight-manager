@@ -6,8 +6,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2, UserCheck } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { addDays, daysToRange, periodDays, sb, tripoliToday } from "@/lib/amarsoft";
+import { addDays, daysToRange, periodDays, sb, tripoliToday, type MonthPeriod } from "@/lib/amarsoft";
 import { isMissingInDb } from "@/lib/goldMarket";
+import MonthPicker from "@/components/MonthPicker";
 
 type Row = {
   branch_code: string; branch_name: string; sman: string; salesman_name: string; is_store: boolean;
@@ -17,7 +18,7 @@ type Agg = { invoices: number; name: number; phone: number; both: number };
 const PERIODS = [
   { key: "week", label: "الأسبوع" }, { key: "month", label: "الشهر" }, { key: "3m", label: "3 شهور" },
 ] as const;
-type PeriodKey = (typeof PERIODS)[number]["key"];
+type PeriodKey = (typeof PERIODS)[number]["key"] | MonthPeriod;
 
 const sum = (rows: Row[]): Agg => rows.reduce((a, r) => ({
   invoices: a.invoices + Number(r.invoices), name: a.name + Number(r.with_name),
@@ -86,6 +87,7 @@ export default function CustomerCapture() {
             </button>
           ))}
         </div>
+        <MonthPicker value={period} onChange={(p) => setPeriod(p as PeriodKey)} />
       </Card>
 
       {q.isLoading ? (

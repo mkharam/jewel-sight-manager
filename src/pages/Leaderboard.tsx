@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useAuth, hasRole } from "@/hooks/useAuth";
 import { sb, periodDays, daysToRange, type Period, sharedSalesmen, isSoloSeller } from "@/lib/amarsoft";
+import MonthPicker from "@/components/MonthPicker";
 
 type Row = {
   branch_code: string; branch_name: string | null; sman: string; salesman_name: string | null; profile_id: string | null;
@@ -101,6 +102,7 @@ export default function Leaderboard() {
           {PERIODS.map((p) => <TabsTrigger key={p.key} value={p.key}>{p.label}</TabsTrigger>)}
         </TabsList>
       </Tabs>
+      <MonthPicker value={period} onChange={setPeriod} />
 
       {/* لوحة لكل فرع + لوحة لكل الفروع */}
       <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

@@ -8,7 +8,8 @@ import { AlertTriangle, BarChart3, CalendarRange, Lightbulb, Loader2, TrendingDo
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { sb, periodDays, daysToRange, formatLD, formatGrams, formatTripoli, tripoliToday, type Period, sharedSalesmen, isSoloSeller } from "@/lib/amarsoft";
+import { sb, periodDays, daysToRange, formatLD, formatGrams, formatTripoli, tripoliToday, isMonthPeriod, previousDays, prevMonth, monthName, type Period, sharedSalesmen, isSoloSeller } from "@/lib/amarsoft";
+import MonthPicker from "@/components/MonthPicker";
 
 type Overview = {
   branch_code: string; branch_name: string; invoices: number; returns: number; grams: number;
@@ -25,10 +26,12 @@ const PERIODS: { key: Period; label: string }[] = [
   { key: "month", label: "الشهر" }, { key: "year", label: "السنة" },
 ];
 type Mode = Period | "custom";
-const PREV_LABEL: Record<Mode, string> = {
+const PREV_BASE: Record<string, string> = {
   today: "أمس", yesterday: "اليوم اللي قبله", week: "الأسبوع اللي فات", month: "نفس الأيام من الشهر اللي فات",
   year: "نفس الفترة من السنة اللي فاتت", custom: "نفس عدد الأيام اللي قبلها",
 };
+/** «قارنّاها بـ…»: للشهر بعينه = الشهر اللي قبله كامل. */
+const PREV_LABEL = new Proxy({} as Record<string, string>, { get: (_, k: string) => (isMonthPeriod(k) ? monthName(prevMonth(k.slice(2))) + " كامل" : PREV_BASE[k]) });
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000) + 1;
 const fmtDay = (ymd: string) => new Intl.DateTimeFormat("ar-LY", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${ymd}T12:00:00Z`));
 const rangeText = (a: string, b: string) => (a === b ? fmtDay(a) : `من ${fmtDay(a)} لـ ${fmtDay(b)}`);
@@ -40,6 +43,7 @@ function shift(ymd: string, days = 0, months = 0, years = 0) {
 }
 // الفترة اللي قبلها بنفس الطول، باش المقارنة تكون عادلة (الشهر لين اليوم مقابل نفس الأيام من الشهر اللي فات).
 function previous(p: Mode, from: string, to: string) {
+  if (isMonthPeriod(p)) return previousDays(p);
   if (p === "custom") { const len = daysBetween(from, to); return { from: shift(from, -len), to: shift(to, -len) }; }
   if (p === "month") return { from: shift(from, 0, -1), to: shift(to, 0, -1) };
   if (p === "year") return { from: shift(from, 0, 0, -1), to: shift(to, 0, 0, -1) };
@@ -420,6 +424,7 @@ export default function AmarsoftReports() {
           <CalendarRange className="size-4" />من… لـ…
         </Button>
       </div>
+      <MonthPicker value={period} onChange={setPeriod} />
       {period === "custom" && (
         <Card className="p-3 grid grid-cols-2 gap-2">
           <label className="text-sm font-semibold">من يوم

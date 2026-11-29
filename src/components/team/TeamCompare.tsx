@@ -12,6 +12,7 @@ import { f1 } from "@/lib/evalBoard";
 import { isShared } from "@/lib/teamMatch";
 import { Badges, roleLabel } from "@/components/evaluations/bits";
 import { abovePct, avgInv, custPct, int, useTeamBlocks, type Block, type Line } from "@/components/team/teamBlocks";
+import MonthPicker from "@/components/MonthPicker";
 
 const PERIODS: { key: Period; label: string }[] = [{ key: "week", label: "الأسبوع" }, { key: "month", label: "الشهر" }, { key: "year", label: "السنة" }];
 
@@ -34,6 +35,7 @@ export default function TeamCompare() {
         ))}
         <span className="mr-auto shrink-0 text-[11px] text-muted-foreground">التقييم: {monthLabel(month)}</span>
       </div>
+      <MonthPicker value={period} onChange={setPeriod} />
 
       {q.isLoading ? (
         <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>

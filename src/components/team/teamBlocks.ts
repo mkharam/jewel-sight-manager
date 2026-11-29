@@ -38,7 +38,8 @@ export const shortName = (name: string) => (name.split(" - ")[1] ?? name).replac
  */
 export function useTeamBlocks(from: string, to: string) {
   const today = businessToday();
-  const month = monthStart(today);
+  // التقييم: شهر الفترة (لو اخترت أكتوبر، تقييم أكتوبر).
+  const month = to < monthStart(today) ? monthStart(to) : monthStart(today);
 
   const q = useQuery({
     queryKey: ["team-compare", from, to, month],
