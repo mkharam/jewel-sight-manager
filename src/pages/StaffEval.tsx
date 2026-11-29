@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { sb, periodDays, daysToRange, addDays, type Period, sharedSalesmen, isSoloSeller } from "@/lib/amarsoft";
 import MarketRatesCard from "@/components/MarketRatesCard";
+import SalesHours from "@/components/staff/SalesHours";
 
 type Raw = {
   branch_code: string; branch_name: string; sman: string; salesman_name: string;
@@ -362,6 +363,15 @@ export default function StaffEval() {
   const [weights, setWeights] = useState<Record<ScoreKey, number>>(loadWeights);
   const saveWeights = (w: Record<ScoreKey, number>) => { setWeights(w); try { localStorage.setItem(WEIGHTS_KEY, JSON.stringify(w)); } catch { /* ignore */ } };
 
+  // أيام العروض (بلاك فرايدي…) في الفترة: الأسعار فيها أقل من العادي، فـ«تحت السعر» و«الخصم» يتأثروا.
+  const promos = useQuery({
+    queryKey: ["price-promos", period],
+    queryFn: async () => {
+      const { from, to } = periodDays(period);
+      const { data } = await sb.from("price_promos").select("title, starts_on, ends_on").lte("starts_on", to).gte("ends_on", from);
+      return (data ?? []) as { title: string; starts_on: string; ends_on: string }[];
+    },
+  });
   const ranges = useMemo(() => {
     const { from, to } = periodDays(period);
     const len = Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000) + 1;
@@ -381,15 +391,6 @@ export default function StaffEval() {
   };
   const q = useQuery({ queryKey: ["staff-eval", period], queryFn: () => fetchAll(ranges.cur) });
   const qPrev = useQuery({ queryKey: ["staff-eval-prev", period], queryFn: () => fetchAll(ranges.prev) });
-  const heat = useQuery({
-    queryKey: ["sales-heatmap", period, branch],
-    enabled: view === "hours",
-    queryFn: async () => {
-      const { data, error } = await sb.rpc("amarsoft_sales_heatmap", { p_start: ranges.cur.start, p_end: ranges.cur.end, p_branch: branch === "all" ? null : branch });
-      if (error) throw error;
-      return (data ?? []) as { dow: number; hour: number; invoices: number; grams: number }[];
-    },
-  });
 
   const branchList = useMemo(() => {
     const m = new Map<string, string>();
@@ -454,6 +455,12 @@ export default function StaffEval() {
         </div>
       )}
 
+      {!!promos.data?.length && view !== "hours" && (
+        <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          الفترة فيها أيام عرض: {promos.data.map((x) => `${x.title} (${Number(x.starts_on.slice(8, 10))}–${Number(x.ends_on.slice(8, 10))}/${Number(x.ends_on.slice(5, 7))})`).join("، ")}.
+          البيع في الأيام هذي كان بسعر العرض، فـ«تحت السعر» و«الخصم» و«فوق الذهب» يبانوا أضعف من العادي — ما تحاسبش عليهم البائع.
+        </p>
+      )}
       {/* الأقسام */}
       <div className="flex gap-1.5 overflow-x-auto border-b pb-2 [scrollbar-width:none]">
         {VIEWS.map((v) => (
@@ -469,7 +476,7 @@ export default function StaffEval() {
       ) : q.error ? (
         <Card className="p-6 text-center text-sm text-destructive">تعذّر التحميل: {(q.error as Error).message}</Card>
       ) : view === "hours" ? (
-        <Heatmap data={heat.data} loading={heat.isLoading} />
+        <SalesHours branch={branch === "all" ? null : branch} />
       ) : view === "guide" ? (
         <Guide weights={weights} onChange={saveWeights} />
       ) : !who.length ? (
@@ -524,46 +531,3 @@ function Guide({ weights, onChange }: { weights: Record<ScoreKey, number>; onCha
   );
 }
 
-const DAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
-/** خريطة حرارية: كل خانة يوم × ساعة، لونها بعدد الفواتير — يوريك أوقات الذروة لكل فرع. */
-function Heatmap({ data, loading }: { data?: { dow: number; hour: number; invoices: number; grams: number }[]; loading: boolean }) {
-  if (loading) return <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>;
-  const rows = data ?? [];
-  if (!rows.length) return <Card className="p-6 text-center text-sm text-muted-foreground">لا توجد مبيعات في الفترة.</Card>;
-  const hours = Array.from(new Set(rows.map((r) => r.hour))).sort((a, b) => ((a + 18) % 24) - ((b + 18) % 24)); // من الصباح لبعد نص الليل
-  const max = Math.max(...rows.map((r) => Number(r.invoices)));
-  const cell = (d: number, h: number) => rows.find((r) => r.dow === d && r.hour === h);
-  const order = [6, 0, 1, 2, 3, 4, 5]; // السبت أولاً
-  const byDay = order.map((d) => ({ d, n: rows.filter((r) => r.dow === d).reduce((a, r) => a + Number(r.invoices), 0) }));
-  const byHour = hours.map((h) => ({ h, n: rows.filter((r) => r.hour === h).reduce((a, r) => a + Number(r.invoices), 0) }));
-  const topDay = [...byDay].sort((a, b) => b.n - a.n)[0];
-  const topHours = [...byHour].sort((a, b) => b.n - a.n).slice(0, 3).map((x) => x.h).sort((a, b) => a - b);
-  const hl = (h: number) => `${((h + 11) % 12) + 1}${h < 12 ? "ص" : "م"}`;
-  return (
-    <Card className="p-3 space-y-3">
-      <p className="text-sm">أكثر يوم بيع: <b>{DAYS[topDay.d]}</b> — وأكثر الساعات: <b>{topHours.map(hl).join("، ")}</b></p>
-      <div className="overflow-x-auto">
-        <table className="text-[10px] tabular-nums border-separate border-spacing-0.5">
-          <thead><tr><th />{hours.map((h) => <th key={h} className="font-normal text-muted-foreground px-0.5">{hl(h)}</th>)}</tr></thead>
-          <tbody>
-            {order.map((d) => (
-              <tr key={d}>
-                <td className="pl-1 whitespace-nowrap text-muted-foreground">{DAYS[d]}</td>
-                {hours.map((h) => {
-                  const c = cell(d, h); const n = Number(c?.invoices ?? 0);
-                  return (
-                    <td key={h} title={c ? `${n} فاتورة · ${c.grams} جم` : ""}
-                      className="size-7 rounded text-center" style={{ background: n ? `hsl(43 80% ${92 - (n / max) * 55}%)` : "hsl(var(--muted))", color: n / max > 0.6 ? "white" : undefined }}>
-                      {n || ""}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-[11px] text-muted-foreground">الرقم = عدد الفواتير. الساعات حسب وقت تسجيل الفاتورة في أمارسوفت (توقيت ليبيا).</p>
-    </Card>
-  );
-}
