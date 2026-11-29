@@ -9,7 +9,8 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { sb, formatLD, formatGrams, tripoliToday } from "@/lib/amarsoft";
+import { sb, formatLD, formatGrams, tripoliToday, periodDays, type MonthPeriod } from "@/lib/amarsoft";
+import MonthPicker from "@/components/MonthPicker";
 
 type Supplier = {
   supplier_code: string; name: string | null; internal: boolean; branches: string | null;
@@ -43,13 +44,13 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 const perGram = (dirhams: number, grams: number) => (Number(grams) ? Number(dirhams) / 1000 / Number(grams) : 0);
 
 export default function AmarsoftSuppliers() {
-  const [days, setDays] = useState<number>(90);
+  const [days, setDays] = useState<number | MonthPeriod>(90);
   const [openCode, setOpenCode] = useState<string | null>(null);
   const [showInternal, setShowInternal] = useState(false);
   const { data, isLoading } = useQuery({
     queryKey: ["amarsoft-suppliers", days],
     queryFn: async () => {
-      const { data, error } = await sb.rpc("amarsoft_suppliers", { p_start: startOf(days), p_end: tripoliToday() });
+      const { data, error } = await sb.rpc("amarsoft_suppliers", typeof days === "number" ? { p_start: startOf(days), p_end: tripoliToday() } : { p_start: periodDays(days).from, p_end: periodDays(days).to });
       if (error) throw error;
       return (data ?? []) as Supplier[];
     },
@@ -80,6 +81,7 @@ export default function AmarsoftSuppliers() {
           <Button key={p.key} variant={days === p.key ? "default" : "outline"} onClick={() => setDays(p.key)}>{p.label}</Button>
         ))}
       </div>
+      <MonthPicker value={typeof days === "number" ? "" : days} onChange={(m) => setDays(m as MonthPeriod)} />
 
       {isLoading ? (
         <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>

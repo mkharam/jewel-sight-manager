@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { sb, formatLD, periodDays, tripoliToday, type Period } from "@/lib/amarsoft";
+import MonthPicker from "@/components/MonthPicker";
 
 type Day = { day: string; branch_code: string; branch_name: string; invoices: number; sales_dirhams: number; returns_dirhams: number; grams: number; payments: Record<string, number> };
 type Acct = { branch_code: string; branch_name: string; account: string; n: number; amount: number };
@@ -87,6 +88,7 @@ export default function Accountant() {
           </Button>
         ))}
       </div>
+      <MonthPicker value={period} onChange={setPeriod} />
       {period === "custom" && (
         <Card className="p-3 grid grid-cols-2 gap-2">
           <label className="text-sm font-semibold">من يوم<Input type="date" value={custom.from} max={tripoliToday()} onChange={(e) => setCustom({ ...custom, from: e.target.value })} className="h-11 mt-1" /></label>

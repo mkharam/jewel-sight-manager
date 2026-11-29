@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2, Phone } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { sb, formatLD, formatGrams, tripoliToday } from "@/lib/amarsoft";
+import { sb, formatLD, formatGrams, tripoliToday, periodDays, daysToRange, type MonthPeriod } from "@/lib/amarsoft";
+import MonthPicker from "@/components/MonthPicker";
 
 type Row = {
   customer_key: string; customer_id: string | null; name: string | null; phone: string | null; branches: string | null;
@@ -48,11 +49,12 @@ function ShowMore({ rows, render }: { rows: Row[]; render: (r: Row, i: number) =
 }
 
 export default function CustomerDashboard({ onOpen }: { onOpen: (customerId: string) => void }) {
-  const [days, setDays] = useState<number>(365);
+  const [days, setDays] = useState<number | MonthPeriod>(365);
+  const span = typeof days === "number" ? { start: startOf(days), end: new Date(Date.now() + 86_400_000).toISOString() } : (() => { const r = periodDays(days); return daysToRange(r.from, r.to); })();
   const { data, isLoading } = useQuery({
     queryKey: ["amarsoft-customer-insights", days],
     queryFn: async () => {
-      const { data, error } = await sb.rpc("amarsoft_customer_insights", { p_start: startOf(days), p_end: new Date(Date.now() + 86_400_000).toISOString() });
+      const { data, error } = await sb.rpc("amarsoft_customer_insights", { p_start: span.start, p_end: span.end });
       if (error) throw error;
       return (data ?? []) as Row[];
     },
@@ -60,7 +62,7 @@ export default function CustomerDashboard({ onOpen }: { onOpen: (customerId: str
   const v = useMemo(() => {
     const all = (data ?? []).filter((r) => !r.excluded && r.identified);
     const active = all.filter((r) => Number(r.invoices) > 0);
-    const start = new Date(startOf(days)).getTime();
+    const start = new Date(span.start).getTime();
     const month = tripoliToday().slice(5, 7);
     const top = (rows: Row[], key: (r: Row) => number) => [...rows].sort((a, b) => key(b) - key(a));
     const sales = active.reduce((s, r) => s + Number(r.sales_dirhams), 0);
@@ -90,6 +92,7 @@ export default function CustomerDashboard({ onOpen }: { onOpen: (customerId: str
           <Button key={p.key} size="lg" variant={days === p.key ? "default" : "outline"} onClick={() => setDays(p.key)} className="text-base">{p.label}</Button>
         ))}
       </div>
+      <MonthPicker value={typeof days === "number" ? "" : days} onChange={(m) => setDays(m as MonthPeriod)} />
       <div className="grid grid-cols-2 gap-2">
         <Card className="p-3"><div className="text-xs text-muted-foreground">زبائن اشتروا</div><div className="text-2xl font-bold">{v.active}</div></Card>
         <Card className="p-3"><div className="text-xs text-muted-foreground">زبائن جدد</div><div className="text-2xl font-bold">{v.newOnes}</div></Card>

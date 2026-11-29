@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { sb, sharedSalesmen, isSoloSeller } from "@/lib/amarsoft";
+import { sb, sharedSalesmen, isSoloSeller, periodDays, daysToRange, type MonthPeriod } from "@/lib/amarsoft";
+import MonthPicker from "@/components/MonthPicker";
 
 type Row = {
   branch_code: string; branch_name: string; members: number; installed: number; bronze: number; silver: number; gold: number;
@@ -29,11 +30,12 @@ function status(r: Row) {
 }
 
 export default function LoyaltyBranches() {
-  const [days, setDays] = useState<number>(30);
+  const [days, setDays] = useState<number | MonthPeriod>(30);
   const { data, isLoading } = useQuery({
     queryKey: ["loyalty-branch-report", days],
     queryFn: async () => {
-      const { data, error } = await sb.rpc("loyalty_branch_report", { p_days: days });
+      const { data, error } = typeof days === "number" ? await sb.rpc("loyalty_branch_report", { p_days: days })
+        : await sb.rpc("loyalty_branch_report_range", (() => { const r = periodDays(days); const x = daysToRange(r.from, r.to); return { p_start: x.start, p_end: x.end }; })());
       if (error) throw error;
       return (data ?? []) as Row[];
     },
@@ -66,6 +68,7 @@ export default function LoyaltyBranches() {
           <Button key={p.days} size="sm" variant={days === p.days ? "default" : "outline"} onClick={() => setDays(p.days)}>{p.label}</Button>
         ))}
       </div>
+      <MonthPicker value={typeof days === "number" ? "" : days} onChange={(m) => setDays(m as MonthPeriod)} />
       <p className="text-xs text-muted-foreground">
         فرع البطاقة: الفرع اللي شرى منه الزبون يوم ما طلّعها، ولا أول فرع مسح بطاقته، ولا الفرع اللي يشري منه أكثر. الأعضاء والمستويات
         والأختام هي الوضع توا؛ الباقي في الفترة اللي اخترتها.
@@ -138,14 +141,15 @@ function Line({ k, v }: { k: string; v: number }) {
 type StaffRow = { branch_code: string; sman: string | null; salesman_name: string | null; sales: number; with_phone: number; member_sales: number };
 
 /** كل بائع: كم فاتورة باعها لزبون عنده بطاقة — من رقم الزبون في فاتورة أمارسوفت. يدخل في تقييم البائعين. */
-function StaffUsage({ days, names }: { days: number; names: Record<string, string> }) {
+function StaffUsage({ days, names }: { days: number | MonthPeriod; names: Record<string, string> }) {
   const { data, error } = useQuery({
     queryKey: ["loyalty-staff-report", days],
     queryFn: async () => {
       const end = new Date();
-      const start = new Date(end.getTime() - days * 86_400_000);
+      const span = typeof days === "number" ? { start: new Date(end.getTime() - days * 86_400_000).toISOString(), end: end.toISOString() }
+        : (() => { const r = periodDays(days); return daysToRange(r.from, r.to); })();
       const [{ data, error }, shared] = await Promise.all([
-        sb.rpc("loyalty_staff_report", { p_start: start.toISOString(), p_end: end.toISOString() }), sharedSalesmen()]);
+        sb.rpc("loyalty_staff_report", { p_start: span.start, p_end: span.end }), sharedSalesmen()]);
       if (error) throw error;
       return ((data ?? []) as StaffRow[]).filter((r) => isSoloSeller(shared, r) && r.sales >= 3)
         .sort((a, b) => b.member_sales / b.sales - a.member_sales / a.sales || b.sales - a.sales);

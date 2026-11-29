@@ -51,6 +51,14 @@ export type Period = "today" | "week" | "month";
 export const PERIOD_LABEL: Record<Period, string> = { today: "اليوم", week: "آخر 7 أيام", month: "آخر 30 يوماً" };
 /** نفس الفترات بنص مختصر — للأماكن الضيقة (بطاقة "مبيعاتي" في صف واحد على الهاتف). */
 export const PERIOD_LABEL_SHORT: Record<Period, string> = { today: "اليوم", week: "7 أيام", month: "30 يوم" };
+/** الفترة كبداية ونهاية: فترة جاهزة (لين توا) ولا شهر بعينه «m:YYYY-MM». */
+export function periodSpanISO(p: Period | `m:${string}`): { since: string; until: string } {
+  if (p.startsWith("m:")) {
+    const [y, m] = p.slice(2).split("-").map(Number);
+    return { since: new Date(`${p.slice(2)}-01T00:00:00+02:00`).toISOString(), until: new Date(`${new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7)}-01T00:00:00+02:00`).toISOString() };
+  }
+  return { since: periodStartISO(p as Period), until: new Date(Date.now() + 86_400_000).toISOString() };
+}
 export function periodStartISO(period: Period): string {
   const now = new Date();
   if (period === "today") {

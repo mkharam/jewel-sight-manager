@@ -17,9 +17,11 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { UserPlus, Trash2, KeyRound, Users, Package, Tag, ArrowLeftRight, MessageCircle, Activity, Trophy, Coins, Medal, ImagePlus, Wrench, ShieldCheck } from "lucide-react";
-import { formatDate, formatCurrency, type Period, PERIOD_LABEL, periodStartISO } from "@/lib/constants";
+import { formatDate, formatCurrency, type Period, PERIOD_LABEL, periodSpanISO } from "@/lib/constants";
 import { Link } from "react-router-dom";
 import AccountsMonitor from "@/components/staff/AccountsMonitor";
+import MonthPicker from "@/components/MonthPicker";
+import type { MonthPeriod } from "@/lib/amarsoft";
 
 type Branch = { id: string; name: string };
 type StaffUser = {
@@ -611,7 +613,7 @@ type SellerStat = {
  * وإدخالها شغل حقيقي لم يكن يظهر في أي مكان، فموظف يصوّر مئة قطعة ولا يبيع كان يبدو
  * كأنه لم يفعل شيئاً. لذلك تُبنى القائمة من المصدرين معاً لا من المبيعات وحدها. */
 function SalesLeaderboard() {
-  const [period, setPeriod] = useState<Period>("month");
+  const [period, setPeriod] = useState<Period | MonthPeriod>("month");
 
   // ضمن الكاش المشترك: أي بيع يُسجَّل في التطبيق يُبطل ["sales-leaderboard"] فتتحدّث
   // اللوحة فوراً بلا إعادة تحميل. keepPreviousData يُبقي الترتيب ظاهراً أثناء تبديل
@@ -620,18 +622,18 @@ function SalesLeaderboard() {
     queryKey: ["sales-leaderboard", period],
     placeholderData: keepPreviousData,
     queryFn: async (): Promise<SellerStat[]> => {
-      const since = periodStartISO(period);
+      const { since, until } = periodSpanISO(period);
       const [salesRes, addedRes] = await Promise.all([
         supabase
           .from("sales")
           .select("sold_by, final_price")
-          .gte("sold_at", since)
+          .gte("sold_at", since).lt("sold_at", until)
           .is("returned_at", null),
         // القطع المؤرشفة مستبعدة كي لا تُحسب دفعات الاختبار ضمن إنتاج أحد.
         supabase
           .from("products")
           .select("created_by")
-          .gte("created_at", since)
+          .gte("created_at", since).lt("created_at", until)
           .neq("status", "archived"),
       ]);
       if (salesRes.error) { toast.error(salesRes.error.message); throw salesRes.error; }
@@ -681,6 +683,7 @@ function SalesLeaderboard() {
           </button>
         ))}
       </div>
+      <MonthPicker value={period} onChange={(m) => setPeriod(m as MonthPeriod)} />
 
       {!stats ? (
         <div className="text-center py-8 text-muted-foreground">جارٍ التحميل...</div>

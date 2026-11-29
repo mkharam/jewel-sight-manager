@@ -7,14 +7,16 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Card } from "@/components/ui/card";
 import { ImagePlus, TrendingUp } from "lucide-react";
-import { formatCurrency, periodStartISO, PERIOD_LABEL_SHORT, type Period } from "@/lib/constants";
+import { formatCurrency, periodSpanISO, PERIOD_LABEL_SHORT, type Period } from "@/lib/constants";
+import MonthPicker from "@/components/MonthPicker";
+import type { MonthPeriod } from "@/lib/amarsoft";
 
 export default function MySalesCard() {
   const { user, roles } = useAuth();
   // القيمة المالية للمبيعات معلومة إدارية — الموظف يشوف عدد القطع اللي باعها (تحفيز/تتبّع
   // ذاتي) بس مش قيمتها بالدينار؛ المدير والمدير العام يشوفوا الاتنين زي لوحة الصدارة.
   const canSeeValue = roles.includes("admin") || roles.includes("manager");
-  const [period, setPeriod] = useState<Period>("today");
+  const [period, setPeriod] = useState<Period | MonthPeriod>("today");
 
   // react-query لا useEffect يدوي: البطاقة بهذا تدخل ضمن الكاش المشترك، فتتحدّث تلقائياً
   // فور تسجيل أي بيع (راجع invalidateInventoryAndSales) بدل أن تبقى على رقمها القديم حتى
@@ -24,7 +26,7 @@ export default function MySalesCard() {
     enabled: !!user,
     placeholderData: keepPreviousData,
     queryFn: async () => {
-      const since = periodStartISO(period);
+      const { since, until } = periodSpanISO(period);
       // تصوير البضاعة وإدخالها شغل حقيقي للموظف لم يكن يظهر له في أي مكان — يراه الآن
       // بجانب مبيعاته. المؤرشف مستبعد كي لا تُحسب دفعات الاختبار.
       const [salesRes, addedRes] = await Promise.all([
@@ -32,13 +34,13 @@ export default function MySalesCard() {
           .from("sales")
           .select("final_price")
           .eq("sold_by", user!.id)
-          .gte("sold_at", since)
+          .gte("sold_at", since).lt("sold_at", until)
           .is("returned_at", null),
         supabase
           .from("products")
           .select("id", { count: "exact", head: true })
           .eq("created_by", user!.id)
-          .gte("created_at", since)
+          .gte("created_at", since).lt("created_at", until)
           .neq("status", "archived"),
       ]);
       if (salesRes.error) throw salesRes.error;
@@ -85,6 +87,7 @@ export default function MySalesCard() {
           </button>
         ))}
       </div>
+      <div className="w-full"><MonthPicker value={period} onChange={(m) => setPeriod(m as MonthPeriod)} n={6} /></div>
     </Card>
   );
 }
