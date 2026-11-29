@@ -127,8 +127,9 @@ export default function PosSales({ embedded = false }: { embedded?: boolean } = 
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const applyFilters = (q: any) => {
-    const { start, end } = daysToRange(from, to);
-    q = q.eq("is_deleted", false).gte("sold_at", start).lt("sold_at", end);
+    // لو فيه بحث: ندوّروا في كل الفواتير من البداية — التاريخ ما يحدّش البحث.
+    q = q.eq("is_deleted", false);
+    if (!search.trim()) { const { start, end } = daysToRange(from, to); q = q.gte("sold_at", start).lt("sold_at", end); }
     if (branch !== ALL) q = q.eq("branch_code", branch);
     if (sman === NONE) q = q.is("sman", null);
     else if (sman !== ALL) { const [bc, s] = sman.split("|"); q = q.eq("branch_code", bc).eq("sman", s); }
@@ -245,6 +246,7 @@ export default function PosSales({ embedded = false }: { embedded?: boolean } = 
           </SelectContent>
         </Select>
         <Input className="col-span-2" placeholder="بحث: رقم الفاتورة، رقم القطعة، اسم الزبون أو هاتفه" value={search} onChange={(e) => setSearch(e.target.value)} />
+        {!!search.trim() && <p className="col-span-2 text-xs text-muted-foreground">البحث في كل الفواتير من البداية — التاريخ ما يأثرش. امسح البحث باش ترجع للفترة.</p>}
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
