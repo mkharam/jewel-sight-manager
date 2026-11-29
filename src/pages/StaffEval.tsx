@@ -3,6 +3,7 @@
 // النقاط: كل مقياس يُقيَّم بترتيب البائع بين زملائه (الأحسن 100، الأضعف 0، الوسط 50)،
 // ثم مجموع موزون حسب أهمية كل مقياس. هكي النقاط عادلة ولا تتأثر بحجم الأرقام.
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, ClipboardList, SlidersHorizontal, Info } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -360,7 +361,9 @@ export default function StaffEval() {
   const [period, setPeriod] = useState<Period>("month");
   const [level, setLevel] = useState<"staff" | "branches">("staff");
   const [branch, setBranch] = useState<string>("all");
-  const [view, setView] = useState<View>("overview");
+  const [params, setParams] = useSearchParams();
+  const view: View = VIEWS.some((v) => v.key === params.get("view")) ? (params.get("view") as View) : "overview";
+  const setView = (v: View) => setParams((p) => { const n = new URLSearchParams(p); if (v === "overview") n.delete("view"); else n.set("view", v); return n; }, { replace: true });
   const [weights, setWeights] = useState<Record<ScoreKey, number>>(loadWeights);
   const saveWeights = (w: Record<ScoreKey, number>) => { setWeights(w); try { localStorage.setItem(WEIGHTS_KEY, JSON.stringify(w)); } catch { /* ignore */ } };
 
