@@ -24,7 +24,8 @@ export function startPresence() {
   const touch = () => {
     if (document.visibilityState !== "visible" || Date.now() - last < EVERY - 5_000) return;
     last = Date.now();
-    void sb.rpc("touch_presence", { p_device: device });
+    // ملاحظة: طلب Supabase ما يتبعتش لين حد يستنى نتيجته (then) — «void» بروحه ما يبعتش شي.
+    sb.rpc("touch_presence", { p_device: device }).then(() => undefined, () => undefined);
   };
   touch();
   const timer = window.setInterval(touch, EVERY);

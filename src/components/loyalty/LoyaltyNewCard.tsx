@@ -108,7 +108,7 @@ export default function LoyaltyNewCard() {
   // MSTRMND ما يحفظش الفرع من الرابط، فنسجّلو عندنا أي فرع الـ QR ظاهر فيه توا (وكل دقيقتين ما دام مفتوح).
   useEffect(() => {
     if (!branch) return;
-    const ping = () => { if (document.visibilityState === "visible") void sb.rpc("loyalty_qr_shown", { p_branch: branch }); };
+    const ping = () => { if (document.visibilityState === "visible") sb.rpc("loyalty_qr_shown", { p_branch: branch }).then(() => undefined, () => undefined); };
     ping();
     const t = setInterval(ping, 120_000);
     return () => clearInterval(t);
