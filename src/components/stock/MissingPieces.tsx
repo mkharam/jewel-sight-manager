@@ -18,6 +18,8 @@ type Row = {
   entry_deleted_at: string | null; entry_deleted_on: string | null; invoice_no: string | null; invoice_branch: string | null; invoice_at: string | null;
   reports: number; report_branches: string[] | null; last_report_at: string | null; last_report_by: string | null; last_report_note: string | null;
   note_status: string | null; note: string | null; note_by: string | null; note_at: string | null;
+  /** انمسح مستندها وتدخّلت قطعة شبهها (نفس النوع والعيار والمورد، وزن ±20%) = غالباً نفس القطعة بباركود جديد. */
+  replaced_by: string | null; replaced_grams: number | null;
 };
 type View = "urgent" | "recent" | "all" | "closed";
 const DAY = 86_400_000;
@@ -155,6 +157,11 @@ export default function MissingPieces() {
                 )}
                 <p className="text-xs">
                   {r.reason === "entry_deleted" && <>مستند إدخالها انمسح {whenTripoli(r.entry_deleted_at)} من <b>{machineLabel(r.entry_deleted_on)}</b>.</>}
+                  {r.reason === "entry_deleted" && r.replaced_by && (
+                    <span className="mt-1 block rounded bg-emerald-100 px-2 py-1 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
+                      غالباً انعادت بباركود جديد <b dir="ltr">{r.replaced_by}</b> ({r.replaced_grams} جم بدل {r.grams_in}) — بدّل الليبل القديم على القطعة بالجديد، وبيعها بالرقم الجديد.
+                    </span>
+                  )}
                   {r.reason === "invoice_deleted" && <>تباعت في فاتورة {r.invoice_no} ({branchLabel(r.invoice_branch)}) والفاتورة انمسحت.</>}
                   {r.reason === "sold_before" && <>تباعت في فاتورة {r.invoice_no} · {branchLabel(r.invoice_branch)} · {whenTripoli(r.invoice_at)}.</>}
                   {r.reason === "elsewhere" && <>أمارسوفت يقول هي في: <b>{liveText(r.live_branches)}</b>.</>}

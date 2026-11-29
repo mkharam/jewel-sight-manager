@@ -36,6 +36,12 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
   const v = r ? verdict(r, here) : null;
   const info = v ? REASONS[v] : null;
   const row = r?.stock.find((s) => s.in_stock) ?? r?.stock[0];
+  // انمسح مستندها؟ نشوفو لو تدخّلت قطعة شبهها بباركود جديد.
+  const repl = useQuery({
+    queryKey: ["stock-tag-replacement", r?.tag],
+    enabled: v === "entry_deleted",
+    queryFn: async () => ((await sb.rpc("stock_tag_replacement", { p_tag: r!.tag })).data ?? null) as { tag: string; grams: number; received_on: string } | null,
+  });
 
   const report = useMutation({
     mutationFn: async () => {
@@ -81,7 +87,13 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
             {row && <p className="text-sm">{row.type ?? "—"} · عيار {row.karat ?? "—"} · {row.grams_in} جم · دخلت {row.received_on ?? "—"}</p>}
             <p className="text-sm">{info.why}</p>
             {v === "elsewhere" && <p className="text-sm font-semibold">أمارسوفت يقول هي في: {r.stock.filter((s) => s.in_stock).map((s) => branchLabel(s.branch)).join("، ")}</p>}
-            <p className="text-sm"><b>شن تدير:</b> {info.fix}</p>
+            {repl.data ? (
+              <p className="rounded bg-emerald-100 p-2 text-sm text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
+                القطعة غالباً <b>انعادت بباركود جديد</b>: <b dir="ltr">{repl.data.tag}</b> ({repl.data.grams} جم، دخلت {repl.data.received_on}). <b>بيعها بالرقم الجديد</b>،
+                وبدّل الليبل القديم اللي عليها بالجديد.
+                <button type="button" className="mr-1 underline" onClick={() => { setInput(repl.data!.tag); setTag(repl.data!.tag); }}>شيّك الرقم الجديد</button>
+              </p>
+            ) : <p className="text-sm"><b>شن تدير:</b> {info.fix}</p>}
             {v !== "in_stock" && <p className="text-xs">للزبون: «القطعة محتاجة تتسجّل من جديد في المنظومة، دقايق ونجهزوها» — وبلّغ الإدارة من تحت.</p>}
             {r.note && <p className="text-xs">الإدارة: {NOTE_STATUS[r.note.status] ?? r.note.status}{r.note.note ? ` — ${r.note.note}` : ""}</p>}
           </Card>

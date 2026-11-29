@@ -80,12 +80,13 @@ end $$;
 revoke all on function public.stock_tag_check(text) from public, anon;
 grant execute on function public.stock_tag_check(text) to authenticated;
 
+drop function if exists public.stock_issues();
 create or replace function public.stock_issues()
 returns table (tag text, branch_code text, type_name text, karat text, grams_in numeric, received_on date, sold_on date,
                zeroed_at timestamptz, reason text, live_branches text[],
                entry_deleted_at timestamptz, entry_deleted_on text, invoice_no text, invoice_branch text, invoice_at timestamptz,
                reports bigint, report_branches text[], last_report_at timestamptz, last_report_by text, last_report_note text,
-               note_status text, note text, note_by text, note_at timestamptz)
+               note_status text, note text, note_by text, note_at timestamptz, replaced_by text, replaced_grams numeric)
 language plpgsql stable security definer set search_path = public as $$
 begin
   if not (public.has_role(auth.uid(), 'admin') or public.has_role(auth.uid(), 'supervisor') or public.has_role(auth.uid(), 'manager')) then
@@ -133,7 +134,7 @@ begin
          live.bs, ent.del_at, ent.del_m,
          coalesce(sold.no, delinv.no), coalesce(sold.b, delinv.b), coalesce(sold.at, delinv.at),
          coalesce(rep.n, 0), rep.bs, rep.last_at, rep.last_by, rep.last_note,
-         nt.status, nt.note, np.full_name, nt.updated_at
+         nt.status, nt.note, np.full_name, nt.updated_at, rp.tag, rp.grams_in
   from cand c
   left join lateral (select s.* from amarsoft_stock s where s.tag = c.t order by s.updated_at desc limit 1) st on true
   left join live on live.t = c.t
@@ -143,6 +144,16 @@ begin
   left join ent on c.t ~ '^\d{8}$' and ent.b = left(c.t, 2) and ent.n = right(c.t, 6)::bigint
   left join stock_issue_notes nt on nt.tag = c.t
   left join profiles np on np.id = nt.updated_by
+  -- انمسح مستندها وتدخّلت قطعة بنفس النوع والعيار والمورد ووزن قريب (±20%) في نفس الفرع خلال يومين = غالباً نفس القطعة بباركود جديد
+  -- (انعاد وزنها ولا تصلّحت). الليبل القديم لازم يتبدّل بالجديد.
+  left join lateral (
+    select n.tag, n.grams_in from amarsoft_stock n
+    where ent.del_at is not null and n.branch_code = st.branch_code and n.tag <> c.t and n.in_stock
+      and n.type_name is not distinct from st.type_name and n.karat is not distinct from st.karat
+      and n.supplier_code is not distinct from st.supplier_code
+      and abs(n.grams_in - st.grams_in) <= greatest(st.grams_in * 0.2, 0.5)
+      and n.received_on between (ent.del_at at time zone 'Africa/Tripoli')::date and (ent.del_at at time zone 'Africa/Tripoli')::date + 2
+    order by abs(n.grams_in - coalesce(st.grams_in, 0)) limit 1) rp on true
   -- قطعة في المخزون والبلاغ من نفس فرعها = تمام (غالباً الموظف غلط في الرقم) — ما نعرضوهاش.
   where not (live.t is not null and coalesce(rep.bs, '{}') <@ live.bs);
 end $$;
@@ -167,3 +178,22 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.stock_issues_recent() from public, anon;
 grant execute on function public.stock_issues_recent() to authenticated;
+
+-- «شيّك قطعة»: لو انمسح مستندها وتدخّلت قطعة شبهها (نفس منطق replaced_by فوق)، نقولو للموظف رقمها الجديد.
+create or replace function public.stock_tag_replacement(p_tag text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  with t as (select public.stock_norm_tag(p_tag) tag),
+  st as (select s.* from amarsoft_stock s, t where s.tag = t.tag order by s.updated_at desc limit 1),
+  del as (select max(e.at) at from amarsoft_doc_events e, t where e.trn_type = 'TSF' and e.status = 'D' and e.trn_no ~ '^\d+$'
+            and t.tag ~ '^\d{8}$' and e.branch_code = left(t.tag, 2) and e.trn_no::bigint = right(t.tag, 6)::bigint)
+  select case when auth.uid() is null then null else (
+    select jsonb_build_object('tag', n.tag, 'grams', n.grams_in, 'received_on', n.received_on)
+    from amarsoft_stock n, st, del
+    where del.at is not null and n.branch_code = st.branch_code and n.tag <> st.tag and n.in_stock
+      and n.type_name is not distinct from st.type_name and n.karat is not distinct from st.karat
+      and n.supplier_code is not distinct from st.supplier_code and abs(n.grams_in - st.grams_in) <= greatest(st.grams_in * 0.2, 0.5)
+      and n.received_on between (del.at at time zone 'Africa/Tripoli')::date and (del.at at time zone 'Africa/Tripoli')::date + 2
+    order by abs(n.grams_in - st.grams_in) limit 1) end
+$$;
+revoke all on function public.stock_tag_replacement(text) from public, anon;
+grant execute on function public.stock_tag_replacement(text) to authenticated;
