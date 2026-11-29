@@ -92,3 +92,57 @@ export const NOTE_STATUS: Record<string, string> = {
 };
 
 export const liveText = (bs: string[] | null | undefined) => (bs?.length ? bs.map(branchLabel).join("، ") : "—");
+
+/** سطر من «آخر التغييرات» (stock_recent_changes). */
+export type ChangeRow = { tag: string; at: string; kind: string; branch_code: string | null; machine: string | null; detail: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+export type ChangeGroup = "return_by_delete" | "invoice_deleted" | "entry_deleted" | "invoice_edited" | "returned" | "stock" | "reported";
+export const CHANGE_GROUPS: { key: ChangeGroup | "all"; label: string }[] = [
+  { key: "all", label: "الكل" },
+  { key: "return_by_delete", label: "مسح بدل رجوع" },
+  { key: "invoice_deleted", label: "فواتير انمسحت" },
+  { key: "entry_deleted", label: "مستند إدخال انمسح" },
+  { key: "invoice_edited", label: "فواتير تعدّلت" },
+  { key: "returned", label: "رجوع" },
+  { key: "stock", label: "تبديل في المخزون" },
+  { key: "reported", label: "بلاغات" },
+];
+const ld0 = (d: unknown) => `${Math.round(Number(d ?? 0) / 1000).toLocaleString("en-US")} د.ل`;
+
+/** شن صار بالكلام، ولونه، وأنهي مجموعة. «مسح بدل رجوع»: فاتورة بيع انمسحت، القطعة رجعت للمخزون، بلا فاتورة رجوع ولا فاتورة جديدة. */
+export function describeChange(c: ChangeRow): { label: string; tone: "red" | "amber" | "slate" | "green"; lines: string[]; groups: ChangeGroup[] } {
+  const d = c.detail ?? {};
+  switch (c.kind) {
+    case "entry_deleted":
+      return d.date_match
+        ? { label: `انمسح مستند إدخالها (TSF ${Number(d.doc)})`, tone: d.in_stock ? "amber" : "red", groups: ["entry_deleted"],
+            lines: [d.in_stock ? "القطعة مازالت في المخزون." : "القطعة طلعت من المخزون بسبب المسح — «No Stock» لما تتباع."] }
+        : { label: `انمسح مستند رقم ${Number(d.doc)} (بتاريخ ${d.doc_date} — مش يوم دخول القطعة)`, tone: "slate", groups: ["entry_deleted"],
+            lines: ["غالباً مستند ثاني بنفس الرقم، مش مستند القطعة هذي."] };
+    case "invoice_deleted": {
+      const when = [d.printed && "بعد ما تطبعت", d.later_day && `بعد يوم البيع (${d.sale_date})`, !d.printed && !d.later_day && d.minutes != null && `بعد ${d.minutes} دقيقة من تسجيلها`].filter(Boolean).join(" و");
+      const base = [`الفاتورة: ${d.grams ?? "—"} جم بـ ${ld0(d.amount)}${d.customer ? ` · الزبون ${d.customer}` : ""} · انمسحت ${when}`];
+      if (d.resold) return { label: `انمسحت فاتورة بيعها ${d.invoice} وتسجّلت في فاتورة ${d.resold.invoice}`, tone: "amber", groups: ["invoice_deleted"], lines: [...base, "غالباً تصحيح (سعر ولا زبون)."] };
+      if (d.returned) return { label: `انمسحت فاتورة بيعها ${d.invoice} (وفيه فاتورة رجوع)`, tone: "amber", groups: ["invoice_deleted"], lines: base };
+      if (d.in_stock) return { label: `مسح بدل رجوع: فاتورة ${d.invoice} انمسحت والقطعة رجعت للمخزون`, tone: "red", groups: ["return_by_delete", "invoice_deleted"],
+        lines: [...base, "ما فيش فاتورة رجوع — القطعة رجعت للمخزون بمسح فاتورة البيع، والبيع ولّى كأنه ما صارش."] };
+      return { label: `انمسحت فاتورة بيعها ${d.invoice} والقطعة مش في المخزون`, tone: "red", groups: ["invoice_deleted"], lines: [...base, "ما تسجّلتش في فاتورة ثانية ولا رجعت للمخزون."] };
+    }
+    case "invoice_line_changed":
+      return { label: `تبدّل سطرها في فاتورة ${d.invoice}`, tone: "amber", groups: ["invoice_edited"],
+        lines: [`كانت ${d.old_grams ?? "—"} جم بـ ${ld0(d.old_amount)} ← ولّت ${d.new_grams ?? "—"} جم بـ ${ld0(d.new_amount)}`] };
+    case "removed_from_invoice":
+      return { label: `تشالت من فاتورة ${d.invoice}`, tone: "red", groups: ["invoice_edited"],
+        lines: [`كانت فيها ${d.old_grams ?? "—"} جم بـ ${ld0(d.old_amount)}${d.customer ? ` · الزبون ${d.customer}` : ""}`] };
+    case "returned":
+      return { label: `رجعت بفاتورة رجوع ${d.invoice}`, tone: "green", groups: ["returned"], lines: [`${d.grams ?? "—"} جم بـ ${ld0(d.amount)}${d.customer ? ` · ${d.customer}` : ""}`] };
+    case "reported":
+      return { label: `بلاغ من ${d.by ?? "موظف"}: ما تتباعش`, tone: "red", groups: ["reported"], lines: d.note ? [`«${d.note}»`] : [] };
+    default: {
+      const ev = c.kind.replace("stock_", "");
+      const lines = ev === "changed" ? Object.entries(d).map(([f, p]) => `${f}: ${String((p as unknown[])[0])} ← ${String((p as unknown[])[1])}`) : [];
+      const out = d.in_stock && (d.in_stock as unknown[])[1] === false;
+      return { label: ev === "appeared" ? "ظهرت في المخزون" : ev === "removed" ? "انشالت من المخزون" : out ? "طلعت من المخزون بلا بيع" : "تبدّلت في المخزون",
+        tone: out || ev === "removed" ? "red" : "slate", groups: ["stock"], lines };
+    }
+  }
+}

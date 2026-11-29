@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import TagScanDialog from "@/components/TagScanDialog";
 import PieceHistory from "@/components/stock/PieceHistory";
+import RecentChanges from "@/components/stock/RecentChanges";
 import { useAuth } from "@/hooks/useAuth";
 import { sb, branchLabel, BRANCH_NAMES, formatTripoli } from "@/lib/amarsoft";
 import { REASONS, TONE, verdict, machineLabel, whenTripoli, NOTE_STATUS, type CheckResult } from "@/lib/stockIssues";
@@ -129,6 +130,11 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
           </div>
         )}
       </Card>
+      {/* قبل ما تبحث: آخر القطع اللي صارلها حاجة (للإدارة). */}
+      {canHistory && !input.trim() && <RecentChanges onPick={(t) => { pick(t); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
+      {canHistory && !!input.trim() && (
+        <Button variant="outline" size="sm" onClick={() => { setInput(""); setTag(""); }}>← آخر التغييرات</Button>
+      )}
       {scan && <TagScanDialog onDetect={(t) => { setScan(false); pick(t); }} onClose={() => setScan(false)} />}
 
       {q.isFetching && !r && <div className="flex justify-center py-8"><Loader2 className="size-6 animate-spin text-primary" /></div>}

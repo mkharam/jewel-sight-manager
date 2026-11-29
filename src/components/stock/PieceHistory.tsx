@@ -89,8 +89,25 @@ function build(h: H): { events: Ev[]; summary: string[]; warn: string[] } {
     const cur = h.invoices.find((i) => i.branch === v.branch && i.kind === v.kind && i.no === v.no);
     const head = `${v.kind === "sale" ? "فاتورة بيع" : "فاتورة رجوع"} ${v.no} · ${branchLabel(v.branch)}`;
     if (!cur) {
-      ev.push({ at: v.seen, tone: "bad", title: `القطعة كانت في ${head} — وتشالت منها${v.source === "deleted" ? " (الفاتورة انمسحت)" : ""}`,
-        lines: [`كانت: ${v.line?.grams ?? "—"} جم · ${ld(v.line?.amount_dirhams)}${v.customer ? ` · الزبون ${v.customer}` : ""}`] });
+      const vev: Json[] = v.events ?? [];
+      const del = [...vev].reverse().find((e) => e.status === "D");
+      const printed = vev.some((e) => e.status === "P" && (!del || e.at < del.at));
+      const added = vev.find((e) => e.status === "A");
+      const lines = [`كانت: ${v.line?.grams ?? "—"} جم · ${ld(v.line?.amount_dirhams)}${v.customer ? ` · الزبون ${v.customer}` : ""}`];
+      if (added) lines.push(`الفاتورة تسجّلت ${fmt(added.at)} من جهاز ${machineKey(added.machine)}${printed ? " وتطبعت" : ""}`);
+      if (del) {
+        // انمسحت: تصحيح (تسجّلت في فاتورة بعدها)، ولا رجوع عادي، ولا «مسح بدل رجوع» (رجعت للمخزون بلا فاتورة رجوع).
+        const resold = h.invoices.find((i) => i.kind === "sale" && !i.deleted && i.at >= String(v.date ?? del.at));
+        const returned = h.invoices.some((i) => i.kind === "return" && !i.deleted);
+        const live = h.stock.some((s) => s.in_stock);
+        const instead = !resold && !returned && live;
+        ev.push({ at: del.at, tone: instead || !resold ? "bad" : "edit", machine: del.machine,
+          title: instead ? `مسح بدل رجوع: انمسحت ${head} والقطعة رجعت للمخزون بلا فاتورة رجوع`
+            : resold ? `انمسحت ${head} — وتسجّلت بعدها في فاتورة ${resold.no}` : `انمسحت ${head} — والقطعة مش في المخزون`,
+          lines: [...lines, ...(instead ? ["البيع ولّى كأنه ما صارش: لازم فاتورة رجوع، مش مسح الفاتورة."] : [])] });
+      } else {
+        ev.push({ at: v.seen, tone: "bad", title: `القطعة كانت في ${head} — وتشالت منها`, lines });
+      }
     } else if (cur.line && (Number(cur.line.grams) !== Number(v.line?.grams) || Number(cur.line.amount_dirhams) !== Number(v.line?.amount_dirhams))) {
       ev.push({ at: v.seen, tone: "edit", title: `قبل التعديل في ${head}`,
         lines: [`كانت ${v.line?.grams ?? "—"} جم بـ ${ld(v.line?.amount_dirhams)} ← ولّت ${cur.line.grams} جم بـ ${ld(cur.line.amount_dirhams)}`] });
