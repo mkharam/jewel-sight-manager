@@ -11,16 +11,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useConfirm } from "@/components/ConfirmDialogProvider";
 import ScanBoxOverlay from "@/components/ScanBoxOverlay";
 import { useBoxedBarcodeScanner } from "@/lib/useBoxedBarcodeScanner";
-import { sb, formatGrams, formatTripoli } from "@/lib/amarsoft";
+import { sb, formatGrams, formatTripoli, branchLabel } from "@/lib/amarsoft";
+import { isLead, useAuth } from "@/hooks/useAuth";
 
-type Count = { id: string; branch_code: string; started_at: string; closed_at: string | null };
+type Count = { id: string; branch_code: string; started_at: string; closed_at: string | null; scans?: number };
 type Result = { tag: string; result: "found" | "missing" | "extra"; type_name: string | null; karat: string | null; grams: number | null; in_branch: string | null; sold_on: string | null; scanned_at: string | null };
-type Branch = { code: string; name: string };
+type Branch = { code: string; branch_id: string | null; name: string };
 
 export default function PosCount() {
   const qc = useQueryClient();
   const confirm = useConfirm();
+  const { roles, profile } = useAuth();
+  const lead = isLead(roles);
   const [branch, setBranch] = useState("");
+  const [picked, setPicked] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
   const [manual, setManual] = useState("");
   const [camera, setCamera] = useState(false);
   const [last, setLast] = useState<{ tag: string; ok: boolean; text: string } | null>(null);
@@ -29,22 +34,33 @@ export default function PosCount() {
   const branches = useQuery({
     queryKey: ["amarsoft-branch-map-names"],
     queryFn: async () => {
-      const { data, error } = await sb.from("amarsoft_branch_map").select("code, branches(name)").order("code");
+      const { data, error } = await sb.from("amarsoft_branch_map").select("code, branch_id, branches(name)").order("code");
       if (error) throw error;
-      return (data ?? []).map((b: { code: string; branches: { name: string } | null }) => ({ code: b.code, name: b.branches?.name ?? b.code })) as Branch[];
+      return (data ?? []).map((b: { code: string; branch_id: string | null; branches: { name: string } | null }) => ({ code: b.code, branch_id: b.branch_id, name: b.branches?.name ?? b.code })) as Branch[];
     },
   });
-  const branchName = (c: string) => branches.data?.find((b) => b.code === c)?.name ?? c;
+  const branchName = (c: string) => branchLabel(c);
+  const myCode = branches.data?.find((b) => b.branch_id && b.branch_id === profile?.branch_id)?.code ?? null;
+  useEffect(() => { if (!branch && myCode) setBranch(myCode); }, [branch, myCode]);
 
+  // كل جرد مفتوح، مع عدد القطع اللي انمسحت فيه. قبل كان التطبيق يدخل على آخر جرد مفتوح مهما كان فرعه،
+  // فجرد قديم لفرع ثاني (مثلاً القادسية من 4/11) كان ياكل مسح فرع ثاني.
   const open = useQuery({
-    queryKey: ["amarsoft-open-count"],
+    queryKey: ["amarsoft-open-counts"],
     queryFn: async () => {
-      const { data, error } = await sb.from("amarsoft_counts").select("*").is("closed_at", null).order("started_at", { ascending: false }).limit(1).maybeSingle();
+      const { data, error } = await sb.from("amarsoft_counts").select("*").is("closed_at", null).order("started_at", { ascending: false });
       if (error) throw error;
-      return (data ?? null) as Count | null;
+      const counts = (data ?? []) as Count[];
+      const sizes = await Promise.all(counts.map(async (c) =>
+        (await sb.from("amarsoft_count_scans").select("tag", { count: "exact", head: true }).eq("count_id", c.id)).count ?? 0));
+      return counts.map((c, i) => ({ ...c, scans: sizes[i] }));
     },
   });
-  const count = open.data;
+  const openCounts = open.data ?? [];
+  // الجرد اللي نخدمو عليه: اللي اخترته، ولا جرد فرعك المفتوح. ما ندخلوش على جرد فرع ثاني من غير ما تختاره.
+  const count = picking ? null
+    : openCounts.find((c) => c.id === picked) ?? (myCode ? openCounts.find((c) => c.branch_code === myCode) : undefined) ?? null;
+  const ageDays = count ? Math.floor((Date.now() - new Date(count.started_at).getTime()) / 86400000) : 0;
 
   const result = useQuery({
     queryKey: ["amarsoft-count-result", count?.id],
@@ -63,12 +79,17 @@ export default function PosCount() {
     return { found, missing, extra, expected: found.length + missing.length };
   }, [result.data]);
 
+  const pickCount = (id: string) => { setPicked(id); setPicking(false); setLast(null); };
   const start = useMutation({
     mutationFn: async () => {
-      const { error } = await sb.from("amarsoft_counts").insert({ branch_code: branch });
+      // لو للفرع هذا جرد مفتوح، نكمّلو فيه بدل ما نفتحو ثاني.
+      const existing = openCounts.find((c) => c.branch_code === branch);
+      if (existing) return existing.id;
+      const { data, error } = await sb.from("amarsoft_counts").insert({ branch_code: branch }).select("id").single();
       if (error) throw error;
+      return (data as { id: string }).id;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["amarsoft-open-count"] }),
+    onSuccess: (id) => { pickCount(id); qc.invalidateQueries({ queryKey: ["amarsoft-open-counts"] }); },
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -95,29 +116,58 @@ export default function PosCount() {
     }
   };
 
-  const close = async () => {
-    if (!count) return;
-    const ok = await confirm({ title: "إنهاء الجرد؟", description: `ناقصة ${stats.missing.length} · زائدة ${stats.extra.length}`, confirmLabel: "إنهاء" });
+  const closeCount = async (c: Count, missing?: number, extra?: number) => {
+    const ok = await confirm({
+      title: `إنهاء جرد ${branchName(c.branch_code)}؟`,
+      description: missing === undefined ? `بدأ ${formatTripoli(c.started_at)}` : `ناقصة ${missing} · زائدة ${extra}`,
+      confirmLabel: "إنهاء",
+    });
     if (!ok) return;
-    const { error } = await sb.from("amarsoft_counts").update({ closed_at: new Date().toISOString() }).eq("id", count.id);
+    const { error } = await sb.from("amarsoft_counts").update({ closed_at: new Date().toISOString() }).eq("id", c.id);
     if (error) return toast.error(error.message);
     toast.success("انتهى الجرد");
     setLast(null);
-    qc.invalidateQueries({ queryKey: ["amarsoft-open-count"] });
+    if (picked === c.id) setPicked(null);
+    qc.invalidateQueries({ queryKey: ["amarsoft-open-counts"] });
   };
 
   if (open.isLoading) return <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>;
 
   if (!count) {
+    const others = openCounts;
     return (
       <div className="max-w-md mx-auto space-y-4">
         <h1 className="hub-title text-2xl font-bold flex items-center gap-2"><ClipboardCheck className="size-7 text-primary" />جرد أمارسوفت</h1>
-        <p className="text-base text-muted-foreground">اختر الفرع ثم امسح وسم كل قطعة. يقارن التطبيق مع مخزون الفرع في أمارسوفت.</p>
+        {others.length > 0 && (
+          <Card className="p-3 space-y-2">
+            <p className="font-bold">جرد مفتوح</p>
+            {others.map((c) => {
+              const days = Math.floor((Date.now() - new Date(c.started_at).getTime()) / 86400000);
+              return (
+                <div key={c.id} className="flex items-center justify-between gap-2 rounded-lg border p-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold">{branchName(c.branch_code)}</p>
+                    <p className={`text-xs ${days >= 2 ? "text-amber-700" : "text-muted-foreground"}`}>
+                      بدأ {formatTripoli(c.started_at)} · {c.scans} قطعة{days >= 2 && ` · مفتوح من ${days} يوم`}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-1">
+                    <Button size="sm" onClick={() => pickCount(c.id)}>كمّل</Button>
+                    {lead && <Button size="sm" variant="outline" onClick={() => closeCount(c)}>سكّر</Button>}
+                  </div>
+                </div>
+              );
+            })}
+          </Card>
+        )}
+        <p className="text-base text-muted-foreground">اختر الفرع اللي أنت فيه توا ثم امسح وسم كل قطعة. يقارن التطبيق مع مخزون الفرع في أمارسوفت.</p>
         <Select value={branch} onValueChange={setBranch}>
           <SelectTrigger className="h-14 text-lg"><SelectValue placeholder="اختر الفرع" /></SelectTrigger>
-          <SelectContent>{branches.data?.map((b) => <SelectItem key={b.code} value={b.code} className="text-lg">{b.name}</SelectItem>)}</SelectContent>
+          <SelectContent>{branches.data?.map((b) => <SelectItem key={b.code} value={b.code} className="text-lg">{branchLabel(b.code)}</SelectItem>)}</SelectContent>
         </Select>
-        <Button size="lg" className="w-full h-16 text-xl" disabled={!branch || start.isPending} onClick={() => start.mutate()}>ابدأ الجرد</Button>
+        <Button size="lg" className="w-full h-16 text-xl" disabled={!branch || start.isPending} onClick={() => start.mutate()}>
+          {openCounts.some((c) => c.branch_code === branch) ? "كمّل جرد الفرع هذا" : "ابدأ الجرد"}
+        </Button>
       </div>
     );
   }
@@ -126,9 +176,17 @@ export default function PosCount() {
   return (
     <div className="max-w-md mx-auto space-y-3">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold">جرد {branchName(count.branch_code)}</h1>
-        <Button variant="outline" onClick={close}>إنهاء الجرد</Button>
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold">جرد {branchName(count.branch_code)}</h1>
+          <button type="button" className="text-xs text-primary underline" onClick={() => { setPicking(true); setLast(null); }}>مش الفرع هذا؟ بدّل</button>
+        </div>
+        <Button variant="outline" onClick={() => closeCount(count, stats.missing.length, stats.extra.length)}>إنهاء الجرد</Button>
       </div>
+      {ageDays >= 2 && (
+        <Card className="p-3 text-sm border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          الجرد هذا مفتوح من {ageDays} يوم ({formatTripoli(count.started_at)}). لو أنت مش في {branchName(count.branch_code)} توا، بدّل الفرع — ولو جرد قديم سكّره وابدأ جديد.
+        </Card>
+      )}
 
       <Card className="p-4 text-center bg-gold-soft border-primary/30">
         <div className="text-4xl font-bold text-primary">{stats.found.length} <span className="text-xl text-muted-foreground">/ {stats.expected}</span></div>
