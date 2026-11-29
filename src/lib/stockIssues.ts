@@ -123,6 +123,9 @@ export function describeChange(c: ChangeRow): { label: string; tone: "red" | "am
       const base = [`الفاتورة: ${d.grams ?? "—"} جم بـ ${ld0(d.amount)}${d.customer ? ` · الزبون ${d.customer}` : ""} · انمسحت ${when}`];
       if (d.resold) return { label: `انمسحت فاتورة بيعها ${d.invoice} وتسجّلت في فاتورة ${d.resold.invoice}`, tone: "amber", groups: ["invoice_deleted"], lines: [...base, "غالباً تصحيح (سعر ولا زبون)."] };
       if (d.returned) return { label: `انمسحت فاتورة بيعها ${d.invoice} (وفيه فاتورة رجوع)`, tone: "amber", groups: ["invoice_deleted"], lines: base };
+      // انمسحت دقايق بعد ما تسجّلت، قبل الطباعة ونفس اليوم = إلغاء عند الكاشير، مش رجوع.
+      if (d.in_stock && !d.printed && !d.later_day && Number(d.minutes ?? 0) <= 60)
+        return { label: `اتلغت فاتورة ${d.invoice} قبل ما تتطبع (بعد ${d.minutes ?? 0} دقيقة)`, tone: "amber", groups: ["invoice_deleted"], lines: [...base, "القطعة رجعت للمخزون — غالباً الزبون ما كمّلش."] };
       if (d.in_stock) return { label: `مسح بدل رجوع: فاتورة ${d.invoice} انمسحت والقطعة رجعت للمخزون`, tone: "red", groups: ["return_by_delete", "invoice_deleted"],
         lines: [...base, "ما فيش فاتورة رجوع — القطعة رجعت للمخزون بمسح فاتورة البيع، والبيع ولّى كأنه ما صارش."] };
       return { label: `انمسحت فاتورة بيعها ${d.invoice} والقطعة مش في المخزون`, tone: "red", groups: ["invoice_deleted"], lines: [...base, "ما تسجّلتش في فاتورة ثانية ولا رجعت للمخزون."] };

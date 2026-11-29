@@ -100,10 +100,13 @@ function build(h: H): { events: Ev[]; summary: string[]; warn: string[] } {
         const resold = h.invoices.find((i) => i.kind === "sale" && !i.deleted && i.at >= String(v.date ?? del.at));
         const returned = h.invoices.some((i) => i.kind === "return" && !i.deleted);
         const live = h.stock.some((s) => s.in_stock);
-        const instead = !resold && !returned && live;
+        const sameDayQuick = !printed && added && String(v.date ?? "") >= new Date(del.at).toISOString().slice(0, 10)
+          && new Date(del.at).getTime() - new Date(added.at).getTime() <= 60 * 60_000;
+        const instead = !resold && !returned && live && !sameDayQuick;
         ev.push({ at: del.at, tone: instead || !resold ? "bad" : "edit", machine: del.machine,
           title: instead ? `مسح بدل رجوع: انمسحت ${head} والقطعة رجعت للمخزون بلا فاتورة رجوع`
-            : resold ? `انمسحت ${head} — وتسجّلت بعدها في فاتورة ${resold.no}` : `انمسحت ${head} — والقطعة مش في المخزون`,
+            : resold ? `انمسحت ${head} — وتسجّلت بعدها في فاتورة ${resold.no}`
+            : sameDayQuick && live ? `اتلغت ${head} قبل ما تتطبع (إلغاء عند الكاشير)` : `انمسحت ${head} — والقطعة مش في المخزون`,
           lines: [...lines, ...(instead ? ["البيع ولّى كأنه ما صارش: لازم فاتورة رجوع، مش مسح الفاتورة."] : [])] });
       } else {
         ev.push({ at: v.seen, tone: "bad", title: `القطعة كانت في ${head} — وتشالت منها`, lines });
