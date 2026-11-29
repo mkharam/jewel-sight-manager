@@ -227,3 +227,20 @@ begin
     union select distinct cs.tag from amarsoft_count_scans cs where not exists (select 1 from live where live.t = cs.tag)$$);
   execute d;
 end $do$;
+
+-- «شيّك قطعة» بالوزن: قطعة ليبلها طاح ولا عليها ليبل قطعة ثانية — توزنها وتكتب الوزن (35.42) ويطلعلك كل
+-- القطع في أمارسوفت بنفس الوزن تقريباً (±0.05 جم)، الموجودة أول، وفرع الموظف أول.
+create or replace function public.stock_weight_search(p_grams numeric, p_karat text default null, p_tol numeric default 0.05)
+returns table (tag text, branch_code text, in_stock boolean, type_name text, karat text, grams_in numeric, sold_on date, received_on date, diff numeric)
+language sql stable security definer set search_path = public as $$
+  with me as (select m.code from profiles p join amarsoft_branch_map m on m.branch_id = p.branch_id where p.id = auth.uid())
+  select x.tag, x.branch_code, x.in_stock, x.type_name, x.karat, x.grams_in, x.sold_on, x.received_on, round(abs(x.grams_in - p_grams), 2)
+  from (select distinct on (s.tag) s.* from amarsoft_stock s
+        where auth.uid() is not null and p_grams > 0 and abs(s.grams_in - p_grams) <= least(greatest(coalesce(p_tol, 0.05), 0.01), 1)
+          and (p_karat is null or s.karat = regexp_replace(p_karat, '\D', '', 'g'))
+        order by s.tag, s.in_stock desc, s.updated_at desc) x
+  order by x.in_stock desc, abs(x.grams_in - p_grams), (x.branch_code = (select code from me)) desc nulls last
+  limit 30
+$$;
+revoke all on function public.stock_weight_search(numeric, text, numeric) from public, anon;
+grant execute on function public.stock_weight_search(numeric, text, numeric) to authenticated;

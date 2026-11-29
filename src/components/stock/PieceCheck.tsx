@@ -34,9 +34,25 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
   const [typed, setTyped] = useState(digits);
   useEffect(() => { const h = setTimeout(() => setTyped(digits), 250); return () => clearTimeout(h); }, [digits]);
   const picked = !!tag && input.trim() === tag.trim();
+  // وزن بدل رقم (فيه فاصلة: 35.42): قطعة ليبلها طاح ولا عليها ليبل قطعة ثانية — نلقوها بوزنها.
+  const grams = /[.,٫]/.test(input) ? Number(input.replace(/[٫,]/g, ".").replace(/[^\d.]/g, "")) : NaN;
+  const isWeight = grams > 0 && grams < 2000;
+  const [karat, setKarat] = useState<string | null>(null);
+  const [typedW, setTypedW] = useState(grams);
+  useEffect(() => { const h = setTimeout(() => setTypedW(grams), 300); return () => clearTimeout(h); }, [grams]);
+  const byWeight = useQuery({
+    queryKey: ["stock-weight-search", typedW, karat],
+    enabled: isWeight && typedW > 0,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await sb.rpc("stock_weight_search", { p_grams: typedW, p_karat: karat, p_tol: 0.05 });
+      if (error) throw error;
+      return (data ?? []) as (Suggestion & { diff: number; received_on: string | null })[];
+    },
+  });
   const sugg = useQuery({
     queryKey: ["stock-tag-search", typed],
-    enabled: typed.length >= 3 && typed.length < 8,
+    enabled: !isWeight && typed.length >= 3 && typed.length < 8,
     staleTime: 60_000,
     queryFn: async () => {
       const { data, error } = await sb.rpc("stock_tag_search", { p_q: typed, p_limit: 15 });
@@ -79,6 +95,7 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
   // «ابحث»: الرقم كامل (8 أرقام) يتشيّك طول؛ جزء من الرقم: لو طلعت قطعة وحدة نشيّكوها، ولو أكثر يختار من القائمة.
   const go = () => {
     const list = sugg.data ?? [];
+    if (isWeight) { const w = byWeight.data ?? []; if (w.length === 1) pick(w[0].tag); return; }
     if (digits.length >= 8 || !digits) return pick(input.trim());
     const exact = list.find((x) => x.tag === digits.padStart(8, "0"));
     if (exact) return pick(exact.tag);
@@ -92,12 +109,38 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
         <p className="font-bold">شيّك قطعة</p>
         <p className="text-xs text-muted-foreground">اكتب ولا امسح باركود القطعة — يقولك موجودة في أمارسوفت ولا لا، وليش لو مش موجودة، وشن تدير.</p>
         <div className="flex gap-1.5">
-          <Input inputMode="numeric" dir="ltr" placeholder="الرقم كامل ولا جزء منه (مثلاً 1880)" value={input} onChange={(e) => setInput(e.target.value)}
+          <Input inputMode="numeric" dir="ltr" placeholder="الرقم (1880) ولا الوزن (35.42)" value={input} onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && go()} className="h-11 text-lg tabular-nums" />
           <Button className="h-11 shrink-0" onClick={go}><Search className="size-4" /></Button>
           <Button className="h-11 shrink-0" variant="outline" onClick={() => setScan(true)} aria-label="مسح بالكاميرا"><ScanLine className="size-4" /></Button>
         </div>
-        {!picked && digits.length >= 3 && digits.length < 8 && (
+        {isWeight && (
+          <div className="space-y-1.5 rounded-lg border p-2">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-muted-foreground">قطع وزنها {grams} جم (±0.05):</span>
+              {[null, "18", "21"].map((k) => (
+                <Button key={k ?? "all"} size="sm" variant={karat === k ? "default" : "outline"} className="h-6 px-2 text-[11px]" onClick={() => setKarat(k)}>{k ? `عيار ${k}` : "الكل"}</Button>
+              ))}
+            </div>
+            {byWeight.isFetching && !byWeight.data && <div className="flex justify-center py-2"><Loader2 className="size-4 animate-spin text-primary" /></div>}
+            {byWeight.data && !byWeight.data.length && <p className="text-xs text-muted-foreground">ما فيش قطعة في أمارسوفت بالوزن هذا — يمكن الوزن تبدّل ولا القطعة ما تدخلتش.</p>}
+            <div className="max-h-72 divide-y overflow-y-auto">
+              {(byWeight.data ?? []).map((x) => (
+                <button key={x.tag} type="button" onClick={() => pick(x.tag)} className="flex w-full items-center justify-between gap-2 p-2 text-right active:bg-muted">
+                  <div className="min-w-0">
+                    <p className="font-bold tabular-nums" dir="ltr">{x.tag}</p>
+                    <p className="truncate text-[11px] text-muted-foreground">{x.type_name ?? "—"} · عيار {x.karat ?? "—"} · <b>{x.grams_in} جم</b> · {branchLabel(x.branch_code)}{x.received_on ? ` · دخلت ${x.received_on}` : ""}</p>
+                  </div>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${x.in_stock ? "bg-emerald-100 text-emerald-900" : x.sold_on ? "bg-slate-200 text-slate-800" : "bg-red-100 text-red-900"}`}>
+                    {x.in_stock ? "موجودة" : x.sold_on ? "مبيوعة" : "مش موجودة"}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-muted-foreground">لو القطعة اللي في يدك تطابق وحدة «موجودة» — غالباً هي، والليبل اللي عليها غلط: اطبعلها ليبلها الصحيح من أمارسوفت.</p>
+          </div>
+        )}
+        {!isWeight && !picked && digits.length >= 3 && digits.length < 8 && (
           <div className="rounded-lg border">
             {sugg.isFetching && !sugg.data && <div className="flex justify-center py-3"><Loader2 className="size-4 animate-spin text-primary" /></div>}
             {sugg.data && !sugg.data.length && <p className="p-2 text-xs text-muted-foreground">ما فيش قطعة فيها «{digits}».</p>}
