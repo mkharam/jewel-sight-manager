@@ -12,6 +12,7 @@ import { sb, branchLabel, BRANCH_NAMES, formatTripoli } from "@/lib/amarsoft";
 import { REASONS, TONE, verdict, machineLabel, whenTripoli, NOTE_STATUS, type CheckResult } from "@/lib/stockIssues";
 
 const BRANCHES = Object.keys(BRANCH_NAMES).filter((b) => b !== "04");
+type Suggestion = { tag: string; branch_code: string; in_stock: boolean; type_name: string | null; karat: string | null; grams_in: number | null; sold_on: string | null };
 
 export default function PieceCheck({ initialTag = "" }: { initialTag?: string }) {
   const qc = useQueryClient();
@@ -21,6 +22,23 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
   const [branch, setBranch] = useState<string | null>(null);
   const [note, setNote] = useState("");
   useEffect(() => { if (initialTag) { setInput(initialTag); setTag(initialTag); } }, [initialTag]);
+
+  // بحث بجزء من الرقم وهو يكتب (مثلاً 1713 ← 02001713، 01001713…) — بعد ما يوقف شوية.
+  const digits = input.replace(/\D/g, "");
+  const [typed, setTyped] = useState(digits);
+  useEffect(() => { const h = setTimeout(() => setTyped(digits), 250); return () => clearTimeout(h); }, [digits]);
+  const picked = !!tag && input.trim() === tag.trim();
+  const sugg = useQuery({
+    queryKey: ["stock-tag-search", typed],
+    enabled: typed.length >= 3 && typed.length < 8,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await sb.rpc("stock_tag_search", { p_q: typed, p_limit: 15 });
+      if (error) throw error;
+      return (data ?? []) as Suggestion[];
+    },
+  });
+  const pick = (t: string) => { setInput(t); setTag(t); };
 
   const q = useQuery({
     queryKey: ["stock-tag-check", tag],
@@ -52,7 +70,15 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const go = () => setTag(input.trim());
+  // «ابحث»: الرقم كامل (8 أرقام) يتشيّك طول؛ جزء من الرقم: لو طلعت قطعة وحدة نشيّكوها، ولو أكثر يختار من القائمة.
+  const go = () => {
+    const list = sugg.data ?? [];
+    if (digits.length >= 8 || !digits) return pick(input.trim());
+    const exact = list.find((x) => x.tag === digits.padStart(8, "0"));
+    if (exact) return pick(exact.tag);
+    if (list.length === 1) return pick(list[0].tag);
+    if (!list.length && !sugg.isFetching) pick(input.trim());
+  };
 
   return (
     <div className="space-y-3">
@@ -60,11 +86,37 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
         <p className="font-bold">شيّك قطعة</p>
         <p className="text-xs text-muted-foreground">اكتب ولا امسح باركود القطعة — يقولك موجودة في أمارسوفت ولا لا، وليش لو مش موجودة، وشن تدير.</p>
         <div className="flex gap-1.5">
-          <Input inputMode="numeric" dir="ltr" placeholder="مثلاً 03001880" value={input} onChange={(e) => setInput(e.target.value)}
+          <Input inputMode="numeric" dir="ltr" placeholder="الرقم كامل ولا جزء منه (مثلاً 1880)" value={input} onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && go()} className="h-11 text-lg tabular-nums" />
           <Button className="h-11 shrink-0" onClick={go}><Search className="size-4" /></Button>
           <Button className="h-11 shrink-0" variant="outline" onClick={() => setScan(true)} aria-label="مسح بالكاميرا"><ScanLine className="size-4" /></Button>
         </div>
+        {!picked && digits.length >= 3 && digits.length < 8 && (
+          <div className="rounded-lg border">
+            {sugg.isFetching && !sugg.data && <div className="flex justify-center py-3"><Loader2 className="size-4 animate-spin text-primary" /></div>}
+            {sugg.data && !sugg.data.length && <p className="p-2 text-xs text-muted-foreground">ما فيش قطعة فيها «{digits}».</p>}
+            {!!sugg.data?.length && (
+              <div className="max-h-72 divide-y overflow-y-auto">
+                {sugg.data.map((x) => {
+                  const i = x.tag.indexOf(typed);
+                  return (
+                    <button key={x.tag} type="button" onClick={() => pick(x.tag)} className="flex w-full items-center justify-between gap-2 p-2 text-right active:bg-muted">
+                      <div className="min-w-0">
+                        <p className="font-bold tabular-nums" dir="ltr">
+                          {i < 0 ? x.tag : <>{x.tag.slice(0, i)}<span className="rounded bg-amber-200 px-0.5 text-amber-950">{x.tag.slice(i, i + typed.length)}</span>{x.tag.slice(i + typed.length)}</>}
+                        </p>
+                        <p className="truncate text-[11px] text-muted-foreground">{x.type_name ?? "—"} · عيار {x.karat ?? "—"} · {x.grams_in ?? "—"} جم · {branchLabel(x.branch_code)}</p>
+                      </div>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${x.in_stock ? "bg-emerald-100 text-emerald-900" : x.sold_on ? "bg-slate-200 text-slate-800" : "bg-red-100 text-red-900"}`}>
+                        {x.in_stock ? "موجودة" : x.sold_on ? "مبيوعة" : "مش موجودة"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
         {!r?.my_branch && (
           <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
             <span className="shrink-0 self-center text-xs text-muted-foreground">أنت في:</span>
@@ -72,7 +124,7 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
           </div>
         )}
       </Card>
-      {scan && <TagScanDialog onDetect={(t) => { setScan(false); setInput(t); setTag(t); }} onClose={() => setScan(false)} />}
+      {scan && <TagScanDialog onDetect={(t) => { setScan(false); pick(t); }} onClose={() => setScan(false)} />}
 
       {q.isFetching && !r && <div className="flex justify-center py-8"><Loader2 className="size-6 animate-spin text-primary" /></div>}
       {q.error && <Card className="p-3 text-sm text-destructive">ما قدرناش نشيّكوا: {(q.error as Error).message}</Card>}
@@ -91,7 +143,7 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
               <p className="rounded bg-emerald-100 p-2 text-sm text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
                 القطعة غالباً <b>انعادت بباركود جديد</b>: <b dir="ltr">{repl.data.tag}</b> ({repl.data.grams} جم، دخلت {repl.data.received_on}). <b>بيعها بالرقم الجديد</b>،
                 وبدّل الليبل القديم اللي عليها بالجديد.
-                <button type="button" className="mr-1 underline" onClick={() => { setInput(repl.data!.tag); setTag(repl.data!.tag); }}>شيّك الرقم الجديد</button>
+                <button type="button" className="mr-1 underline" onClick={() => pick(repl.data!.tag)}>شيّك الرقم الجديد</button>
               </p>
             ) : <p className="text-sm"><b>شن تدير:</b> {info.fix}</p>}
             {v !== "in_stock" && <p className="text-xs">للزبون: «القطعة محتاجة تتسجّل من جديد في المنظومة، دقايق ونجهزوها» — وبلّغ الإدارة من تحت.</p>}

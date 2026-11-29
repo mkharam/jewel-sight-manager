@@ -197,3 +197,21 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.stock_tag_replacement(text) from public, anon;
 grant execute on function public.stock_tag_replacement(text) to authenticated;
+
+-- «شيّك قطعة»: بحث بجزء من الرقم (مثلاً 1713 ← 02001713، 01001713…). الأقرب أول: آخر الرقم يطابق، فرع الموظف، الموجودة.
+create or replace function public.stock_tag_search(p_q text, p_limit int default 12)
+returns table (tag text, branch_code text, in_stock boolean, type_name text, karat text, grams_in numeric, sold_on date)
+language sql stable security definer set search_path = public as $$
+  with q as (select regexp_replace(coalesce(p_q, ''), '\D', '', 'g') d),
+  me as (select m.code from profiles p join amarsoft_branch_map m on m.branch_id = p.branch_id where p.id = auth.uid())
+  select x.tag, x.branch_code, x.in_stock, x.type_name, x.karat, x.grams_in, x.sold_on
+  from (
+    select distinct on (s.tag) s.* from amarsoft_stock s, q
+    where auth.uid() is not null and length(q.d) >= 3 and s.tag like '%' || q.d || '%'
+    order by s.tag, s.in_stock desc, s.updated_at desc
+  ) x, q
+  order by (x.tag like '%' || q.d) desc, (x.branch_code = (select code from me)) desc nulls last, x.in_stock desc, x.tag
+  limit greatest(least(coalesce(p_limit, 12), 50), 1)
+$$;
+revoke all on function public.stock_tag_search(text, int) from public, anon;
+grant execute on function public.stock_tag_search(text, int) to authenticated;
