@@ -10,6 +10,7 @@ const Accountant = lazy(() => import("@/pages/Accountant"));
 const GramPrice = lazy(() => import("@/pages/GramPrice"));
 const AmarsoftSuppliers = lazy(() => import("@/pages/AmarsoftSuppliers"));
 const DailyClosing = lazy(() => import("@/pages/DailyClosing"));
+const CreditDebts = lazy(() => import("@/components/money/CreditDebts"));
 
 const TABS: PageTab[] = [
   { key: "accountant", label: "المحاسب", render: () => <Accountant />,
@@ -18,6 +19,8 @@ const TABS: PageTab[] = [
     hint: "بكم يتباع الجرام في كل فرع، والربح الحقيقي فوق سعر الذهب يوم البيع." },
   { key: "suppliers", label: "الموردون", render: () => <AmarsoftSuppliers />,
     hint: "شن دخل من كل مورد، وشن تباع منه، وحساباته." },
+  { key: "debts", label: "الديون", render: () => <CreditDebts />,
+    hint: "الزبائن اللي شروا بالآجل وقدّاش باقي عليهم — وسجّل الدفعة لما يدفعوا." },
   { key: "closing", label: "إقفال اليوم", render: () => <DailyClosing />,
     hint: "تسليم الخزينة آخر النهار في كل فرع، والفرق بين المتوقّع واللي انعدّ." },
 ];

@@ -67,6 +67,7 @@ export const NAV: NavSection[] = [
       { to: "/money?tab=accountant", label: "المحاسب", hint: "نقدي ومصرف وبطاقة وآجل", icon: Wallet, roles: A, searchOnly: true, keywords: "نقدي مصرف آجل" },
       { to: "/money?tab=profit", label: "الأرباح", hint: "سعر الجرام في كل فرع والربح فوق سعر الذهب", icon: Coins, roles: A, searchOnly: true, keywords: "ربح سعر الغرام" },
       { to: "/money?tab=suppliers", label: "الموردون", hint: "شن دخل منهم وشن تباع وحساباتهم", icon: Truck, roles: A, searchOnly: true, keywords: "مورد" },
+      { to: "/money?tab=debts", label: "الديون", hint: "الزبائن اللي عليهم دين من البيع بالآجل", icon: Wallet, roles: A, searchOnly: true, keywords: "دين ديون آجل اجل سلف باقي عليه" },
       { to: "/money?tab=closing", label: "إقفال اليوم", hint: "تسليم الخزينة آخر اليوم في كل فرع", icon: Landmark, roles: A, searchOnly: true, keywords: "خزينة" },
       { to: "/gold-price", label: "الذهب والسوق", hint: "سعر الذهب العالمي والدولار، تسعير المحل، المنافسين", icon: Coins, roles: AMS, keywords: "اونصة دولار موازي كسر حاسبة سعر الذهب اليوم" },
       { to: "/gold-price?tab=market", label: "سوق الذهب اليوم", hint: "الكسر والخارجي والمسبوك والدولار", icon: Coins, roles: AMS, searchOnly: true, keywords: "كسر خارجي مسبوك بكم الوسط دولار اونصة" },
