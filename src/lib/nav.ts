@@ -75,6 +75,7 @@ export const NAV: NavSection[] = [
       { to: "/gold-price?tab=rivals", label: "أسعار المنافسين", hint: "سجّل سعر محل ثاني وشوف متوسطهم", icon: Store, roles: AMS, searchOnly: true, keywords: "منافس محلات سوق" },
       { to: "/gold-price?tab=compare", label: "سعري مقارنة بالسوق", hint: "سعرك غالي ولا لا، وربحك فوق الذهب", icon: Scale, roles: A, searchOnly: true, keywords: "منافسين ربح غالي رخيص" },
       // مدير الفرع يقفل خزينته من هنا؛ المدير العام عنده الإقفال داخل «الفلوس».
+      { to: "/debts", label: "الديون", hint: "الزبائن اللي عليهم دين من البيع بالآجل، وتسجيل الدفعات", icon: Wallet, roles: ["supervisor"], keywords: "دين ديون آجل اجل باقي عليه دفعة" },
       { to: "/closing", label: "إقفال اليوم", hint: "تسليم الخزينة آخر اليوم", icon: Landmark, roles: ["manager"], keywords: "خزينة" },
       { to: "/evaluations", label: "تقييم الموظفين", hint: "المشرف كل يوم، والموظفين مرتين في الشهر", icon: ClipboardList, roles: ["evalRecorder"] },
     ],

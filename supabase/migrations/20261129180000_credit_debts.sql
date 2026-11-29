@@ -15,3 +15,9 @@ drop policy if exists "admin credit payments" on public.credit_payments;
 create policy "admin credit payments" on public.credit_payments for all to authenticated
   using (public.has_role(auth.uid(), 'admin')) with check (public.has_role(auth.uid(), 'admin'));
 -- credit_debts(): كل فاتورة آجل، والمبلغ الآجل منها، والمدفوع (مطبّقة من أداة Supabase بنفس النص).
+
+-- المشرفين يقدروا يشوفوا الديون ويسجّلوا الدفعات زادة.
+drop policy if exists "admin credit payments" on public.credit_payments;
+create policy "admin credit payments" on public.credit_payments for all to authenticated
+  using (public.has_role(auth.uid(), 'admin') or public.has_role(auth.uid(), 'supervisor'))
+  with check (public.has_role(auth.uid(), 'admin') or public.has_role(auth.uid(), 'supervisor'));
