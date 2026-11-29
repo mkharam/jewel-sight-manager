@@ -29,6 +29,7 @@ const TransfersHub = lazy(() => import("@/pages/TransfersHub"));
 const RequestsHub = lazy(() => import("@/pages/RequestsHub"));
 const GoldHub = lazy(() => import("@/pages/GoldHub"));
 const ShopsHub = lazy(() => import("@/pages/ShopsHub"));
+const Problems = lazy(() => import("@/pages/Problems"));
 const MoneyHub = lazy(() => import("@/pages/MoneyHub"));
 const CreditDebts = lazy(() => import("@/components/money/CreditDebts"));
 const Branches = lazy(() => import("@/pages/Branches"));
@@ -184,6 +185,7 @@ const App = () => (
                 <Route path="/pos-count" element={<RedirectKeep to="/stock?tab=scan" />} />
                 {/* الإدارة: «المحلات» و«الفلوس» (و«الموظفين» فوق في /team) — كانت كلها خانات في «أمارسوفت». */}
                 <Route path="/shops" element={<RequireRole allow={["admin"]}><ShopsHub /></RequireRole>} />
+                <Route path="/problems" element={<RequireRole allow={["admin", "supervisor"]}><Problems /></RequireRole>} />
                 <Route path="/money" element={<RequireRole allow={["admin"]}><MoneyHub /></RequireRole>} />
                 <Route path="/debts" element={<RequireRole allow={["admin", "supervisor"]}><CreditDebts /></RequireRole>} />
                 <Route path="/amarsoft" element={<AmarsoftRedirect />} />

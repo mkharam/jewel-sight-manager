@@ -44,6 +44,7 @@ export const NAV: NavSection[] = [
     key: "admin", title: "الإدارة", hint: "المحلات، الموظفين، الفلوس، والذهب", icon: BriefcaseBusiness,
     tone: "bg-sky-500/15 text-sky-700 dark:text-sky-400",
     items: [
+      { to: "/problems", label: "المشاكل المفتوحة", hint: "كل اللي يحتاج تدخّل: فروع، فواتير، بضاعة، فلوس، موظفين، صيانة", icon: AlertTriangle, roles: AS, keywords: "مشاكل تنبيهات عاجل متابعة ناقص متأخر" },
       { to: "/shops", label: "المحلات", hint: "اليوم في كل فرع، المقارنة، صفحة كل فرع، الفواتير، والممسوح", icon: Store, roles: A, keywords: "فروع فرع مبيعات امارسوفت تقارير ملخص" },
       { to: "/shops?tab=today", label: "اليوم في المحلات", hint: "شن صار اليوم في كل الفروع", icon: CalendarDays, roles: A, searchOnly: true, keywords: "ملخص اليوم مبيعات اليوم" },
       { to: "/shops?tab=overview", label: "مقارنة الفروع", hint: "الفروع مقارنة بالفترة اللي قبلها، والتنبيهات", icon: BarChart3, roles: A, searchOnly: true, keywords: "تقارير نظرة عامة" },

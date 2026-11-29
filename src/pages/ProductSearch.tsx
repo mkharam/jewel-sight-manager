@@ -28,6 +28,7 @@ import { expandQuery, matchScore } from "@/lib/arabic-search";
 import { clearResume, readResume, saveResume } from "@/lib/resume";
 // ملخّص المحلات للمدير العام بس — يتحمّل وقت الحاجة، فما يثقّلش الرئيسية على الموظفين.
 const OwnerToday = lazy(() => import("@/components/home/OwnerToday"));
+const HomeProblems = lazy(() => import("@/components/home/HomeProblems"));
 
 interface Filters {
   q: string;
@@ -815,6 +816,7 @@ export default function ProductSearch() {
 
       {/* المدير العام: أهم حاجة أول حاجة — شن باعت المحلات اليوم، تحت البحث مباشرة. «مبيعاتي» (مبيعاته هو
           من التطبيق) ما تعنيلهش، فمخفية عنده. */}
+      {(isOwner || roles.includes("supervisor")) && <Suspense fallback={null}><HomeProblems /></Suspense>}
       {isOwner && <Suspense fallback={null}><OwnerToday /></Suspense>}
       <MissingWeightsBanner />
       {!isOwner && <MySalesCard />}
