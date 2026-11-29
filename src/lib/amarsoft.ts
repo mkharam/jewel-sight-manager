@@ -95,3 +95,7 @@ export function sharedSalesmen(): Promise<Set<string>> {
 /** بائع واحد حقيقي؟ (مش حساب مشترك، ومش فاتورة بلا بائع.) */
 export const isSoloSeller = (shared: Set<string>, r: { branch_code: string; sman: string | null }) =>
   !!r.sman && !shared.has(`${r.branch_code}|${r.sman}`);
+
+/** أسماء الفروع بالرقم (للقوائم الصغيرة) — «النوفلين (05)». */
+export const BRANCH_NAMES: Record<string, string> = { "01": "حي الأندلس", "02": "القادسية", "03": "الجرابة", "04": "بن عاشور", "05": "النوفلين" };
+export const branchLabel = (code: string | null | undefined) => (code ? `${BRANCH_NAMES[code] ?? "فرع"} (${code})` : "—");

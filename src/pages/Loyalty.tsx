@@ -16,6 +16,8 @@ import { TIERS, Tier, cardUrl, waPhone } from "@/lib/loyalty";
 import LoyaltyCheck from "@/pages/LoyaltyCheck";
 import { WalletCards } from "@/pages/WalletCustomers";
 import LoyaltyBranches from "@/components/loyalty/LoyaltyBranches";
+import LoyaltyLevels from "@/components/loyalty/LoyaltyLevels";
+import LoyaltyCardsAudit from "@/components/loyalty/LoyaltyCardsAudit";
 import LoyaltyInvoices from "@/components/loyalty/LoyaltyInvoices";
 import LoyaltyCardReview from "@/components/loyalty/LoyaltyCardReview";
 import LoyaltyNewCard from "@/components/loyalty/LoyaltyNewCard";
@@ -27,7 +29,9 @@ const TABS = [
   { key: "members", label: "الأعضاء", who: "managers" },
   { key: "wallet", label: "بطاقات Wallet", who: "admin" },
   { key: "outreach", label: "التواصل", who: "admin" },
+  { key: "levels", label: "المستويات", who: "admin" },
   { key: "branches", label: "الفروع", who: "admin" },
+  { key: "cards", label: "البطاقات الجديدة", who: "admin" },
   { key: "activity", label: "الفواتير", who: "admin" },
   { key: "review", label: "مراجعة البطاقات", who: "admin" },
   { key: "rules", label: "القواعد", who: "managers" },
@@ -73,6 +77,8 @@ export default function Loyalty() {
       {tab === "wallet" && <WalletCards />}
       {tab === "outreach" && <LoyaltyOutreach />}
       {tab === "branches" && <LoyaltyBranches />}
+      {tab === "levels" && <LoyaltyLevels />}
+      {tab === "cards" && <LoyaltyCardsAudit />}
       {tab === "activity" && <LoyaltyInvoices />}
       {tab === "review" && <LoyaltyCardReview />}
       {tab === "rules" && <Rules canEdit={isAdmin} />}

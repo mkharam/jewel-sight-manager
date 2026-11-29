@@ -76,6 +76,7 @@ export default function LoyaltyBranches() {
       {isLoading ? <div className="flex justify-center py-12"><Loader2 className="size-6 animate-spin text-primary" /></div> : (
         <>
           {summary && <Card className="p-3 text-sm font-medium">{summary}</Card>}
+          <UsageRanking branches={branches} />
           {branches.map((r) => {
             const s = status(r);
             return (
@@ -172,6 +173,35 @@ function StaffUsage({ days, names }: { days: number | MonthPeriod; names: Record
           </div>
         </div>
       ))}
+    </Card>
+  );
+}
+
+/** ترتيب الفروع في استعمال البطاقة، وكيف تستعمل: الفواتير لأعضاء (رقم الزبون = رقم بطاقة)، المسح بالماسح في الفرع،
+ *  الفواتير اللي بعتها الربط للبطاقة، والبطاقات الجديدة. النسبة الأولى هي اللي تدخل في تقييم الفروع («بطاقة الولاء»). */
+function UsageRanking({ branches }: { branches: Row[] }) {
+  const ranked = [...branches].filter((r) => r.sales).sort((a, b) => b.member_sales / b.sales - a.member_sales / a.sales || b.scans - a.scans);
+  if (!ranked.length) return null;
+  return (
+    <Card className="p-3 space-y-2">
+      <p className="font-bold">أكثر فرع يستعمل البطاقة</p>
+      <p className="text-xs text-muted-foreground">
+        مرتّبين بنسبة الفواتير اللي كانت لزبون عنده بطاقة. هذي النسبة تدخل في «تقييم البائعين» (الفروع والبائعين) تحت «بطاقة الولاء».
+      </p>
+      {ranked.map((r, i) => (
+        <div key={r.branch_code} className="rounded-lg bg-muted/40 p-2 text-sm">
+          <div className="flex justify-between gap-2">
+            <span className="font-semibold">{i + 1}. {name(r)} ({r.branch_code})</span>
+            <span className="tabular-nums font-bold">{pct(r.member_sales, r.sales)}%</span>
+          </div>
+          <div className="mt-1 h-1.5 rounded-full bg-muted overflow-hidden"><div className="h-full bg-primary" style={{ width: `${pct(r.member_sales, r.sales)}%` }} /></div>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            كيف: {r.member_sales} فاتورة لأعضاء من {r.sales} · {r.scans} مسح بالماسح في الفرع · {r.link_sent} فاتورة وصلت للبطاقة بالربط
+            · {r.new_cards} بطاقة جديدة · رقم الزبون مكتوب في {pct(r.sales_with_phone, r.sales)}% من الفواتير
+          </p>
+        </div>
+      ))}
+      <p className="text-[11px] text-muted-foreground">مين من البائعين: شوف «مين يستعمل البطاقة من البائعين» تحت.</p>
     </Card>
   );
 }
