@@ -41,6 +41,12 @@ export default function MissingPieces() {
     },
   });
 
+  // أسماء أجهزة أمارسوفت (المدير العام يسمّيهم من «سجل القطعة»).
+  const { data: machines } = useQuery({
+    queryKey: ["amarsoft-machines"],
+    queryFn: async () => Object.fromEntries((((await sb.from("amarsoft_machines").select("machine, person")).data ?? []) as { machine: string; person: string }[]).map((m) => [m.machine, m.person])) as Record<string, string>,
+  });
+  const mLabel = (m: string | null | undefined) => { const k = m?.split("#").pop()?.trim() ?? ""; return machines?.[k] ? `${machineLabel(m)} (${machines[k]})` : machineLabel(m); };
   const setNote = useMutation({
     mutationFn: async (p: { tag: string; status: string | null; note?: string }) => {
       if (!p.status) { const { error } = await sb.from("stock_issue_notes").delete().eq("tag", p.tag); if (error) throw error; return; }
@@ -83,9 +89,10 @@ export default function MissingPieces() {
   // مين مسح مستندات إدخال (آخر 60 يوم) — الجهاز اللي في أمارسوفت.
   const byMachine = useMemo(() => {
     const m = new Map<string, number>();
-    for (const r of all) if (r.entry_deleted_at && Date.now() - new Date(r.entry_deleted_at).getTime() < 60 * DAY) m.set(machineLabel(r.entry_deleted_on), (m.get(machineLabel(r.entry_deleted_on)) ?? 0) + 1);
+    for (const r of all) if (r.entry_deleted_at && Date.now() - new Date(r.entry_deleted_at).getTime() < 60 * DAY) m.set(mLabel(r.entry_deleted_on), (m.get(mLabel(r.entry_deleted_on)) ?? 0) + 1);
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
-  }, [all]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [all, machines]);
   const branches = useMemo(() => [...new Set(all.map((r) => r.branch_code).filter(Boolean))].sort() as string[], [all]);
 
   if (check) return (
@@ -156,7 +163,7 @@ export default function MissingPieces() {
                   </p>
                 )}
                 <p className="text-xs">
-                  {r.reason === "entry_deleted" && <>مستند إدخالها انمسح {whenTripoli(r.entry_deleted_at)} من <b>{machineLabel(r.entry_deleted_on)}</b>.</>}
+                  {r.reason === "entry_deleted" && <>مستند إدخالها انمسح {whenTripoli(r.entry_deleted_at)} من <b>{mLabel(r.entry_deleted_on)}</b>.</>}
                   {r.reason === "entry_deleted" && r.replaced_by && (
                     <span className="mt-1 block rounded bg-emerald-100 px-2 py-1 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
                       غالباً انعادت بباركود جديد <b dir="ltr">{r.replaced_by}</b> ({r.replaced_grams} جم بدل {r.grams_in}) — بدّل الليبل القديم على القطعة بالجديد، وبيعها بالرقم الجديد.

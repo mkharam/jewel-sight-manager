@@ -8,6 +8,8 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import TagScanDialog from "@/components/TagScanDialog";
+import PieceHistory from "@/components/stock/PieceHistory";
+import { useAuth } from "@/hooks/useAuth";
 import { sb, branchLabel, BRANCH_NAMES, formatTripoli } from "@/lib/amarsoft";
 import { REASONS, TONE, verdict, machineLabel, whenTripoli, NOTE_STATUS, type CheckResult } from "@/lib/stockIssues";
 
@@ -16,6 +18,9 @@ type Suggestion = { tag: string; branch_code: string; in_stock: boolean; type_na
 
 export default function PieceCheck({ initialTag = "" }: { initialTag?: string }) {
   const qc = useQueryClient();
+  const { roles } = useAuth();
+  // السجل الكامل (مين مسّ القطعة، فواتيرها وتعديلها…) للإدارة والمشرفين والمدراء.
+  const canHistory = roles.includes("admin") || roles.includes("supervisor") || roles.includes("manager");
   const [input, setInput] = useState(initialTag);
   const [tag, setTag] = useState(initialTag);
   const [scan, setScan] = useState(false);
@@ -183,6 +188,8 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
             </div>
             <p className="text-[11px] text-muted-foreground">آخر تحديث لمخزون أمارسوفت: {formatTripoli(r.stock_synced_at)}</p>
           </Card>
+
+          {canHistory && <PieceHistory tag={r.tag} />}
 
           {v !== "in_stock" && (
             <Card className="p-3 space-y-2">
