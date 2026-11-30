@@ -1,4 +1,6 @@
 // «الفواتير في وقتها»: قداش من فواتير الفرع تسجّلت في أمارسوفت وقت البيع (مش بعدين من الورق).
+// «في وقتها» = نفس يوم البيع وانطبعت للزبون خلال 10 دقايق. اللي تسجّلت نفس اليوم من غير طباعة تنحسب «بعد ما مشى
+// الزبون» (اللي تتسجّل من الورق عمرها ما تنطبع).
 // يدخل في مقارنة الفروع، وصفحة الفرع، وتقييم المشرف — لأن المشرف مسؤول إن فرعه يسجّل في وقته.
 // المصدر: amarsoft_entry_lag (المدير العام والمشرف العام: كل الفروع؛ مشرف الفرع: فرعه بس).
 import { useQuery } from "@tanstack/react-query";
@@ -6,27 +8,27 @@ import { sb, tripoliToday } from "@/lib/amarsoft";
 
 export type EntryLevel = "ok" | "amber" | "red";
 export type EntryStat = {
-  code: string; invoices: number; onTime: number; late: number; batch: number;
+  code: string; invoices: number; onTime: number; late: number; sameDay: number;
   avgLate: number | null; maxLate: number | null; pct: number; level: EntryLevel; short: string; text: string;
 };
-type Row = { branch_code: string; invoices: number; on_time: number; same_day_batch: number; late: number; avg_late_days: number | null; max_late_days: number | null };
+type Row = { branch_code: string; invoices: number; on_time: number; same_day_late: number; late: number; avg_late_days: number | null; max_late_days: number | null };
 
 /** أقل من هذا العدد من الفواتير ما نحكموش. */
 export const ENTRY_MIN = 5;
 export const entryLevel = (pct: number): EntryLevel => (pct >= 80 ? "ok" : pct >= 50 ? "amber" : "red");
 
 export function toEntryStat(r: Row): EntryStat | null {
-  const invoices = Number(r.invoices), onTime = Number(r.on_time), late = Number(r.late), batch = Number(r.same_day_batch);
+  const invoices = Number(r.invoices), onTime = Number(r.on_time), late = Number(r.late), sameDay = Number(r.same_day_late);
   if (invoices < ENTRY_MIN) return null;
   const pct = Math.round((onTime / invoices) * 100);
   const avgLate = r.avg_late_days == null ? null : Number(r.avg_late_days);
   const maxLate = r.max_late_days == null ? null : Number(r.max_late_days);
   return {
-    code: r.branch_code, invoices, onTime, late, batch, avgLate, maxLate, pct, level: entryLevel(pct),
+    code: r.branch_code, invoices, onTime, late, sameDay, avgLate, maxLate, pct, level: entryLevel(pct),
     short: `الفواتير في وقتها ${pct}%`,
-    text: `من ${invoices} فاتورة، ${onTime} تسجّلت في أمارسوفت وقت البيع`
-      + (late ? ` و${late} بعد يوم البيع (متوسط ${avgLate} يوم، أكبر تأخير ${maxLate} يوم)` : "")
-      + (batch ? ` و${batch} نفس اليوم دفعة وحدة` : "") + ".",
+    text: `من ${invoices} فاتورة، ${onTime} تسجّلت في أمارسوفت وقت البيع وانطبعت للزبون`
+      + (sameDay ? `، ${sameDay} نفس اليوم بعد ما مشى الزبون (ما انطبعتش)` : "")
+      + (late ? `، و${late} في يوم بعده (متوسط ${avgLate} يوم، أكبر تأخير ${maxLate} يوم)` : "") + ".",
   };
 }
 

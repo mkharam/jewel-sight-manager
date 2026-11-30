@@ -13,11 +13,11 @@ import MonthPicker from "@/components/MonthPicker";
 import { sb, branchLabel, formatTripoli, periodDays, periodLabel, type Period } from "@/lib/amarsoft";
 
 type Lag = {
-  branch_code: string; invoices: number; on_time: number; same_day_batch: number; late: number; unknown: number;
+  branch_code: string; invoices: number; on_time: number; same_day_late: number; same_day_batch: number; late: number; unknown: number;
   avg_late_days: number | null; max_late_days: number | null; sessions: number; usual_hour: number | null; last_added_at: string | null;
 };
 type Session = {
-  branch_code: string; started_at: string; ended_at: string; invoices: number; late: number;
+  branch_code: string; started_at: string; ended_at: string; invoices: number; late: number; same_day: number;
   from_date: string; to_date: string; max_late_days: number; machine: string | null;
 };
 
@@ -36,7 +36,7 @@ export default function EntryLag() {
     queryFn: async () => {
       const { data, error } = await sb.rpc("amarsoft_entry_lag", { p_start: from, p_end: to });
       if (error) throw error;
-      return ((data ?? []) as Lag[]).map((r) => ({ ...r, invoices: +r.invoices, on_time: +r.on_time, same_day_batch: +r.same_day_batch, late: +r.late, unknown: +r.unknown, sessions: +r.sessions }));
+      return ((data ?? []) as Lag[]).map((r) => ({ ...r, invoices: +r.invoices, on_time: +r.on_time, same_day_late: +r.same_day_late, same_day_batch: +r.same_day_batch, late: +r.late, unknown: +r.unknown, sessions: +r.sessions }));
     },
   });
   const sessions = useQuery({
@@ -47,7 +47,7 @@ export default function EntryLag() {
       return (data ?? []) as Session[];
     },
   });
-  const shown = (sessions.data ?? []).filter((s) => (branch === "all" || s.branch_code === branch) && s.late > 0);
+  const shown = (sessions.data ?? []).filter((s) => (branch === "all" || s.branch_code === branch) && (+s.late > 0 || +s.same_day > 1));
 
   return (
     <div className="space-y-3">
@@ -56,7 +56,12 @@ export default function EntryLag() {
         <p className="text-[12px] text-muted-foreground">
           لما الفرع يكتب الفاتورة على ورق ويستنّى اللي يسجّلها في المنظومة: <b>التاريخ</b> يقعد تاريخ الورقة،
           لكن <b>الوقت</b> يطلع وقت التسجيل. ولين تتسجّل، مبيعات اليوم تبان ناقصة والقطع تقعد «في المخزون» في أمارسوفت.
-          «أوقات البيع» توا تحسب بس الفواتير اللي تسجّلت في وقتها.
+        </p>
+        <p className="text-[12px] text-muted-foreground">
+          <b>كيف نعرفوا؟</b> من سجل أمارسوفت: امتى انضافت الفاتورة وامتى انطبعت. <b className="text-emerald-700 dark:text-emerald-400">في وقتها</b> = تسجّلت
+          يوم البيع وانطبعت للزبون في دقايق. <b className="text-amber-700 dark:text-amber-400">نفس اليوم بعدين</b> = تسجّلت يوم البيع لكن ما انطبعتش — الزبون
+          كان مشى (اللي تتسجّل من الورق عمرها ما تنطبع). <b className="text-red-700 dark:text-red-400">في يوم بعده</b> = تاريخها قبل يوم تسجيلها.
+          «أوقات البيع» تحسب «في وقتها» بس.
         </p>
       </Card>
 
@@ -83,17 +88,17 @@ export default function EntryLag() {
                   <p className={`text-xl font-black tabular-nums ${tone}`}>{ok}%<span className="text-xs font-normal text-muted-foreground"> في وقتها</span></p>
                 </div>
                 <div className="flex h-2.5 overflow-hidden rounded-full bg-muted">
-                  {seg(r.on_time, "bg-emerald-500")}{seg(r.same_day_batch, "bg-amber-400")}{seg(r.late, "bg-red-500")}{seg(r.unknown, "bg-zinc-400")}
+                  {seg(r.on_time, "bg-emerald-500")}{seg(r.same_day_late, "bg-amber-400")}{seg(r.late, "bg-red-500")}{seg(r.unknown, "bg-zinc-400")}
                 </div>
                 <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[12px]">
                   <span><span className="inline-block size-2 rounded-full bg-emerald-500" /> في وقتها: <b>{r.on_time}</b></span>
                   <span><span className="inline-block size-2 rounded-full bg-red-500" /> في يوم بعده: <b>{r.late}</b></span>
-                  <span><span className="inline-block size-2 rounded-full bg-amber-400" /> نفس اليوم دفعة وحدة: <b>{r.same_day_batch}</b></span>
+                  <span><span className="inline-block size-2 rounded-full bg-amber-400" /> نفس اليوم بعدين: <b>{r.same_day_late}</b>{r.same_day_batch > 0 && <span className="text-muted-foreground"> ({r.same_day_batch} دفعة)</span>}</span>
                   {r.unknown > 0 && <span><span className="inline-block size-2 rounded-full bg-zinc-400" /> مش معروف: <b>{r.unknown}</b></span>}
                 </div>
-                {r.late > 0 && (
+                {r.late + r.same_day_late > 0 && (
                   <p className="text-[12px] text-muted-foreground">
-                    التأخير: متوسط <b>{r.avg_late_days}</b> يوم، أكبر تأخير <b>{r.max_late_days}</b> يوم ·
+                    {r.late > 0 && <>في يوم بعده: متوسط <b>{r.avg_late_days}</b> يوم، أكبر تأخير <b>{r.max_late_days}</b> يوم · </>}
                     تسجّلوا في <b>{r.sessions}</b> جلسة{r.usual_hour != null && <>، عادةً حوالي الساعة <b>{hl(r.usual_hour)}</b></>}
                   </p>
                 )}
@@ -123,9 +128,9 @@ export default function EntryLag() {
                   <span className="shrink-0 text-[11px] text-muted-foreground">{formatTripoli(s.started_at)}{s.invoices > 1 && ` ← ${tm(s.ended_at)}`}</span>
                 </div>
                 <p className="text-[12px]">
-                  <b>{s.invoices}</b> فاتورة{s.late < s.invoices && ` (${s.late} متأخرة)`} من{" "}
+                  <b>{s.invoices}</b> فاتورة{+s.late > 0 && +s.late < +s.invoices && ` (${s.late} من أيام قبل)`}{+s.same_day > 0 && ` · ${s.same_day} نفس اليوم من غير طباعة`} من{" "}
                   {s.from_date === s.to_date ? <b>{dm(s.from_date)}</b> : <><b>{dm(s.from_date)}</b> لـ <b>{dm(s.to_date)}</b></>}
-                  {" "}· تأخير لين <b>{s.max_late_days}</b> يوم{s.machine && <span className="text-muted-foreground"> · جهاز {s.machine}</span>}
+                  {+s.max_late_days > 0 && <> · تأخير لين <b>{s.max_late_days}</b> يوم</>}{s.machine && <span className="text-muted-foreground"> · جهاز {s.machine}</span>}
                 </p>
               </div>
             ))}
@@ -146,15 +151,15 @@ export function LateEntryNote() {
       const from = new Date(`${today}T12:00:00Z`); from.setUTCDate(from.getUTCDate() - 30);
       const { data, error } = await sb.rpc("amarsoft_entry_lag", { p_start: from.toISOString().slice(0, 10), p_end: today });
       if (error) throw error;
-      return ((data ?? []) as Lag[]).filter((r) => +r.invoices >= 10 && +r.late / +r.invoices > 0.3);
+      return ((data ?? []) as Lag[]).filter((r) => +r.invoices >= 10 && (+r.invoices - +r.on_time) / +r.invoices > 0.3);
     },
   });
   if (!q.data?.length) return null;
   return (
     <Card className="mb-2 p-2.5 text-[12px] border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
       مبيعات اليوم ناقصة في{" "}
-      {q.data.map((r, i) => <span key={r.branch_code}>{i > 0 && "، "}<b>{branchLabel(r.branch_code)}</b> (متوسط تأخير {r.avg_late_days} يوم)</span>)}
-      : يكتبوا على ورق ويسجّلوا في أمارسوفت بعدين.{" "}
+      {q.data.map((r, i) => <span key={r.branch_code}>{i > 0 && "، "}<b>{branchLabel(r.branch_code)}</b> ({Math.round(((+r.invoices - +r.on_time) / +r.invoices) * 100)}% تتسجّل بعدين)</span>)}
+      : يكتبوا على ورق ويسجّلوا في أمارسوفت بعد ما يمشي الزبون.{" "}
       <Link to="/shops?tab=entry" className="underline">التفاصيل</Link>
     </Card>
   );

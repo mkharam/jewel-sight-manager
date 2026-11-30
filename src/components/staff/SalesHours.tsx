@@ -111,8 +111,8 @@ export default function SalesHours({ branch }: { branch: string | null }) {
           {/* قداش من الفواتير وقتها حقيقي — الباقي تسجّل بعدين ووقته وقت التسجيل مش وقت البيع. */}
           {v.realN < v.allN && (
             <Card className={`p-3 text-[12px] ${v.realN / v.allN < 0.5 ? "border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" : ""}`}>
-              الساعات محسوبة من <b>{v.realN}</b> فاتورة تسجّلت في أمارسوفت وقت البيع، من أصل <b>{v.allN}</b>.
-              الباقي ({v.allN - v.realN}) تسجّل بعدين (من الورق ولا دفعة وحدة)، فوقته وقت التسجيل مش وقت البيع — ما دخلش في الساعات.
+              الساعات محسوبة من <b>{v.realN}</b> فاتورة تسجّلت في أمارسوفت وقت البيع وانطبعت للزبون، من أصل <b>{v.allN}</b>.
+              الباقي ({v.allN - v.realN}) تسجّل بعد ما مشى الزبون (من الورق — في يوم بعده ولا نفس اليوم من غير طباعة)، فوقته وقت التسجيل مش وقت البيع — ما دخلش في الساعات.
               {v.realN / v.allN < 0.5 && <> <b>أوقات {branch ? "الفرع هذا" : "الفروع"} مش دقيقة</b> لين يسجّلوا الفواتير وقت البيع.</>}
               {" "}<Link to="/shops?tab=entry" className="text-primary underline">التسجيل في أمارسوفت</Link>
             </Card>
@@ -177,7 +177,7 @@ export default function SalesHours({ branch }: { branch: string | null }) {
               );
             })}
           </Card>
-          <p className="text-[11px] text-muted-foreground">الساعات من الفواتير اللي تسجّلت وقت البيع بس (توقيت ليبيا). الأيام من كل الفواتير. اختار فرع من فوق باش تشوف أوقاته لحاله.</p>
+          <p className="text-[11px] text-muted-foreground">الساعات من الفواتير اللي تسجّلت وانطبعت وقت البيع بس (توقيت ليبيا). الأيام من كل الفواتير. اختار فرع من فوق باش تشوف أوقاته لحاله.</p>
         </>
       )}
     </div>
