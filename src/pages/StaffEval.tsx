@@ -13,6 +13,7 @@ import { sb, periodDays, daysToRange, addDays, previousDays, type Period, shared
 import MarketRatesCard from "@/components/MarketRatesCard";
 import SalesHours from "@/components/staff/SalesHours";
 import MonthPicker from "@/components/MonthPicker";
+import { useTeamBlocks } from "@/components/team/teamBlocks";
 
 type Raw = {
   branch_code: string; branch_name: string; sman: string; salesman_name: string;
@@ -31,6 +32,13 @@ type Gold = { branch_code: string; sman: string; valued_grams: number; amount_ly
 type Capture = { branch_code: string; sman: string; invoices: number; with_name: number; with_phone: number; with_both: number };
 /** استعمال بطاقة الولاء (loyalty_staff_report): فواتير لزبائن عندهم البطاقة. */
 type Loyal = { branch_code: string; sman: string; sales: number; with_phone: number; member_sales: number };
+/** تفاصيل زيادة لكل بائع (amarsoft_staff_detail): سعر الجرام الحقيقي لكل عيار، الآجل، الممسوح والمعدّل، والتسجيل في وقته. */
+type Detail = {
+  branch_code: string; sman: string; g18: number; lyd18: number; g21: number; lyd21: number;
+  credit_inv: number; credit_lyd: number; cash_lyd: number; bank_lyd: number; card_lyd: number;
+  deleted_inv: number; deleted_printed: number; edited_inv: number;
+  on_time: number; same_day_late: number; late_entry: number; entry_known: number; biggest_lyd: number;
+};
 
 /** كل المقاييس لشخص أو فرع — محسوبة من المجاميع بنفس الطريقة للجميع. */
 type M = {
@@ -44,12 +52,21 @@ type M = {
   untaggedPct: number; returns: number; returnPct: number; days: number;
   /** فوق سعر الذهب يوم البيع: د.ل لكل جرام، ونسبة مئوية — وللقطع القديمة (أكثر من 6 شهور) نسبة لحالها. */
   abovePerGram: number | null; abovePct: number | null; oldAbovePct: number | null;
+  /** بكم يبيع الجرام فعلاً (د.ل) لكل عيار، ومتوسط فرعه لنفس العيار. */
+  g18: number; g21: number; p18: number | null; p21: number | null; b18: number | null; b21: number | null;
+  creditInv: number; creditLyd: number; cashLyd: number; bankLyd: number;
+  deleted: number; deletedPrinted: number; edited: number;
+  /** % فواتيره اللي تسجّلت في أمارسوفت وقت البيع وانطبعت للزبون، وكم وحدة تسجّلت بعدين. */
+  entryPct: number | null; entryLater: number;
+  biggest: number;
+  /** % من وزن فرعه. */
+  share: number | null;
 };
 
 const n = (v: unknown) => Number(v ?? 0);
 const pct = (a: number, b: number) => (b > 0 ? (a / b) * 100 : 0);
 
-function measure(rs: Raw[], xs: Extra[], gs: Gold[] = [], cs: Capture[] = [], ls: Loyal[] | null = null): M {
+function measure(rs: Raw[], xs: Extra[], gs: Gold[] = [], cs: Capture[] = [], ls: Loyal[] | null = null, ds: Detail[] = []): M {
   const t = (k: keyof Raw) => rs.reduce((a, r) => a + n(r[k]), 0);
   const tx = (k: keyof Extra) => xs.reduce((a, r) => a + n(r[k]), 0);
   const g = t("grams"), inv = t("invoices"), lines = t("lines");
@@ -89,11 +106,22 @@ function measure(rs: Raw[], xs: Extra[], gs: Gold[] = [], cs: Capture[] = [], ls
         oldAbovePct: og > 0 ? (oa / og - 1) * 100 : null,
       };
     })(),
+    ...(() => {
+      const d = (k: keyof Detail) => ds.reduce((a, x) => a + n(x[k]), 0);
+      const g18 = d("g18"), g21 = d("g21"), known = d("entry_known");
+      return {
+        g18, g21, p18: g18 >= 1 ? d("lyd18") / g18 : null, p21: g21 >= 1 ? d("lyd21") / g21 : null, b18: null, b21: null,
+        creditInv: d("credit_inv"), creditLyd: d("credit_lyd"), cashLyd: d("cash_lyd"), bankLyd: d("bank_lyd") + d("card_lyd"),
+        deleted: d("deleted_inv"), deletedPrinted: d("deleted_printed"), edited: d("edited_inv"),
+        entryPct: known ? pct(d("on_time"), known) : null, entryLater: d("same_day_late") + d("late_entry"),
+        biggest: ds.reduce((a, x) => Math.max(a, n(x.biggest_lyd)), 0), share: null,
+      };
+    })(),
   };
 }
 
 // ===== النقاط =====
-type ScoreKey = "grams" | "abovePct" | "priceIndex" | "avgInv" | "discountPct" | "lowPricePct" | "custPct" | "cardPct" | "returnPct" | "untaggedPct";
+type ScoreKey = "grams" | "abovePct" | "priceIndex" | "avgInv" | "discountPct" | "lowPricePct" | "custPct" | "cardPct" | "returnPct" | "untaggedPct" | "entryPct";
 const SCORE_PARTS: { key: ScoreKey; label: string; lowerBetter?: boolean; def: number }[] = [
   { key: "grams", label: "الوزن المباع", def: 30 },
   { key: "abovePct", label: "الربح فوق سعر الذهب", def: 10 },
@@ -105,6 +133,8 @@ const SCORE_PARTS: { key: ScoreKey; label: string; lowerBetter?: boolean; def: n
   { key: "cardPct", label: "استعمال بطاقة الولاء", def: 5 },
   { key: "returnPct", label: "قلة المرتجعات", lowerBetter: true, def: 5 },
   { key: "untaggedPct", label: "قلة البيع بلا باركود", lowerBetter: true, def: 5 },
+  // مقفول افتراضياً: في فروع اللي يسجّل هو راجل المنظومة مش البائع. حطّله وزن لو تبيه يدخل.
+  { key: "entryPct", label: "التسجيل في وقته", def: 0 },
 ];
 const WEIGHTS_KEY = "staffEval.weights.v2";
 const defaults = () => Object.fromEntries(SCORE_PARTS.map((p) => [p.key, p.def])) as Record<ScoreKey, number>;
@@ -154,6 +184,8 @@ const f = (v: number | null | undefined, d = 0) => (v === null || v === undefine
 type Col = {
   key: string; label: string; explain: string; get: (m: M) => number | null; fmt: (m: M) => string;
   unit?: string; sub?: (m: M) => string | null; lowerBetter?: boolean; neutral?: boolean;
+  /** اللون مقارنة بهذا (مثلاً متوسط فرعه لنفس العيار) بدل متوسط الجدول. tol نسبة، absTol فرق مطلق. */
+  vs?: (m: M) => number | null; tol?: number; absTol?: number;
 };
 const SECTIONS: { key: string; label: string; intro: string; cols: Col[] }[] = [
   {
@@ -167,12 +199,12 @@ const SECTIONS: { key: string; label: string; intro: string; cols: Col[] }[] = [
     ],
   },
   {
-    key: "price", label: "الأسعار", intro: "هل يبيع بالسعر الصحيح ولا يكسر السعر؟",
+    key: "price", label: "الأسعار", intro: "بكم يبيع الجرام فعلاً — مقارنة بمتوسط فرعه لنفس العيار. الأخضر أغلى من فرعه، والأحمر أرخص.",
     cols: [
-      { key: "priceIndex", label: "سعر البيع", explain: "يقارن سعر الجرام عنده بسعر نفس نوع القطعة في فرعه (خاتم بخاتم، طقم بطقم). 100 = نفس الفرع، 110 = يبيع أغلى بـ10%، 90 = أرخص بـ10%.", get: (m) => m.priceIndex, fmt: (m) => f(m.priceIndex) },
-      { key: "abovePerGram", label: "فوق الذهب للجرام", unit: "د.ل", explain: "كم دينار ربح على كل جرام فوق قيمة الذهب الخام يوم البيع (سعر الأونصة العالمي × الدولار في السوق الموازي). هذا الربح الحقيقي: المصنعية + هامش المحل.", get: (m) => m.abovePerGram, fmt: (m) => f(m.abovePerGram) },
-      { key: "abovePct", label: "% فوق الذهب", explain: "نفس الشي كنسبة: 40% يعني باع بسعر أعلى من قيمة الذهب الخام بـ40%.", get: (m) => m.abovePct, fmt: (m) => (m.abovePct === null ? "—" : `${f(m.abovePct)}%`) },
-      { key: "pricePerGram", label: "سعر الجرام", unit: "د.ل", explain: "قيمة المبيعات ÷ الوزن بالدينار. للمعلومة فقط — يتأثر بنوع البضاعة، فالمقارنة الصحيحة هي «سعر البيع».", get: (m) => m.pricePerGram, fmt: (m) => f(m.pricePerGram), neutral: true },
+      { key: "p18", label: "الجرام 18", unit: "د.ل", explain: "قيمة كل اللي باعه من عيار 18 ÷ وزنه — يعني بكم باع الجرام فعلاً (بالمصنعية). تحته متوسط فرعه لنفس العيار. أخضر = أغلى من فرعه، أحمر = أرخص.", get: (m) => m.p18, fmt: (m) => f(m.p18), sub: (m) => (m.b18 ? `فرعه ${f(m.b18)}` : null), vs: (m) => m.b18, tol: 0.02 },
+      { key: "p21", label: "الجرام 21", unit: "د.ل", explain: "نفس الشي لعيار 21.", get: (m) => m.p21, fmt: (m) => f(m.p21), sub: (m) => (m.b21 ? `فرعه ${f(m.b21)}` : null), vs: (m) => m.b21, tol: 0.02 },
+      { key: "priceIndex", label: "مقارنة بفرعه", explain: "يقارن سعره بسعر نفس نوع القطعة في فرعه (خاتم بخاتم، طقم بطقم) — أعدل من سعر الجرام لأن الأنواع تختلف. +5% = أغلى من فرعه بـ5%، −5% = أرخص.", get: (m) => (m.priceIndex === null ? null : m.priceIndex - 100), fmt: (m) => (m.priceIndex === null ? "—" : `${m.priceIndex >= 100 ? "+" : ""}${f(m.priceIndex - 100)}%`), vs: () => 0, absTol: 3 },
+      { key: "abovePerGram", label: "فوق الذهب للجرام", unit: "د.ل", explain: "كم دينار ربح على كل جرام فوق قيمة الذهب الخام يوم البيع (الأونصة العالمية × دولار السوق). هذا الربح الحقيقي: المصنعية + هامش المحل.", get: (m) => m.abovePerGram, fmt: (m) => f(m.abovePerGram) },
       { key: "lowPricePct", label: "تحت السعر", explain: "نسبة القطع اللي باعها بسعر جرام أقل من المعتاد في فرعه لنفس العيار (أقل من 95%). الأقل أحسن.", get: (m) => m.lowPricePct, fmt: (m) => `${f(m.lowPricePct)}%`, sub: (m) => `(${m.lowLines})`, lowerBetter: true },
       { key: "discountPct", label: "الخصم", explain: "نسبة الخصم المكتوب في الفواتير من قيمة البيع. الأقل أحسن.", get: (m) => m.discountPct, fmt: (m) => `${f(m.discountPct, 1)}%`, lowerBetter: true },
     ],
@@ -189,12 +221,22 @@ const SECTIONS: { key: string; label: string; intro: string; cols: Col[] }[] = [
     ],
   },
   {
-    key: "goods", label: "البضاعة", intro: "تصريف البضاعة القديمة، والبيع بالباركود، والمرتجعات.",
+    key: "discipline", label: "الانضباط", intro: "يسجّل الفاتورة وقت البيع؟ يمسح ولا يعدّل فواتير؟ يبيع بالباركود؟ والمرتجعات والآجل.",
     cols: [
-      { key: "oldAbovePct", label: "القديمة فوق الذهب", explain: "القطع اللي قعدت أكثر من 6 شهور: باعها بكم فوق قيمة الذهب يوم البيع. لو أقل بكثير من «% فوق الذهب» يعني باعها بسعرها القديم وما حسبش غلاء الذهب.", get: (m) => m.oldAbovePct, fmt: (m) => (m.oldAbovePct === null ? "—" : `${f(m.oldAbovePct)}%`) },
-      { key: "oldPieces", label: "قطع قديمة باعها", explain: "قطع قعدت في المخزون أكثر من 6 شهور وهو باعها — شطارة في تصريف البضاعة.", get: (m) => m.oldPieces, fmt: (m) => f(m.oldPieces) },
+      { key: "entryPct", label: "في وقتها", explain: "نسبة فواتيره اللي تسجّلت في أمارسوفت يوم البيع وانطبعت للزبون في دقايق. اللي ما انطبعتش ولا تسجّلت في يوم بعده = تسجّلت بعد ما مشى الزبون (من الورق). تحته كم وحدة تسجّلت بعدين.", get: (m) => m.entryPct, fmt: (m) => (m.entryPct === null ? "—" : `${f(m.entryPct)}%`), sub: (m) => (m.entryLater ? `(${m.entryLater} بعدين)` : null) },
+      { key: "deleted", label: "ممسوحة", explain: "فواتير بيع باسمه انمسحت. تحتها كم وحدة انمسحت بعد ما انطبعت — يعني الزبون خذا الفاتورة وبعدين انمسحت (لازم تكون فاتورة رجوع مش مسح).", get: (m) => m.deleted, fmt: (m) => f(m.deleted), sub: (m) => (m.deletedPrinted ? `(${m.deletedPrinted} بعد الطباعة)` : null), lowerBetter: true },
+      { key: "edited", label: "معدّلة", explain: "فواتير تفتحت وتعدّلت بعد تسجيلها بأكثر من 10 دقايق.", get: (m) => m.edited, fmt: (m) => f(m.edited), lowerBetter: true },
       { key: "untaggedPct", label: "بلا باركود", explain: "نسبة البيع بالكود العام (18K GEN) بدل باركود القطعة. الأقل أحسن، لأن البيع بلا باركود يخرب الجرد.", get: (m) => m.untaggedPct, fmt: (m) => `${f(m.untaggedPct)}%`, lowerBetter: true },
       { key: "returnPct", label: "المرتجعات", explain: "نسبة الفواتير اللي رجعت. الأقل أحسن.", get: (m) => m.returnPct, fmt: (m) => `${f(m.returnPct)}%`, sub: (m) => `(${m.returns})`, lowerBetter: true },
+      { key: "creditInv", label: "آجل", explain: "فواتير بالآجل (الزبون ما دفعش كامل). تحتها القيمة بالدينار. للمعلومة — تتابعها في «الديون».", get: (m) => m.creditInv, fmt: (m) => f(m.creditInv), sub: (m) => (m.creditLyd ? f(m.creditLyd) : null), neutral: true },
+    ],
+  },
+  {
+    key: "goods", label: "البضاعة", intro: "تصريف البضاعة القديمة: يبيعها ولا لا، وبكم.",
+    cols: [
+      { key: "oldPieces", label: "قطع قديمة باعها", explain: "قطع قعدت في المخزون أكثر من 6 شهور وهو باعها — شطارة في تصريف البضاعة.", get: (m) => m.oldPieces, fmt: (m) => f(m.oldPieces) },
+      { key: "oldAbovePct", label: "القديمة فوق الذهب", explain: "القطع اللي قعدت أكثر من 6 شهور: باعها بكم فوق قيمة الذهب يوم البيع. لو أقل بكثير من العادي يعني باعها بسعرها القديم وما حسبش غلاء الذهب.", get: (m) => m.oldAbovePct, fmt: (m) => (m.oldAbovePct === null ? "—" : `${f(m.oldAbovePct)}%`) },
+      { key: "abovePct", label: "كل القطع فوق الذهب", explain: "للمقارنة: كل اللي باعه، بكم فوق قيمة الذهب.", get: (m) => m.abovePct, fmt: (m) => (m.abovePct === null ? "—" : `${f(m.abovePct)}%`) },
     ],
   },
 ];
@@ -203,14 +245,19 @@ const PERIODS: { key: Period; label: string }[] = [
   { key: "week", label: "الأسبوع" }, { key: "month", label: "الشهر" }, { key: "year", label: "السنة" },
 ];
 
-type Who = { id: string; name: string; sub: string; m: M; prev?: M; score: number; prevScore?: number };
+/** تقييم زملائه (لوحة التقييم) لو البائع مربوط بموظف في التطبيق. */
+type Ev = { final: number | null; absences: number };
+type Who = { id: string; name: string; sub: string; m: M; prev?: M; score: number; prevScore?: number; ev?: Ev | null };
 
-/** لون الخلية مقارنة بمتوسط الجدول: أخضر أحسن بـ10%+، أحمر أسوأ بـ10%+. */
-function tone(v: number | null, avg: number | null, lowerBetter?: boolean, neutral?: boolean) {
-  if (neutral || v === null || avg === null || !avg) return "";
-  const d = (v - avg) / Math.abs(avg);
-  if (Math.abs(d) < 0.1) return "";
-  return (lowerBetter ? d < 0 : d > 0) ? "text-green-700 bg-green-50 dark:bg-green-950/40" : "text-red-700 bg-red-50 dark:bg-red-950/40";
+const GOOD = "text-green-700 bg-green-50 dark:text-green-400 dark:bg-green-950/40";
+const BAD = "text-red-700 bg-red-50 dark:text-red-400 dark:bg-red-950/40";
+/** لون الخلية مقارنة بمتوسط الجدول (ولا بمرجع ثاني زي متوسط فرعه): أخضر أحسن بـ10%+، أحمر أسوأ بـ10%+. */
+function tone(v: number | null, base: number | null, lowerBetter?: boolean, neutral?: boolean, tol = 0.1, absTol?: number) {
+  if (neutral || v === null || base === null) return "";
+  let d: number;
+  if (absTol !== undefined) { d = v - base; if (Math.abs(d) < absTol) return ""; }
+  else { if (!base) return ""; d = (v - base) / Math.abs(base); if (Math.abs(d) < tol) return ""; }
+  return (lowerBetter ? d < 0 : d > 0) ? GOOD : BAD;
 }
 
 function Explain({ items }: { items: { label: string; text: string }[] }) {
@@ -225,7 +272,7 @@ function Explain({ items }: { items: { label: string; text: string }[] }) {
           </div>
         ))}
       </dl>
-      <p className="mt-2 text-xs text-muted-foreground">🟩 أخضر = أحسن من المتوسط بـ10% أو أكثر. 🟥 أحمر = أضعف من المتوسط بـ10% أو أكثر. اضغط على اسم العمود لترتيب الجدول بيه.</p>
+      <p className="mt-2 text-xs text-muted-foreground">🟩 أخضر = أحسن من المتوسط بـ10% أو أكثر (سعر الجرام: أغلى من فرعه). 🟥 أحمر = أضعف (سعر الجرام: أرخص من فرعه). اضغط على اسم العمود لترتيب الجدول بيه.</p>
     </Card>
   );
 }
@@ -282,7 +329,7 @@ function Table({ rows, cols, showScore }: { rows: Who[]; cols: Col[]; showScore?
               {cols.map((c) => {
                 const sub = c.sub?.(r.m);
                 return (
-                  <td key={c.key} className={`px-0.5 py-1.5 text-center tabular-nums whitespace-nowrap ${tone(c.get(r.m), avgs[c.key], c.lowerBetter, c.neutral)}`}>
+                  <td key={c.key} className={`px-0.5 py-1.5 text-center tabular-nums whitespace-nowrap ${tone(c.get(r.m), c.vs ? c.vs(r.m) : avgs[c.key], c.lowerBetter, c.neutral, c.tol, c.absTol)}`}>
                     {c.fmt(r.m)}
                     {sub && <span className="block text-[9px] opacity-70">{sub}</span>}
                   </td>
@@ -301,59 +348,207 @@ function Table({ rows, cols, showScore }: { rows: Who[]; cols: Col[]; showScore?
   );
 }
 
-/** نظرة عامة: النقاط + 4 أرقام أساسية + جملة واضحة لكل واحد. */
-function Overview({ rows }: { rows: Who[] }) {
-  const sorted = [...rows].sort((a, b) => b.score - a.score);
-  const avgG = rows.reduce((a, r) => a + r.m.grams, 0) / (rows.length || 1);
-  const sentence = (r: Who) => {
-    const out: string[] = [];
-    if (r.m.grams > avgG * 1.2) out.push("يبيع وزن أكثر من زملائه");
-    else if (r.m.grams < avgG * 0.6) out.push("وزنه المباع قليل");
-    if (r.m.priceIndex !== null && r.m.priceIndex >= 105) out.push("يبيع بسعر أعلى من فرعه");
-    if (r.m.priceIndex !== null && r.m.priceIndex <= 93) out.push("يبيع أرخص من فرعه");
-    if (r.m.lowPricePct > 25) out.push("يكسر السعر كثير");
-    if (r.m.discountPct > 3) out.push("يعطي خصومات كثيرة");
-    if (r.m.invoices >= 5 && (r.m.custPct ?? r.m.phonePct) < 10) out.push("ما يسجلش اسم ورقم الزبون");
-    if (r.prev && r.prev.grams > 0) {
-      const ch = ((r.m.grams - r.prev.grams) / r.prev.grams) * 100;
-      if (ch >= 15) out.push(`تحسّن عن الفترة اللي قبلها (+${f(ch)}%)`);
-      if (ch <= -15) out.push(`نقص عن الفترة اللي قبلها (${f(ch)}%)`);
-    }
-    return out.length ? out.join(" · ") : "أداء قريب من المتوسط";
-  };
+// ===== «الكل»: كل موظف في كرت واحد — كل أرقامه، وشن يدير مزيان وشن لا =====
+type NoteTone = "good" | "bad" | "info";
+type Note = { tone: NoteTone; text: string };
+
+/** ملاحظات تلقائية لكل واحد: اللي يحسب له (أخضر)، اللي ينتبهله (أحمر)، ومعلومة (رمادي). */
+function notesFor(r: Who, avgGrams: number): Note[] {
+  const m = r.m, out: Note[] = [];
+  const add = (tone: NoteTone, text: string) => out.push({ tone, text });
+  const enough = m.invoices >= 5;
+  // البيع
+  if (m.grams > avgGrams * 1.2) add("good", "يبيع وزن أكثر من زملائه");
+  else if (m.grams < avgGrams * 0.5) add("bad", "وزنه المباع قليل مقارنة بزملائه");
+  if (r.prev && r.prev.grams > 0) {
+    const ch = ((m.grams - r.prev.grams) / r.prev.grams) * 100;
+    if (ch >= 15) add("good", `زاد عن الفترة اللي قبلها (+${f(ch)}%)`);
+    if (ch <= -15) add("bad", `نقص عن الفترة اللي قبلها (${f(ch)}%)`);
+  }
+  // السعر: بكم يبيع الجرام مقارنة بفرعه لنفس العيار
+  for (const [k, p, b, g] of [["18", m.p18, m.b18, m.g18], ["21", m.p21, m.b21, m.g21]] as const) {
+    if (p === null || !b || g < 20) continue;
+    const d = p - b;
+    if (d <= -b * 0.03) add("bad", `يبيع الجرام ${k} أرخص من فرعه بـ${f(-d)} د.ل (${f(p)} مقابل ${f(b)})`);
+    else if (d >= b * 0.03) add("good", `يبيع الجرام ${k} أغلى من فرعه بـ${f(d)} د.ل`);
+  }
+  if (m.lowPricePct > 25) add("bad", `يكسر السعر: ${f(m.lowPricePct)}% من قطعه تحت سعر الفرع`);
+  if (m.discountPct > 3) add("bad", `يعطي خصومات (${f(m.discountPct, 1)}%)`);
+  // الزبائن
+  const cust = m.custPct ?? m.phonePct;
+  if (enough && cust < 30) add("bad", `ما يسجّلش اسم ورقم الزبون (${f(cust)}%)`);
+  else if (enough && cust >= 70) add("good", `يسجّل اسم ورقم الزبون (${f(cust)}%)`);
+  if (enough && m.cardPct !== null) {
+    if (m.cardPct === 0) add("bad", "ما يستعملش بطاقة الولاء");
+    else if (m.cardPct >= 20) add("good", `يستعمل بطاقة الولاء (${f(m.cardPct)}%)`);
+  }
+  if (m.repeatCust >= 3) add("good", `${m.repeatCust} زبائن رجعوله`);
+  if (m.newCust >= 5) add("good", `${m.newCust} زبائن جدد`);
+  // الانضباط
+  if (enough && m.entryPct !== null && m.entryPct < 50) add("bad", `فواتيره تتسجّل بعد ما يمشي الزبون (${f(m.entryPct)}% بس في وقتها)`);
+  if (m.deletedPrinted > 0) add("bad", `مسح ${m.deletedPrinted} فاتورة بعد ما انطبعت (لازم رجوع مش مسح)`);
+  if (m.edited >= 2) add("bad", `عدّل ${m.edited} فواتير بعد تسجيلها`);
+  if (m.untaggedPct > 10) add("bad", `يبيع بلا باركود (${f(m.untaggedPct)}%)`);
+  if (m.returnPct > 10) add("bad", `مرتجعات كثيرة (${f(m.returnPct)}%)`);
+  if (m.oldPieces >= 5) add("good", `صرّف ${m.oldPieces} قطع قديمة`);
+  if (m.creditInv > 0) add("info", `باع بالآجل ${m.creditInv} فاتورة (${f(m.creditLyd)} د.ل)`);
+  // التقييم
+  if (r.ev) {
+    if (r.ev.final !== null && r.ev.final < 3) add("bad", `تقييم زملائه ضعيف (${r.ev.final.toFixed(1)})`);
+    else if (r.ev.final !== null && r.ev.final >= 4) add("good", `تقييم زملائه عالي (${r.ev.final.toFixed(1)})`);
+    if (r.ev.absences >= 3) add("bad", `غاب ${r.ev.absences} يوم`);
+  }
+  return out;
+}
+
+const NOTE_CLS: Record<NoteTone, string> = {
+  good: "bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-green-300",
+  bad: "bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300",
+  info: "bg-muted text-muted-foreground",
+};
+
+type Stat = { label: string; value: string; sub?: string | null; tone?: "" | "good" | "bad" };
+function StatGrid({ title, items }: { title: string; items: Stat[] }) {
   return (
-    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-      {sorted.map((r, i) => (
-        <Card key={r.id} className="p-3 space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="font-bold">{i < 3 ? ["🥇", "🥈", "🥉"][i] : `${i + 1}.`} {r.name}</div>
-              <div className="text-xs text-muted-foreground">{r.sub}</div>
-            </div>
-            <div className="text-center">
-              <div className={`text-3xl font-black tabular-nums leading-none ${r.score >= 65 ? "text-green-700" : r.score < 35 ? "text-red-700" : ""}`}>{r.score}</div>
-              <div className="text-[10px] text-muted-foreground">من 100</div>
-            </div>
+    <div>
+      <p className="mb-1 text-[11px] font-bold text-muted-foreground">{title}</p>
+      <div className="grid grid-cols-3 gap-1">
+        {items.map((x) => (
+          <div key={x.label} className={`rounded-md px-1 py-1 text-center ${x.tone === "good" ? GOOD : x.tone === "bad" ? BAD : "bg-muted/40"}`}>
+            <div className="text-[10px] leading-tight text-muted-foreground">{x.label}</div>
+            <div className="text-sm font-bold leading-tight tabular-nums">{x.value}</div>
+            {x.sub && <div className="text-[9px] leading-tight opacity-75">{x.sub}</div>}
           </div>
-          <div className="grid grid-cols-4 gap-1 text-center">
-            {[["الوزن", `${f(r.m.grams, 0)}`, "جم"], ["فواتير", f(r.m.invoices), ""], ["الفاتورة", f(r.m.avgInv, 1), "جم"], ["السعر", f(r.m.priceIndex), ""]].map(([l, v, u]) => (
-              <div key={l} className="rounded-md bg-muted/40 py-1">
-                <div className="text-[10px] text-muted-foreground">{l}</div>
-                <div className="text-sm font-bold tabular-nums">{v}<span className="text-[10px] font-normal"> {u}</span></div>
-              </div>
-            ))}
+        ))}
+      </div>
+    </div>
+  );
+}
+const pctS = (v: number | null, d = 0) => (v === null ? "—" : `${f(v, d)}%`);
+const vsBranch = (p: number | null, b: number | null): Stat["tone"] => (p === null || !b ? "" : p < b * 0.98 ? "bad" : p > b * 1.02 ? "good" : "");
+
+function PersonCard({ r, rank, notes, showEval }: { r: Who; rank: number; notes: Note[]; showEval: boolean }) {
+  const m = r.m;
+  const cust = m.custPct ?? m.phonePct;
+  const ch = r.prev && r.prev.grams > 0 ? ((m.grams - r.prev.grams) / r.prev.grams) * 100 : null;
+  return (
+    <Card className="space-y-2.5 p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="font-bold">{rank < 3 ? ["🥇", "🥈", "🥉"][rank] : `${rank + 1}.`} {r.name}</div>
+          <div className="text-xs text-muted-foreground">{r.sub}</div>
+        </div>
+        <div className="shrink-0 text-center">
+          <div className={`text-3xl font-black leading-none tabular-nums ${r.score >= 65 ? "text-green-700 dark:text-green-400" : r.score < 35 ? "text-red-700 dark:text-red-400" : ""}`}>{r.score}</div>
+          <div className="text-[10px] text-muted-foreground">
+            من 100{r.prevScore !== undefined && r.prevScore !== r.score && <span className={r.score > r.prevScore ? " text-green-700" : " text-red-700"}> {r.score > r.prevScore ? "▲" : "▼"}{Math.abs(r.score - r.prevScore)}</span>}
           </div>
-          <p className="text-xs leading-relaxed">{sentence(r)}</p>
+        </div>
+      </div>
+      {!!notes.length && (
+        <div className="flex flex-wrap gap-1">
+          {notes.map((x) => <span key={x.text} className={`rounded-full px-2 py-0.5 text-[11px] font-semibold leading-tight ${NOTE_CLS[x.tone]}`}>{x.text}</span>)}
+        </div>
+      )}
+      <StatGrid title="البيع" items={[
+        { label: "الوزن", value: `${f(m.grams, m.grams >= 100 ? 0 : 1)} جم`, sub: ch === null ? null : `${ch >= 0 ? "▲" : "▼"}${f(Math.abs(ch))}% عن قبل`, tone: ch === null ? "" : ch >= 15 ? "good" : ch <= -15 ? "bad" : "" },
+        { label: "الفواتير", value: f(m.invoices), sub: `${f(m.avgInv, 1)} جم للفاتورة` },
+        { label: "من وزن فرعه", value: pctS(m.share) },
+        { label: "أكبر فاتورة", value: f(m.biggest), sub: "د.ل" },
+        { label: "فواتير ثقيلة", value: f(m.heavy), sub: "20 جم وأكثر" },
+        { label: "أيام بيع", value: f(m.days) },
+      ]} />
+      <StatGrid title="السعر — بكم يبيع الجرام فعلاً" items={[
+        { label: "الجرام 18", value: f(m.p18), sub: m.b18 ? `فرعه ${f(m.b18)}` : null, tone: vsBranch(m.p18, m.b18) },
+        { label: "الجرام 21", value: f(m.p21), sub: m.b21 ? `فرعه ${f(m.b21)}` : null, tone: vsBranch(m.p21, m.b21) },
+        { label: "فوق الذهب للجرام", value: f(m.abovePerGram), sub: "د.ل ربح" },
+        { label: "تحت السعر", value: pctS(m.lowPricePct), sub: `${m.lowLines} قطعة`, tone: m.lowPricePct > 25 ? "bad" : "" },
+        { label: "الخصم", value: pctS(m.discountPct, 1), tone: m.discountPct > 3 ? "bad" : "" },
+        { label: "قطع قديمة باعها", value: f(m.oldPieces), sub: "أكثر من 6 شهور", tone: m.oldPieces >= 5 ? "good" : "" },
+      ]} />
+      <StatGrid title="الزبائن" items={[
+        { label: "اسم ورقم", value: pctS(cust), tone: m.invoices < 5 ? "" : cust >= 70 ? "good" : cust < 30 ? "bad" : "" },
+        { label: "بطاقة الولاء", value: pctS(m.cardPct), sub: m.cardSales ? `${m.cardSales} فاتورة` : null, tone: m.cardPct === null || m.invoices < 5 ? "" : m.cardPct >= 20 ? "good" : m.cardPct === 0 ? "bad" : "" },
+        { label: "جدد", value: f(m.newCust) },
+        { label: "رجعوله", value: f(m.repeatCust), tone: m.repeatCust >= 3 ? "good" : "" },
+        { label: "كاش", value: f(m.cashLyd), sub: "د.ل" },
+        { label: "حوالة وبطاقة", value: f(m.bankLyd), sub: "د.ل" },
+      ]} />
+      <StatGrid title="الانضباط" items={[
+        { label: "في وقتها", value: pctS(m.entryPct), sub: m.entryLater ? `${m.entryLater} بعدين` : null, tone: m.entryPct === null || m.invoices < 5 ? "" : m.entryPct >= 80 ? "good" : m.entryPct < 50 ? "bad" : "" },
+        { label: "ممسوحة", value: f(m.deleted), sub: m.deletedPrinted ? `${m.deletedPrinted} بعد الطباعة` : null, tone: m.deletedPrinted ? "bad" : "" },
+        { label: "معدّلة", value: f(m.edited), tone: m.edited >= 2 ? "bad" : "" },
+        { label: "بلا باركود", value: pctS(m.untaggedPct), tone: m.untaggedPct > 10 ? "bad" : "" },
+        { label: "مرتجعات", value: f(m.returns), sub: pctS(m.returnPct), tone: m.returnPct > 10 ? "bad" : "" },
+        { label: "آجل", value: f(m.creditInv), sub: m.creditLyd ? `${f(m.creditLyd)} د.ل` : null },
+      ]} />
+      {showEval && (
+        r.ev ? (
+          <StatGrid title="التقييم (من زملائه ومشرفه)" items={[
+            { label: "الدرجة", value: r.ev.final === null ? "—" : r.ev.final.toFixed(1), sub: "من 5", tone: r.ev.final === null ? "" : r.ev.final >= 4 ? "good" : r.ev.final < 3 ? "bad" : "" },
+            { label: "غياب", value: f(r.ev.absences), sub: "يوم", tone: r.ev.absences >= 3 ? "bad" : "" },
+          ]} />
+        ) : <p className="text-[11px] text-muted-foreground">مش مربوط بموظف في التطبيق — تقييمه وغيابه ما يبانوش هنا (اربطه من «الحسابات»).</p>
+      )}
+    </Card>
+  );
+}
+
+type SortKey = "score" | "grams" | "price" | "cust" | "card" | "issues";
+const SORTS: { key: SortKey; label: string }[] = [
+  { key: "score", label: "النقاط" }, { key: "grams", label: "الوزن" }, { key: "price", label: "السعر" },
+  { key: "cust", label: "تسجيل الزبون" }, { key: "card", label: "الولاء" }, { key: "issues", label: "الملاحظات" },
+];
+
+/** «الكل»: كل واحد في كرت — كل أرقامه، وملاحظات تلقائية، والترتيب اللي تبيه. */
+function FullList({ rows, unsold, showEval }: { rows: Who[]; unsold: { name: string; branch: string }[]; showEval: boolean }) {
+  const [sort, setSort] = useState<SortKey>("score");
+  const [onlyBad, setOnlyBad] = useState(false);
+  const avgGrams = rows.reduce((a, r) => a + r.m.grams, 0) / (rows.length || 1);
+  // السعر: كم أغلى ولا أرخص من فرعه (موزون بالعيارين).
+  const priceVs = (m: M) => {
+    const parts = [[m.p18, m.b18, m.g18], [m.p21, m.b21, m.g21]].filter(([p, b]) => p !== null && b) as number[][];
+    const g = parts.reduce((a, x) => a + x[2], 0);
+    return g ? parts.reduce((a, [p, b, w]) => a + ((p - b) / b) * w, 0) / g : -Infinity;
+  };
+  const list = rows.map((r) => ({ r, notes: notesFor(r, avgGrams) }))
+    .filter((x) => !onlyBad || x.notes.some((n) => n.tone === "bad"));
+  const bad = (x: { notes: Note[] }) => x.notes.filter((n) => n.tone === "bad").length;
+  const key: Record<SortKey, (x: (typeof list)[number]) => number> = {
+    score: (x) => x.r.score, grams: (x) => x.r.m.grams, price: (x) => priceVs(x.r.m),
+    cust: (x) => x.r.m.custPct ?? x.r.m.phonePct, card: (x) => x.r.m.cardPct ?? -1, issues: (x) => bad(x),
+  };
+  list.sort((a, b) => key[sort](b) - key[sort](a));
+  const withBad = rows.filter((r) => notesFor(r, avgGrams).some((n) => n.tone === "bad")).length;
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
+        <span className="shrink-0 text-xs text-muted-foreground">رتّب بـ:</span>
+        {SORTS.map((x) => (
+          <Button key={x.key} size="sm" className="h-7 shrink-0 px-2.5 text-xs" variant={sort === x.key ? "default" : "outline"} onClick={() => setSort(x.key)}>{x.label}</Button>
+        ))}
+      </div>
+      <Button size="sm" variant={onlyBad ? "destructive" : "outline"} className="h-8 w-full text-xs" onClick={() => setOnlyBad(!onlyBad)}>
+        {onlyBad ? `يعرض ${withBad} اللي عندهم حاجة تنتبهلها — اضغط تشوف الكل` : `اللي عندهم حاجة تنتبهلها بس (${withBad} من ${rows.length})`}
+      </Button>
+      <div className="grid gap-2 lg:grid-cols-2">
+        {list.map((x, i) => <PersonCard key={x.r.id} r={x.r} rank={i} notes={x.notes} showEval={showEval} />)}
+      </div>
+      {!!unsold.length && (
+        <Card className="p-3 text-sm">
+          <p className="font-bold">موظفين ما عندهمش بيع باسمهم في أمارسوفت الفترة هذي</p>
+          <p className="text-xs text-muted-foreground">يا ما باعوش، يا يبيعوا باسم غيرهم ولا باسم «المحل»، يا حسابهم مش مربوط برقم البائع.</p>
+          <p className="mt-1">{unsold.map((u) => `${u.name} (${u.branch})`).join("، ")}</p>
         </Card>
-      ))}
+      )}
     </div>
   );
 }
 
-type View = "overview" | "sales" | "price" | "customers" | "goods" | "hours" | "guide";
+type View = "overview" | "sales" | "price" | "customers" | "discipline" | "goods" | "hours" | "guide";
 const VIEWS: { key: View; label: string }[] = [
-  { key: "overview", label: "النتيجة" }, { key: "sales", label: "المبيعات" }, { key: "price", label: "الأسعار" },
-  { key: "customers", label: "الزبائن" }, { key: "goods", label: "البضاعة" },
+  { key: "overview", label: "الكل" }, { key: "sales", label: "المبيعات" }, { key: "price", label: "الأسعار" },
+  { key: "customers", label: "الزبائن" }, { key: "discipline", label: "الانضباط" }, { key: "goods", label: "البضاعة" },
   { key: "hours", label: "أوقات البيع" }, { key: "guide", label: "كيف تنحسب النقاط" },
 ];
 
@@ -382,19 +577,32 @@ export default function StaffEval() {
     return { cur: daysToRange(from, to), prev: daysToRange(p.from, p.to) };
   }, [period]);
   const fetchAll = async (r: { start: string; end: string }) => {
-    const [a, b, c, d, e, shared] = await Promise.all([
+    const [a, b, c, d, e, shared, det] = await Promise.all([
       sb.rpc("amarsoft_staff_eval", { p_start: r.start, p_end: r.end, p_branch: null }),
       sb.rpc("amarsoft_staff_eval_extra", { p_start: r.start, p_end: r.end, p_branch: null }),
       sb.rpc("amarsoft_staff_eval_gold", { p_start: r.start, p_end: r.end, p_branch: null }),
       sb.rpc("amarsoft_customer_capture", { p_start: r.start, p_end: r.end }),
       sb.rpc("loyalty_staff_report", { p_start: r.start, p_end: r.end }),
       sharedSalesmen(),
+      sb.rpc("amarsoft_staff_detail", { p_start: r.start, p_end: r.end }),
     ]);
     if (a.error) throw a.error;
-    return { rows: (a.data ?? []) as Raw[], extra: (b.data ?? []) as Extra[], gold: (c.data ?? []) as Gold[], capture: (d.data ?? []) as Capture[], loyal: e.error ? null : ((e.data ?? []) as Loyal[]), shared };
+    return { rows: (a.data ?? []) as Raw[], extra: (b.data ?? []) as Extra[], gold: (c.data ?? []) as Gold[], capture: (d.data ?? []) as Capture[], loyal: e.error ? null : ((e.data ?? []) as Loyal[]), shared, detail: det.error ? [] : ((det.data ?? []) as Detail[]) };
   };
   const q = useQuery({ queryKey: ["staff-eval", period], queryFn: () => fetchAll(ranges.cur) });
   const qPrev = useQuery({ queryKey: ["staff-eval-prev", period], queryFn: () => fetchAll(ranges.prev) });
+  // تقييم كل بائع من زملائه وغيابه (لو مربوط بموظف)، واللي ما عندهمش بيع باسمهم.
+  const { from: pFrom, to: pTo } = periodDays(period);
+  const team = useTeamBlocks(pFrom, pTo);
+  const evBySeller = useMemo(() => {
+    const m = new Map<string, Ev>();
+    for (const b of team.blocks) for (const l of b.lines) if (l.seller && l.person) m.set(l.seller, { final: l.person.final, absences: l.person.absences.length });
+    return m;
+  }, [team.blocks]);
+  const unsold = useMemo(() => team.blocks
+    .filter((b) => branch === "all" || b.code === branch)
+    .flatMap((b) => b.lines.filter((l) => l.person && l.role !== "seller" && (!l.seller || !l.sales?.invoices)).map((l) => ({ name: l.name, branch: b.short }))),
+  [team.blocks, branch]);
 
   const branchList = useMemo(() => {
     const m = new Map<string, string>();
@@ -403,20 +611,29 @@ export default function StaffEval() {
   }, [q.data]);
 
   // الأشخاص أو الفروع، مع الفترة اللي قبلها، والنقاط محسوبة بين نفس المجموعة.
-  const build = (data: { rows: Raw[]; extra: Extra[]; gold: Gold[]; capture: Capture[]; loyal: Loyal[] | null; shared: Set<string> } | undefined): { id: string; name: string; sub: string; m: M }[] => {
+  const build = (data: { rows: Raw[]; extra: Extra[]; gold: Gold[]; capture: Capture[]; loyal: Loyal[] | null; shared: Set<string>; detail: Detail[] } | undefined): { id: string; name: string; sub: string; m: M }[] => {
     if (!data) return [];
     const key = (r: { branch_code: string; sman: string }) => `${r.branch_code}|${r.sman}`;
+    // متوسط الفرع لكل عيار (كل بائعينه)، ووزن الفرع — للمقارنة.
+    const bPrice = (code: string, k: "18" | "21") => {
+      const ds = data.detail.filter((x) => x.branch_code === code);
+      const g = ds.reduce((a, x) => a + n(k === "18" ? x.g18 : x.g21), 0);
+      return g >= 1 ? ds.reduce((a, x) => a + n(k === "18" ? x.lyd18 : x.lyd21), 0) / g : null;
+    };
+    const bGrams = (code: string) => data.rows.filter((r) => r.branch_code === code).reduce((a, r) => a + n(r.grams), 0);
+    const withBranch = (m: M, code: string) => { const tot = bGrams(code); return { ...m, b18: bPrice(code, "18"), b21: bPrice(code, "21"), share: tot ? pct(m.grams, tot) : null }; };
     if (level === "branches") {
       return [...new Set(data.rows.map((r) => r.branch_code))].map((code) => {
         const rs = data.rows.filter((r) => r.branch_code === code);
         const keys = new Set(rs.map(key));
-        return { id: code, name: rs[0].branch_name, sub: `${rs.length} بائع`, m: measure(rs, data.extra.filter((x) => x.branch_code === code), data.gold.filter((x) => x.branch_code === code), data.capture.filter((x) => keys.has(key(x))), data.loyal && data.loyal.filter((x) => x.branch_code === code)) };
+        const m = measure(rs, data.extra.filter((x) => x.branch_code === code), data.gold.filter((x) => x.branch_code === code), data.capture.filter((x) => keys.has(key(x))), data.loyal && data.loyal.filter((x) => x.branch_code === code), data.detail.filter((x) => x.branch_code === code));
+        return { id: code, name: rs[0].branch_name, sub: `${rs.length} بائع`, m: { ...m, b18: m.p18, b21: m.p21, share: null } };
       });
     }
     // البائعين: اللي باسم موظف واحد بس — البيعات المشتركة تبقى في مجموع الفرع (فوق).
     return data.rows.filter((r) => (branch === "all" || r.branch_code === branch) && isSoloSeller(data.shared, r)).map((r) => ({
       id: key(r), name: r.salesman_name, sub: r.branch_name,
-      m: measure([r], data.extra.filter((x) => key(x) === key(r)), data.gold.filter((x) => key(x) === key(r)), data.capture.filter((x) => key(x) === key(r)), data.loyal && data.loyal.filter((x) => key(x) === key(r))),
+      m: withBranch(measure([r], data.extra.filter((x) => key(x) === key(r)), data.gold.filter((x) => key(x) === key(r)), data.capture.filter((x) => key(x) === key(r)), data.loyal && data.loyal.filter((x) => key(x) === key(r)), data.detail.filter((x) => key(x) === key(r))), r.branch_code),
     }));
   };
   const who: Who[] = useMemo(() => {
@@ -426,10 +643,10 @@ export default function StaffEval() {
     const psc = scoreAll(prev.map((x) => x.m), weights);
     return cur.map((x, i) => {
       const pi = prev.findIndex((p) => p.id === x.id);
-      return { ...x, score: sc[i], prev: pi >= 0 ? prev[pi].m : undefined, prevScore: pi >= 0 ? psc[pi] : undefined };
+      return { ...x, score: sc[i], prev: pi >= 0 ? prev[pi].m : undefined, prevScore: pi >= 0 ? psc[pi] : undefined, ev: level === "staff" ? evBySeller.get(x.id) ?? null : undefined };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q.data, qPrev.data, level, branch, weights]);
+  }, [q.data, qPrev.data, level, branch, weights, evBySeller]);
 
   const section = SECTIONS.find((x) => x.key === view);
 
@@ -441,11 +658,12 @@ export default function StaffEval() {
       </div>
 
       {/* الفترة + بائعين/فروع + الفرع */}
-      <div className="grid gap-2 lg:grid-cols-[1fr_auto]">
+      {/* grid-cols-1 + min-w-0: صف الشهور يتمرّر جوّا مكانه بدل ما يعرّض الصفحة كلها. */}
+      <div className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-[1fr_auto]">
         <Tabs value={period} onValueChange={(v) => setPeriod(v as Period)}>
           <TabsList className="grid w-full grid-cols-3">{PERIODS.map((p) => <TabsTrigger key={p.key} value={p.key}>{p.label}</TabsTrigger>)}</TabsList>
         </Tabs>
-        {view !== "hours" && <div className="lg:col-span-2"><MonthPicker value={period} onChange={setPeriod} /></div>}
+        {view !== "hours" && <div className="min-w-0 lg:col-span-2"><MonthPicker value={period} onChange={setPeriod} /></div>}
         <div className="flex gap-1">
           <Button size="sm" className="flex-1" variant={level === "staff" ? "default" : "outline"} onClick={() => setLevel("staff")}>البائعين</Button>
           <Button size="sm" className="flex-1" variant={level === "branches" ? "default" : "outline"} onClick={() => setLevel("branches")}>الفروع</Button>
@@ -489,10 +707,10 @@ export default function StaffEval() {
       ) : view === "overview" ? (
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            النقاط من 100 تجمع كل شي: الوزن، السعر، الخصم، المرتجعات… كل واحد مقارن بزملائه. ٥٠ = في النص، فوق ٦٥ ممتاز 🟢، تحت ٣٥ يحتاج متابعة 🔴.
-            الشرح الكامل في «كيف تنحسب النقاط».
+            كل {level === "staff" ? "موظف" : "فرع"} في كرت: كل أرقامه، وتحتها ملاحظات تلقائية — 🟩 اللي يحسب له، 🟥 اللي تنتبهله.
+            النقاط من 100 تجمع كل شي مقارنة بزملائه (٥٠ = في النص). الشرح في «كيف تنحسب النقاط».
           </p>
-          <Overview rows={who} />
+          <FullList rows={who} unsold={level === "staff" ? unsold : []} showEval={level === "staff"} />
         </div>
       ) : section ? (
         <div className="space-y-3">

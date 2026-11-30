@@ -27,7 +27,9 @@ export const avgInv = (s: Sales | null) => (s && s.invoices > 0 ? s.grams / s.in
 const num = (v: unknown) => Number(v ?? 0);
 export const int = (v: number | null) => (v == null ? "—" : Math.round(v).toLocaleString("en-US"));
 
-export type Line = { key: string; name: string; role: "manager" | "employee" | "seller"; sales: Sales | null; person: Person | null };
+export type Line = { key: string; name: string; role: "manager" | "employee" | "seller"; sales: Sales | null; person: Person | null;
+  /** البائع في أمارسوفت «فرع|رقم» لو مربوط. */
+  seller: string | null };
 export type Block = { code: string; name: string; short: string; lines: Line[]; sales: Sales; evalAvg: number | null; duty: Duty | null; people: number;
   /** الفواتير اللي تسجّلت في أمارسوفت وقت البيع (مش بعدين من الورق). */
   entry: EntryStat | null };
@@ -116,13 +118,13 @@ export function useTeamBlocks(from: string, to: string) {
       for (const p of board.people) {
         if ((p.branch_id ? codeOf.get(p.branch_id) : null) !== code) continue;
         const sk = link.get(p.id);
-        lines.push({ key: `p:${p.id}`, name: p.name, role: p.role === "manager" ? "manager" : "employee", sales: sk ? sales.get(sk) ?? noSales() : null, person: p });
+        lines.push({ key: `p:${p.id}`, name: p.name, role: p.role === "manager" ? "manager" : "employee", sales: sk ? sales.get(sk) ?? noSales() : null, person: p, seller: sk ?? null });
       }
       for (const s of sellers) {
         const key = k(s.branch_code, s.sman);
         const sl = sales.get(key);
         if (s.branch_code !== code || linked.has(key) || !sl || (!sl.grams && !sl.invoices)) continue;
-        lines.push({ key: `s:${key}`, name: s.name, role: "seller", sales: sl, person: null });
+        lines.push({ key: `s:${key}`, name: s.name, role: "seller", sales: sl, person: null, seller: key });
       }
       const rank = (l: Line) => (l.role === "manager" ? 0 : l.role === "employee" ? 1 : 2);
       lines.sort((a, b) => rank(a) - rank(b) || (b.sales?.grams ?? -1) - (a.sales?.grams ?? -1));
