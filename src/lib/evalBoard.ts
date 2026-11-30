@@ -301,17 +301,21 @@ export function buildBoard(staff: EvalStaff[], evals: Evaluation[], month: strin
 export type Board = ReturnType<typeof buildBoard>;
 
 /** نتيجة الشهر كنص (واتساب/نسخ): كل فرع، كل واحد بدرجته (من الغير) وغيابه، ومين ما اتقيّمش. */
-export function summaryText(b: Board) {
+export function summaryText(b: Board, entry?: Map<string, { pct: number; level: string }>) {
+  const entryOf = (p: { role: string; branch_id: string | null }) => (p.role === "manager" && p.branch_id ? entry?.get(p.branch_id) ?? null : null);
   const lines = [`نتيجة تقييم ${monthLabel(b.month)}`, "(من تقييم المشرف والموظفين لبعض — التقييم الذاتي ما يدخلش)"];
   for (const br of b.branches) {
     const r = br.people.filter((p) => p.final != null).sort((x, y) => y.final! - x.final!);
     if (!r.length) continue;
     lines.push("", `${br.name}:`);
     r.forEach((p, i) => lines.push(`${i + 1}. ${p.name}${p.role === "manager" ? " (مشرف)" : ""} — ${f1(p.final)} ${grade(p.final).label}`
-      + `${p.absences.length ? ` · غاب ${p.absences.length} يوم` : ""}${p.duty?.closed ? ` · قيّم موظفينه ${p.duty.full} من ${p.duty.closed} يوم` : ""}`));
+      + `${p.absences.length ? ` · غاب ${p.absences.length} يوم` : ""}${p.duty?.closed ? ` · قيّم موظفينه ${p.duty.full} من ${p.duty.closed} يوم` : ""}`
+      + `${entryOf(p) ? ` · فواتير الفرع في وقتها ${entryOf(p)!.pct}%` : ""}`));
   }
   const lax = b.people.filter((p) => p.duty && p.duty.level !== "ok");
   if (lax.length) lines.push("", `مشرفين فوّتوا التقييم اليومي: ${lax.map((p) => `${p.name} (${p.duty!.skipped} يوم)`).join("، ")}`);
+  const lateEntry = b.people.filter((p) => entryOf(p) && entryOf(p)!.level !== "ok");
+  if (lateEntry.length) lines.push("", `مشرفين فروعهم تسجّل الفواتير في أمارسوفت متأخر: ${lateEntry.map((p) => `${p.name} (${entryOf(p)!.pct}% في وقتها)`).join("، ")}`);
   if (b.unrated.length) lines.push("", `ما اتقيّموش لين توا: ${b.unrated.map((p) => p.name).join("، ")}`);
   if (b.low.length) lines.push("", `يحتاج متابعة: ${b.low.map((p) => p.name).join("، ")}`);
   return lines.join("\n");

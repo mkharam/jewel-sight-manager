@@ -65,6 +65,7 @@ const METRICS: Metric[] = [
   { key: "cust", label: "اسم ورقم الزبون", get: (b) => custPct(b.sales), fmt: (v) => `${Math.round(v)}%` },
   { key: "eval", label: "تقييم الموظفين", get: (b) => b.evalAvg, fmt: (v) => f1(v) },
   { key: "duty", label: "المشرف قيّم كاملين", get: (b) => (b.duty && b.duty.closed ? (b.duty.full / b.duty.closed) * 100 : null), fmt: (_v, b) => `${b.duty!.full}/${b.duty!.closed}` },
+  { key: "entry", label: "الفواتير في وقتها", get: (b) => b.entry?.pct ?? null, fmt: (v) => `${Math.round(v)}%` },
   { key: "people", label: "الموظفين", get: (b) => b.people, fmt: (v) => int(v), neutral: true },
 ];
 

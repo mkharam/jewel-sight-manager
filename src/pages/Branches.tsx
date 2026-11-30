@@ -237,6 +237,11 @@ function BranchDetail({ code }: { code: string }) {
             <div className="space-y-1">
               <BranchCard b={block} open={openLine} setOpen={setOpenLine} title="الموظفين" />
               {block.duty && <p className="px-1 text-xs text-muted-foreground">المشرف: {block.duty.text}</p>}
+              {block.entry && (
+                <p className={`px-1 text-xs ${block.entry.level === "red" ? "text-red-700 dark:text-red-400" : block.entry.level === "amber" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>
+                  <b>الفواتير في وقتها {block.entry.pct}%</b>: {block.entry.text}
+                </p>
+              )}
               <p className="px-1 text-[11px] text-muted-foreground">التقييم من تقييمهم لبعض في {monthLabel(team.month)}. اضغط على موظف تشوف تفاصيله.</p>
             </div>
           ) : team.isLoading ? (

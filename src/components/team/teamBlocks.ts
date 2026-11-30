@@ -8,6 +8,7 @@ import { businessToday } from "@/lib/dates";
 import { db, monthStart, type EvalStaff, type Evaluation } from "@/lib/evaluation";
 import { buildBoard, type Duty, type Person } from "@/lib/evalBoard";
 import { matchPeople } from "@/lib/teamMatch";
+import { fetchEntryLag, type EntryStat } from "@/lib/entryLag";
 
 type EvalRow = { branch_code: string; branch_name: string; sman: string; salesman_name: string; invoices: number; grams: number; amount: number };
 type GoldRow = { branch_code: string; sman: string; valued_grams: number; amount_lyd: number; gold_lyd: number };
@@ -27,7 +28,9 @@ const num = (v: unknown) => Number(v ?? 0);
 export const int = (v: number | null) => (v == null ? "—" : Math.round(v).toLocaleString("en-US"));
 
 export type Line = { key: string; name: string; role: "manager" | "employee" | "seller"; sales: Sales | null; person: Person | null };
-export type Block = { code: string; name: string; short: string; lines: Line[]; sales: Sales; evalAvg: number | null; duty: Duty | null; people: number };
+export type Block = { code: string; name: string; short: string; lines: Line[]; sales: Sales; evalAvg: number | null; duty: Duty | null; people: number;
+  /** الفواتير اللي تسجّلت في أمارسوفت وقت البيع (مش بعدين من الورق). */
+  entry: EntryStat | null };
 
 /** «01 - حي الأندلس» ← «الأندلس». */
 export const shortName = (name: string) => (name.split(" - ")[1] ?? name).replace(/^حي\s+/, "");
@@ -45,7 +48,7 @@ export function useTeamBlocks(from: string, to: string) {
     queryKey: ["team-compare", from, to, month],
     queryFn: async () => {
       const r = daysToRange(from, to);
-      const [ev, gold, cap, smen, br, staff, evals] = await Promise.all([
+      const [ev, gold, cap, smen, br, staff, evals, entry] = await Promise.all([
         sb.rpc("amarsoft_staff_eval", { p_start: r.start, p_end: r.end, p_branch: null }),
         sb.rpc("amarsoft_staff_eval_gold", { p_start: r.start, p_end: r.end, p_branch: null }),
         sb.rpc("amarsoft_customer_capture", { p_start: r.start, p_end: r.end }),
@@ -53,6 +56,7 @@ export function useTeamBlocks(from: string, to: string) {
         sb.from("branches").select("id,code,name").eq("is_active", true),
         db.from("eval_staff").select("*, branch:branches(name)").order("name"),
         db.from("staff_evaluations").select("*").eq("month", month),
+        fetchEntryLag(from, to),
       ]);
       if (ev.error) throw ev.error;
       return {
@@ -63,6 +67,7 @@ export function useTeamBlocks(from: string, to: string) {
         branches: (br.data ?? []) as { id: string; code: string; name: string }[],
         staff: ((staff.data ?? []) as (EvalStaff & { branch: { name: string } | null })[]).map((s) => ({ ...s, branch_name: s.branch?.name ?? null })),
         evals: (evals.data ?? []) as Evaluation[],
+        entry,
       };
     },
   });
@@ -128,7 +133,7 @@ export function useTeamBlocks(from: string, to: string) {
       return {
         code, name, short: shortName(name), lines, sales: total,
         evalAvg: finals.length ? finals.reduce((a, b) => a + b, 0) / finals.length : null,
-        duty: mgr?.duty ?? null, people: lines.filter((l) => l.person).length,
+        duty: mgr?.duty ?? null, people: lines.filter((l) => l.person).length, entry: d.entry.get(code) ?? null,
       };
     }).filter((b) => b.lines.length || b.sales.invoices);
   }, [q.data, month, today]);

@@ -10,7 +10,8 @@ import {
   type EvalStaff, type Evaluation,
 } from "@/lib/evaluation";
 import { avg, f1, isAll5, per, wk, ratersWord, signed1, type Board, type Branch, type Person } from "@/lib/evalBoard";
-import { Badges, Bar, DAY_CLS, DutyBadge, EvalCard, FlagBanner, MonthGrid, roleLabel, whenLabel, type Detail, type ListKind, type OpenFn } from "./bits";
+import { Badges, Bar, DAY_CLS, DutyBadge, EntryBadge, EvalCard, FlagBanner, MonthGrid, roleLabel, whenLabel, type Detail, type ListKind, type OpenFn } from "./bits";
+import { useEntryLagByBranchId } from "@/lib/entryLag";
 
 export function EvalDetail({ d, b, staff, open }: { d: Detail; b: Board; staff: EvalStaff[]; open: OpenFn }) {
   const nameOf = (id: string) => staff.find((s) => s.id === id)?.name ?? "—";
@@ -222,6 +223,8 @@ function EmployeeDays({ p, b, nameOf }: { p: Person; b: Board; nameOf: (id: stri
 
 /** المشرف: مين من موظفينه قيّمه (في كل نص)، ورزنامة تقييمه اليومي ليهم. */
 function ManagerBlocks({ p, b, nameOf }: { p: Person; b: Board; nameOf: (id: string) => string }) {
+  const entry = useEntryLagByBranchId(b.month);
+  const es = p.branch_id ? entry.data?.get(p.branch_id) ?? null : null;
   const [exp, setExp] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const n = p.team.length;
@@ -270,6 +273,14 @@ function ManagerBlocks({ p, b, nameOf }: { p: Person; b: Board; nameOf: (id: str
           );
         })}
       </Card>
+
+      {es && (
+        <Card className="space-y-1 p-3">
+          <h3 className="flex flex-wrap items-center justify-between gap-1 font-bold">فواتير الفرع في أمارسوفت <EntryBadge s={es} /></h3>
+          <p className="text-sm">{es.text}</p>
+          <p className="text-xs text-muted-foreground">المشرف مسؤول إن الفواتير تتسجّل وقت البيع، مش تتكتب على ورق وتستنّى. لما تتأخر: مبيعات اليوم والمخزون يبانوا غالطين، وأوقات البيع ما تبانش.</p>
+        </Card>
+      )}
 
       {n > 0 && (
         <Card className="space-y-2 p-3">

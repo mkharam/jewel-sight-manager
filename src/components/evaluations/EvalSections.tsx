@@ -8,7 +8,8 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { GM_EVAL_ENABLED, dayLabel, grade, monthLabel } from "@/lib/evaluation";
 import { avg, f1, per, wk, signed1, summaryText, type Board, type Person } from "@/lib/evalBoard";
-import { Badges, Bar, DAY_CLS, FlagBadge, roleLabel, weekdayOf, type Detail, type OpenFn } from "./bits";
+import { Badges, Bar, DAY_CLS, EntryBadge, FlagBadge, roleLabel, weekdayOf, type Detail, type OpenFn } from "./bits";
+import { useEntryLagByBranchId } from "@/lib/entryLag";
 
 /** الأرقام الكبيرة — كل وحدة تفتح قائمتها. */
 export function Kpis({ b, open }: { b: Board; open: OpenFn }) {
@@ -40,7 +41,8 @@ export function Kpis({ b, open }: { b: Board; open: OpenFn }) {
 
 /** النتيجة: الترتيب من تقييمهم لبعض بس، وتحته اللي ما اتقيّموش من غيرهم وليش. */
 export function ResultCard({ b, open }: { b: Board; open: OpenFn }) {
-  const text = summaryText(b);
+  const entry = useEntryLagByBranchId(b.month);
+  const text = summaryText(b, entry.data);
   return (
     <Card className="p-3">
       <div className="mb-1 flex items-center justify-between gap-2">
@@ -120,6 +122,7 @@ function RankRow({ p, i, open }: { p: Person; i: number; open: OpenFn }) {
  * كل موظف ✅ بدرجته ولا 🚫 غايب ولا ❌ ما اتقيّمش، والمشرف كم واحد قيّم. تحت «الشهر» العدد الكامل.
  */
 export function WhoEvaluated({ b, open, onRecord }: { b: Board; open: OpenFn; onRecord: () => void }) {
+  const entry = useEntryLagByBranchId(b.month);
   const [day, setDay] = useState<string | null>(() => (b.dayStats.length ? b.dayStats[b.dayStats.length - 1].day : null));
   const dayEvals = b.monthEvals.filter((e) => e.kind === "by_manager" && day != null && per(e) === day);
   const stat = b.dayStats.find((x) => x.day === day);
@@ -197,6 +200,7 @@ export function WhoEvaluated({ b, open, onRecord }: { b: Board; open: OpenFn; on
                     <td className="py-1.5">
                       <span className="font-semibold">{m.name}</span><span className="block text-[11px] text-muted-foreground">مشرف</span>
                       {m.phone && <FlagBadge flag={m.phone} />}
+                      {m.branch_id && <span className="block"><EntryBadge s={entry.data?.get(m.branch_id)} /></span>}
                     </td>
                     <td className="text-center">
                       {!n || !day ? <span className="text-muted-foreground">—</span>

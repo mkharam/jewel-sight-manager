@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import { ALL_CRITERIA, KIND_LABEL, dayLabel, grade, halfLabel, monthLabel, weekLabel, type Evaluation } from "@/lib/evaluation";
 import { f1, per, type Board, type Duty, type Flag } from "@/lib/evalBoard";
+import type { EntryStat } from "@/lib/entryLag";
 
 /** شن يفتح لما تضغط: شخص، فرع، بند، قائمة، ولا الفروع كلها. */
 export type ListKind = "rated" | "low" | "flagged" | "noself";
@@ -42,6 +43,17 @@ export function DutyBadge({ duty }: { duty: Duty | null }) {
   return (
     <span className="inline-flex max-w-full items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold leading-tight text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
       ✅ <span className="truncate">{duty.short}</span>
+    </span>
+  );
+}
+
+/** فواتير فرع المشرف تتسجّل في أمارسوفت وقت البيع؟ أخضر لو 80% ولا أكثر، وعلامة لو أقل. */
+export function EntryBadge({ s }: { s: EntryStat | null | undefined }) {
+  if (!s) return null;
+  if (s.level !== "ok") return <FlagBadge flag={{ level: s.level, short: s.short, text: s.text, icon: "🧾" }} />;
+  return (
+    <span className="inline-flex max-w-full items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold leading-tight text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+      🧾 <span className="truncate">{s.short}</span>
     </span>
   );
 }
