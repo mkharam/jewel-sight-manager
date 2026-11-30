@@ -51,6 +51,7 @@ export const NAV: NavSection[] = [
       { to: "/shops?tab=branches", label: "كل فرع", hint: "صفحة كاملة لكل فرع: مبيعاته وموظفينه ومخزونه", icon: Building2, roles: A, searchOnly: true, keywords: "الفروع" },
       { to: "/shops?tab=invoices", label: "الفواتير", hint: "كل فواتير البيع من أمارسوفت", icon: Receipt, roles: A, searchOnly: true, keywords: "فاتورة" },
       { to: "/shops?tab=log", label: "الممسوح والمعدّل", hint: "الفواتير اللي انمسحت ولا تعدّلت", icon: History, roles: A, searchOnly: true, keywords: "محذوف ممسوح" },
+      { to: "/shops?tab=entry", label: "التسجيل في أمارسوفت", hint: "الفواتير تتسجّل وقت البيع ولا بعدين من الورق", icon: History, roles: A, searchOnly: true, keywords: "تأخير تسجيل ورق منظومة راجل المنظومة متأخر فواتير متأخرة دفعة" },
       { to: "/shops?tab=appsales", label: "البيع من التطبيق", hint: "المبيعات المسجّلة من التطبيق", icon: TrendingUp, roles: A, searchOnly: true },
       { to: "/team", label: "الموظفين", hint: "قارنهم، أرقامهم، تسجيل الزبائن، التقييم، والحسابات", icon: UsersRound, roles: A, keywords: "موظف فريق بائعين مقارنة" },
       { to: "/team?tab=numbers", label: "أرقام البائعين", hint: "الوزن، السعر فوق الذهب، الخصم، النقاط", icon: BarChart3, roles: A, searchOnly: true, keywords: "تقييم البائعين نقاط" },

@@ -3,7 +3,7 @@
 //  • اليوم: شن صار اليوم في كل المحلات (المبيعات، كل فاتورة، الولاء، الإقفال، نشاط الموظفين).
 //  • المقارنة: الفروع مقارنة بالفترة اللي قبلها، التنبيهات، يوم بيوم، العيارات، أحسن البائعين، المخزون.
 //  • كل فرع: الفروع، والضغط على فرع يفتح صفحته الكاملة (/branches/:code).
-//  • الفواتير، الممسوح والمعدّل، والبيع من التطبيق.
+//  • الفواتير، الممسوح والمعدّل، التسجيل (الفواتير تتسجّل وقت البيع ولا بعدين)، والبيع من التطبيق.
 // الروابط القديمة (/amarsoft?tab=…، /reports، /pos-sales…) تفتح على خانتها هنا (راجع App.tsx).
 import { lazy } from "react";
 import { Link } from "react-router-dom";
@@ -17,9 +17,11 @@ const AmarsoftReports = lazy(() => import("@/pages/AmarsoftReports"));
 const Branches = lazy(() => import("@/pages/Branches"));
 const PosSales = lazy(() => import("@/pages/PosSales"));
 const Sales = lazy(() => import("@/pages/Sales"));
+const EntryLag = lazy(() => import("@/components/amarsoft/EntryLag"));
+const LateEntryNote = lazy(() => import("@/components/amarsoft/EntryLag").then((m) => ({ default: m.LateEntryNote })));
 
 const TABS: PageTab[] = [
-  { key: "today", label: "اليوم", render: () => <DailySummary />,
+  { key: "today", label: "اليوم", render: () => <><LateEntryNote /><DailySummary /></>,
     hint: "شن صار اليوم في كل المحلات: المبيعات، كل فاتورة، الولاء، الإقفال، ونشاط الموظفين." },
   { key: "overview", label: "المقارنة", render: () => <AmarsoftReports />,
     hint: "كل الفروع مقارنة بالفترة اللي قبلها، والتنبيهات، والمبيعات يوم بيوم." },
@@ -29,6 +31,8 @@ const TABS: PageTab[] = [
     hint: "كل فواتير البيع — دوّر برقم الفاتورة ولا اسم الزبون ولا الباركود." },
   { key: "log", label: "الممسوح والمعدّل", render: () => <PosSales key="log" embedded />,
     hint: "الفواتير اللي انمسحت ولا تعدّلت بعد ما تسجلت." },
+  { key: "entry", label: "التسجيل", render: () => <EntryLag />,
+    hint: "كل فرع: قداش من فواتيره تسجّلت في أمارسوفت وقت البيع، وقداش تسجّلت بعدين من الورق." },
   { key: "appsales", label: "البيع من التطبيق", render: () => <Sales />,
     hint: "المبيعات المسجّلة من داخل التطبيق (زر «بيع» في صفحة القطعة)." },
 ];

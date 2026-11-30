@@ -1,7 +1,11 @@
 // «أوقات البيع»: شهر بشهر — كل يوم × ساعة، ومجموع كل ساعة وكل يوم، ومقارنة بالشهر اللي قبله.
 // يوريك امتى المحل يبيع، امتى فاضي (باش تنظّم الدوام والاستراحات)، وهل الذروة تحرّكت من شهر لشهر.
+// الساعات تنحسب بس من الفواتير اللي تسجّلت في أمارسوفت وقت البيع: فروع يكتبوا على ورق ويسجّلوا بعدين، ووقت
+// الفاتورة عندهم وقت التسجيل (الجرابة كانت «ذروتها» الساعة 3 — وقت ما يسجّلوا ورا بعض). الأيام والمجموع من كل الفواتير
+// (التاريخ تاريخ الورقة، صحيح).
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -27,10 +31,10 @@ function dayCounts(m: string, today: string) {
 }
 const pctCh = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 100) : null);
 
-async function fetchMonth(m: string, branch: string | null) {
+async function fetchMonth(m: string, branch: string | null, realOnly: boolean) {
   const to = `${m}-${String(lastDay(m)).padStart(2, "0")}`;
   const r = daysToRange(`${m}-01`, to);
-  const { data, error } = await sb.rpc("amarsoft_sales_heatmap", { p_start: r.start, p_end: r.end, p_branch: branch });
+  const { data, error } = await sb.rpc("amarsoft_sales_heatmap", { p_start: r.start, p_end: r.end, p_branch: branch, p_real_only: realOnly });
   if (error) throw error;
   return ((data ?? []) as Cell[]).map((c) => ({ ...c, invoices: Number(c.invoices), grams: Number(c.grams) }));
 }
@@ -41,30 +45,37 @@ export default function SalesHours({ branch }: { branch: string | null }) {
   const [month, setMonth] = useState(thisM);
   const [metric, setMetric] = useState<"invoices" | "grams">("invoices");
   const months = useMemo(() => Array.from({ length: 12 }, (_, i) => shiftM(thisM, -i)), [thisM]);
-  const cur = useQuery({ queryKey: ["sales-hours", month, branch], queryFn: () => fetchMonth(month, branch) });
-  const prev = useQuery({ queryKey: ["sales-hours", shiftM(month, -1), branch], queryFn: () => fetchMonth(shiftM(month, -1), branch) });
+  // «real»: الفواتير اللي وقتها حقيقي (للساعات). «all»: كلهن (للمجموع والأيام).
+  const cur = useQuery({ queryKey: ["sales-hours", month, branch, "real"], queryFn: () => fetchMonth(month, branch, true) });
+  const prev = useQuery({ queryKey: ["sales-hours", shiftM(month, -1), branch, "real"], queryFn: () => fetchMonth(shiftM(month, -1), branch, true) });
+  const curAll = useQuery({ queryKey: ["sales-hours", month, branch, "all"], queryFn: () => fetchMonth(month, branch, false) });
+  const prevAll = useQuery({ queryKey: ["sales-hours", shiftM(month, -1), branch, "all"], queryFn: () => fetchMonth(shiftM(month, -1), branch, false) });
 
   const v = useMemo(() => {
+    const all = curAll.data ?? [];
+    if (!all.length) return null;
     const rows = cur.data ?? [];
-    if (!rows.length) return null;
     const val = (c: Cell) => (metric === "invoices" ? c.invoices : c.grams);
     const hours = [...new Set([...rows, ...(prev.data ?? [])].map((r) => r.hour))].sort((a, b) => ((a + 18) % 24) - ((b + 18) % 24));
-    const max = Math.max(...rows.map(val));
-    const total = rows.reduce((a, r) => a + val(r), 0);
-    const ptotal = (prev.data ?? []).reduce((a, r) => a + val(r), 0);
+    const max = Math.max(1, ...rows.map(val));
+    const total = all.reduce((a, r) => a + val(r), 0);
+    const ptotal = (prevAll.data ?? []).reduce((a, r) => a + val(r), 0);
+    const htotal = rows.reduce((a, r) => a + val(r), 0);
+    const realN = rows.reduce((a, r) => a + r.invoices, 0);
+    const allN = all.reduce((a, r) => a + r.invoices, 0);
     const cnt = dayCounts(month, today);
     const sum = (xs: Cell[], f: (c: Cell) => boolean) => xs.filter(f).reduce((a, r) => a + val(r), 0);
     const byHour = hours.map((h) => ({ h, n: sum(rows, (r) => r.hour === h), p: sum(prev.data ?? [], (r) => r.hour === h) }));
-    const byDay = ORDER.map((d) => ({ d, n: sum(rows, (r) => r.dow === d), days: cnt[d], p: sum(prev.data ?? [], (r) => r.dow === d) }));
+    const byDay = ORDER.map((d) => ({ d, n: sum(all, (r) => r.dow === d), days: cnt[d], p: sum(prevAll.data ?? [], (r) => r.dow === d) }));
     const top = [...byHour].sort((a, b) => b.n - a.n);
-    const busy = top.slice(0, 3).map((x) => x.h).sort((a, b) => a - b);
-    // الساعات الضعيفة: فيها بيع لكن أقل من 5% من المجموع.
-    const quiet = byHour.filter((x) => x.n > 0 && x.n / total < 0.05).map((x) => x.h);
+    const busy = top.slice(0, 3).filter((x) => x.n > 0).map((x) => x.h).sort((a, b) => a - b);
+    // الساعات الضعيفة: فيها بيع لكن أقل من 5% من مجموع الفواتير اللي وقتها معروف.
+    const quiet = byHour.filter((x) => x.n > 0 && x.n / htotal < 0.05).map((x) => x.h);
     const bestDay = [...byDay].filter((x) => x.days).sort((a, b) => b.n / b.days - a.n / a.days)[0];
     const worstDay = [...byDay].filter((x) => x.days).sort((a, b) => a.n / a.days - b.n / b.days)[0];
     const pTop = [...byHour].sort((a, b) => b.p - a.p)[0];
-    return { rows, hours, max, total, ptotal, byHour, byDay, busy, quiet, bestDay, worstDay, pTop, val };
-  }, [cur.data, prev.data, metric, month, today]);
+    return { rows, hours, max, total, ptotal, htotal, realN, allN, byHour, byDay, busy, quiet, bestDay, worstDay, pTop, val };
+  }, [cur.data, prev.data, curAll.data, prevAll.data, metric, month, today]);
 
   const unit = metric === "invoices" ? "فاتورة" : "جم";
   const f = (n: number) => (metric === "grams" ? n.toFixed(0) : String(n));
@@ -81,20 +92,35 @@ export default function SalesHours({ branch }: { branch: string | null }) {
         <Button size="sm" variant={metric === "grams" ? "default" : "outline"} onClick={() => setMetric("grams")}>الوزن (جرام)</Button>
       </div>
 
-      {cur.isLoading ? <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>
+      {cur.isLoading || curAll.isLoading ? <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>
         : !v ? <Card className="p-6 text-center text-sm text-muted-foreground">ما فيش مبيعات في {mLabel(month)}.</Card> : (
         <>
           <Card className="p-3 space-y-1 text-sm">
             <p><b>{mLabel(month)}</b>: {f(v.total)} {unit}
               {v.ptotal > 0 && (() => { const c = pctCh(v.total, v.ptotal)!; return <span className={c >= 0 ? "text-emerald-600" : "text-red-600"}> ({c >= 0 ? "+" : ""}{c}% على {mLabel(shiftM(month, -1))})</span>; })()}
             </p>
-            <p>الذروة: <b>{v.busy.map(hl).join("، ")}</b>
-              {v.pTop?.p > 0 && v.pTop.h !== [...v.byHour].sort((a, b) => b.n - a.n)[0].h && <span className="text-muted-foreground"> — الشهر اللي فات كانت {hl(v.pTop.h)}</span>}
-            </p>
+            {v.realN >= 5 && !!v.busy.length && (
+              <p>الذروة: <b>{v.busy.map(hl).join("، ")}</b>
+                {v.pTop?.p > 0 && v.pTop.h !== [...v.byHour].sort((a, b) => b.n - a.n)[0].h && <span className="text-muted-foreground"> — الشهر اللي فات كانت {hl(v.pTop.h)}</span>}
+              </p>
+            )}
             {v.bestDay && <p>أحسن يوم: <b>{DAYS[v.bestDay.d]}</b> ({f(Math.round(v.bestDay.n / v.bestDay.days))} {unit} في اليوم) · أضعف يوم: <b>{DAYS[v.worstDay.d]}</b> ({f(Math.round(v.worstDay.n / v.worstDay.days))})</p>}
-            {!!v.quiet.length && <p className="text-muted-foreground">ساعات فاضية تقريباً (أقل من 5%): {v.quiet.map(hl).join("، ")} — وقت مناسب للاستراحة ولا الجرد.</p>}
+            {v.realN >= 5 && !!v.quiet.length && <p className="text-muted-foreground">ساعات فاضية تقريباً (أقل من 5%): {v.quiet.map(hl).join("، ")} — وقت مناسب للاستراحة ولا الجرد.</p>}
           </Card>
 
+          {/* قداش من الفواتير وقتها حقيقي — الباقي تسجّل بعدين ووقته وقت التسجيل مش وقت البيع. */}
+          {v.realN < v.allN && (
+            <Card className={`p-3 text-[12px] ${v.realN / v.allN < 0.5 ? "border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" : ""}`}>
+              الساعات محسوبة من <b>{v.realN}</b> فاتورة تسجّلت في أمارسوفت وقت البيع، من أصل <b>{v.allN}</b>.
+              الباقي ({v.allN - v.realN}) تسجّل بعدين (من الورق ولا دفعة وحدة)، فوقته وقت التسجيل مش وقت البيع — ما دخلش في الساعات.
+              {v.realN / v.allN < 0.5 && <> <b>أوقات {branch ? "الفرع هذا" : "الفروع"} مش دقيقة</b> لين يسجّلوا الفواتير وقت البيع.</>}
+              {" "}<Link to="/shops?tab=entry" className="text-primary underline">التسجيل في أمارسوفت</Link>
+            </Card>
+          )}
+
+          {v.realN === 0 ? (
+            <Card className="p-4 text-center text-sm text-muted-foreground">ولا فاتورة تسجّلت وقت البيع في {mLabel(month)} — ما نقدروش نعرفوا الساعات.</Card>
+          ) : (<>
           <Card className="p-3 space-y-2">
             <p className="font-bold text-sm">يوم × ساعة</p>
             <div className="overflow-x-auto">
@@ -128,12 +154,14 @@ export default function SalesHours({ branch }: { branch: string | null }) {
                 <div key={x.h} className="flex items-center gap-2 text-xs">
                   <span className="w-9 shrink-0 text-muted-foreground">{hl(x.h)}</span>
                   <div className="h-2.5 flex-1 rounded-full bg-muted overflow-hidden"><div className="h-full bg-primary" style={{ width: `${(x.n / Math.max(...v.byHour.map((y) => y.n), 1)) * 100}%` }} /></div>
-                  <span className="w-24 shrink-0 text-left tabular-nums">{f(x.n)} · {v.total ? Math.round((x.n / v.total) * 100) : 0}%</span>
+                  <span className="w-24 shrink-0 text-left tabular-nums">{f(x.n)} · {v.htotal ? Math.round((x.n / v.htotal) * 100) : 0}%</span>
                   <span className={`w-10 shrink-0 text-left tabular-nums ${c === null ? "" : c >= 0 ? "text-emerald-600" : "text-red-600"}`}>{c === null ? "" : `${c >= 0 ? "+" : ""}${c}%`}</span>
                 </div>
               );
             })}
           </Card>
+
+          </>)}
 
           <Card className="p-3 space-y-1.5">
             <p className="font-bold text-sm">كل يوم من الأسبوع <span className="font-normal text-xs text-muted-foreground">— المتوسط لليوم الواحد</span></p>
@@ -149,7 +177,7 @@ export default function SalesHours({ branch }: { branch: string | null }) {
               );
             })}
           </Card>
-          <p className="text-[11px] text-muted-foreground">الساعات حسب وقت تسجيل الفاتورة في أمارسوفت (توقيت ليبيا). اختار فرع من فوق باش تشوف أوقاته لحاله.</p>
+          <p className="text-[11px] text-muted-foreground">الساعات من الفواتير اللي تسجّلت وقت البيع بس (توقيت ليبيا). الأيام من كل الفواتير. اختار فرع من فوق باش تشوف أوقاته لحاله.</p>
         </>
       )}
     </div>
