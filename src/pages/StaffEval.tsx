@@ -614,9 +614,9 @@ export default function StaffEval() {
   const build = (data: { rows: Raw[]; extra: Extra[]; gold: Gold[]; capture: Capture[]; loyal: Loyal[] | null; shared: Set<string>; detail: Detail[] } | undefined): { id: string; name: string; sub: string; m: M }[] => {
     if (!data) return [];
     const key = (r: { branch_code: string; sman: string }) => `${r.branch_code}|${r.sman}`;
-    // متوسط الفرع لكل عيار (كل بائعينه)، ووزن الفرع — للمقارنة.
+    // متوسط الفرع لكل عيار (بائعينه بأسمائهم بس — الحساب المشترك فيه بيعات جملة رخيصة تنزّل المتوسط)، ووزن الفرع.
     const bPrice = (code: string, k: "18" | "21") => {
-      const ds = data.detail.filter((x) => x.branch_code === code);
+      const ds = data.detail.filter((x) => x.branch_code === code && !data.shared.has(key(x)));
       const g = ds.reduce((a, x) => a + n(k === "18" ? x.g18 : x.g21), 0);
       return g >= 1 ? ds.reduce((a, x) => a + n(k === "18" ? x.lyd18 : x.lyd21), 0) / g : null;
     };
