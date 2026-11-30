@@ -17,6 +17,12 @@ import { REASONS, TONE, verdict, machineLabel, whenTripoli, NOTE_STATUS, type Ch
 const BRANCHES = Object.keys(BRANCH_NAMES).filter((b) => b !== "04");
 type Suggestion = { tag: string; branch_code: string; in_stock: boolean; type_name: string | null; karat: string | null; grams_in: number | null; sold_on: string | null };
 
+/** أرقام عربية (١٢٣) وفارسية (۱۲۳) ← 0-9، والفاصلة العربية (٫) والفاصلة (,) ← نقطة. */
+const normDigits = (v: string) => v
+  .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660))
+  .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
+  .replace(/[\u066B,\u060C]/g, ".");
+
 export default function PieceCheck({ initialTag = "" }: { initialTag?: string }) {
   const qc = useQueryClient();
   const { roles } = useAuth();
@@ -34,8 +40,9 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
   const [typed, setTyped] = useState(digits);
   useEffect(() => { const h = setTimeout(() => setTyped(digits), 250); return () => clearTimeout(h); }, [digits]);
   const picked = !!tag && input.trim() === tag.trim();
-  // وزن بدل رقم (فيه فاصلة: 35.42): قطعة ليبلها طاح ولا عليها ليبل قطعة ثانية — نلقوها بوزنها.
-  const grams = /[.,٫]/.test(input) ? Number(input.replace(/[٫,]/g, ".").replace(/[^\d.]/g, "")) : NaN;
+  // وزن بدل رقم: قطعة ليبلها طاح ولا عليها ليبل قطعة ثانية — نلقوها بوزنها. يا تختار «بالوزن»، يا تكتب فاصلة (35.42).
+  const [mode, setMode] = useState<"tag" | "weight">("tag");
+  const grams = mode === "weight" || input.includes(".") ? Number(input.replace(/[^\d.]/g, "")) : NaN;
   const isWeight = grams > 0 && grams < 2000;
   const [karat, setKarat] = useState<string | null>(null);
   const [typedW, setTypedW] = useState(grams);
@@ -109,11 +116,17 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
         <p className="font-bold">شيّك قطعة</p>
         <p className="text-xs text-muted-foreground">اكتب ولا امسح باركود القطعة — يقولك موجودة في أمارسوفت ولا لا، وليش لو مش موجودة، وشن تدير.</p>
         <div className="flex gap-1.5">
-          <Input inputMode="numeric" dir="ltr" placeholder="الرقم (1880) ولا الوزن (35.42)" value={input} onChange={(e) => setInput(e.target.value)}
+          {/* decimal: لوحة الأرقام في الآيفون فيها فاصلة. الأرقام العربية (١٢) والفاصلة العربية (٫) تتحوّل. */}
+          <Input inputMode="decimal" dir="ltr" placeholder={mode === "weight" ? "الوزن، مثلاً 11.84" : "الرقم (1880) ولا الوزن (35.42)"} value={input} onChange={(e) => setInput(normDigits(e.target.value))}
             onKeyDown={(e) => e.key === "Enter" && go()} className="h-11 text-lg tabular-nums" />
           <Button className="h-11 shrink-0" onClick={go}><Search className="size-4" /></Button>
           <Button className="h-11 shrink-0" variant="outline" onClick={() => setScan(true)} aria-label="مسح بالكاميرا"><ScanLine className="size-4" /></Button>
         </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <Button size="sm" className="h-8" variant={mode === "tag" ? "default" : "outline"} onClick={() => setMode("tag")}>بالرقم (الباركود)</Button>
+          <Button size="sm" className="h-8" variant={mode === "weight" ? "default" : "outline"} onClick={() => setMode("weight")}>بالوزن (جم)</Button>
+        </div>
+        {mode === "weight" && !isWeight && <p className="text-[11px] text-muted-foreground">اكتب وزن القطعة اللي في يدك (مثلاً 11.84) — يطلعلك كل القطع في أمارسوفت اللي بنفس الوزن.</p>}
         {isWeight && (
           <div className="space-y-1.5 rounded-lg border p-2">
             <div className="flex items-center gap-1.5">
