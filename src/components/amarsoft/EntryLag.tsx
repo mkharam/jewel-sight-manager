@@ -70,7 +70,7 @@ export default function EntryLag() {
           <Button key={p} size="sm" variant={period === p ? "default" : "outline"} onClick={() => setPeriod(p)}>{periodLabel(p)}</Button>
         ))}
       </div>
-      <MonthPicker value={period} onChange={setPeriod} />
+      <MonthPicker value={period} onChange={setPeriod} allowYear />
 
       {lag.isLoading ? <div className="flex justify-center py-8"><Loader2 className="size-5 animate-spin text-primary" /></div>
         : lag.error ? <Card className="p-4 text-sm text-destructive">ما قدرناش نجيبو البيانات: {(lag.error as Error).message}</Card>

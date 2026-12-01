@@ -676,7 +676,7 @@ export default function StaffEval() {
         <Tabs value={period} onValueChange={(v) => setPeriod(v as Period)}>
           <TabsList className="grid w-full grid-cols-3">{PERIODS.map((p) => <TabsTrigger key={p.key} value={p.key}>{p.label}</TabsTrigger>)}</TabsList>
         </Tabs>
-        {view !== "hours" && <div className="min-w-0 lg:col-span-2"><MonthPicker value={period} onChange={setPeriod} /></div>}
+        {view !== "hours" && <div className="min-w-0 lg:col-span-2"><MonthPicker value={period} onChange={setPeriod} allowYear /></div>}
         <div className="flex gap-1">
           <Button size="sm" className="flex-1" variant={level === "staff" ? "default" : "outline"} onClick={() => setLevel("staff")}>البائعين</Button>
           <Button size="sm" className="flex-1" variant={level === "branches" ? "default" : "outline"} onClick={() => setLevel("branches")}>الفروع</Button>

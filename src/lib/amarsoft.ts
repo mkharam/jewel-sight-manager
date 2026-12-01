@@ -26,8 +26,13 @@ export function addDays(ymd: string, n: number) {
 
 /** «m:2026-10» = شهر بعينه (أكتوبر 2026) — باش كل صفحة تقدر تشوف أي شهر وتقارنه باللي قبله. */
 export type MonthPeriod = `m:${string}`;
-export type Period = "today" | "yesterday" | "week" | "month" | "year" | MonthPeriod;
+/** «y:2025» = سنة كاملة بعينها (السنة الحالية: لين اليوم). */
+export type YearPeriod = `y:${string}`;
+export type Period = "today" | "yesterday" | "week" | "month" | "year" | MonthPeriod | YearPeriod;
 export const isMonthPeriod = (p: string): p is MonthPeriod => p.startsWith("m:");
+export const isYearPeriod = (p: string): p is YearPeriod => p.startsWith("y:");
+/** أول شهر فيه فواتير من أمارسوفت. */
+export const DATA_START_MONTH = "2025-01";
 const lastOfMonth = (ym: string) => `${ym}-${String(new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate()).padStart(2, "0")}`;
 /** الشهر اللي قبل الشهر هذا (YYYY-MM). */
 export const prevMonth = (ym: string) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 2, 1)).toISOString().slice(0, 7);
@@ -41,12 +46,18 @@ export function recentMonths(n = 12, now = new Date()) {
 /** الفترة اللي قبلها للمقارنة: للشهر = الشهر اللي قبله كامل؛ لغيره = نفس عدد الأيام قبلها. */
 export function previousDays(p: Period, now = new Date()): { from: string; to: string } {
   if (isMonthPeriod(p)) { const m = prevMonth(p.slice(2)); return { from: `${m}-01`, to: lastOfMonth(m) }; }
+  if (isYearPeriod(p)) {
+    // نفس الأيام من السنة اللي قبلها (السنة الحالية لين اليوم ↔ نفس الفترة السنة اللي فاتت).
+    const { to } = periodDays(p, now); const y = Number(p.slice(2)) - 1;
+    return { from: `${y}-01-01`, to: `${y}${to.slice(4)}` };
+  }
   const { from, to } = periodDays(p, now);
   const len = Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000) + 1;
   return { from: addDays(from, -len), to: addDays(from, -1) };
 }
 export function periodLabel(p: Period) {
   if (isMonthPeriod(p)) return monthName(p.slice(2));
+  if (isYearPeriod(p)) return `سنة ${p.slice(2)}`;
   return { today: "اليوم", yesterday: "أمس", week: "الأسبوع", month: "الشهر", year: "السنة" }[p];
 }
 
@@ -54,6 +65,7 @@ export function periodLabel(p: Period) {
 export function periodDays(p: Period, now = new Date()): { from: string; to: string } {
   const today = tripoliToday(now);
   if (isMonthPeriod(p)) { const ym = p.slice(2); const last = lastOfMonth(ym); return { from: `${ym}-01`, to: last < today ? last : today }; }
+  if (isYearPeriod(p)) { const y = p.slice(2); const last = `${y}-12-31`; return { from: `${y}-01-01`, to: last < today ? last : today }; }
   if (p === "today") return { from: today, to: today };
   if (p === "yesterday") { const y = addDays(today, -1); return { from: y, to: y }; }
   if (p === "week") {

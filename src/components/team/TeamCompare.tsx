@@ -35,7 +35,7 @@ export default function TeamCompare() {
         ))}
         <span className="mr-auto shrink-0 text-[11px] text-muted-foreground">التقييم: {monthLabel(month)}</span>
       </div>
-      <MonthPicker value={period} onChange={setPeriod} />
+      <MonthPicker value={period} onChange={setPeriod} allowYear />
 
       {q.isLoading ? (
         <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>
