@@ -821,6 +821,7 @@ export default function ProductSearch() {
       {isOwner && <MonthReportLink />}
       {isOwner && <Suspense fallback={null}><OwnerToday /></Suspense>}
       <MissingWeightsBanner />
+      {!isOwner && <NotebookTodayCard />}
       {!isOwner && <MySalesCard />}
       <MyWorkCard />
 
@@ -1167,6 +1168,25 @@ function MonthReportLink() {
     <Link to="/team?tab=report" className="block rounded-xl border border-primary/40 bg-gold-soft p-3 text-sm active:bg-muted">
       <b>📋 تقرير شهر {monthName(prevMonth(today.slice(0, 7)))} جاهز</b>
       <span className="block text-xs text-muted-foreground">كل شي على الفروع والموظفين في صفحة وحدة — نسخ، Excel، طباعة.</span>
+    </Link>
+  );
+}
+
+/** الموظفين: صوّرتوا كراسة اليوم؟ (رابط سريع لـ«الكراسة»). */
+function NotebookTodayCard() {
+  const today = tripoliToday();
+  const q = useQuery({
+    queryKey: ["notebook-today-count", today],
+    queryFn: async () => {
+      const { count } = await supabase.from("notebook_pages" as never).select("id", { count: "exact", head: true }).eq("day", today);
+      return count ?? 0;
+    },
+  });
+  const done = (q.data ?? 0) > 0;
+  return (
+    <Link to="/notebook" className={`block rounded-xl border p-3 text-sm active:bg-muted ${done ? "border-emerald-300 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30" : "border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30"}`}>
+      <b>📒 الكراسة: {done ? `تصوّرت اليوم ✅ (${q.data} صورة)` : "لسه ما تصوّرتش اليوم"}</b>
+      <span className="block text-xs text-muted-foreground">{done ? "لو زادت مصروفات ولا دفعات، صوّر الصفحة من جديد." : "صوّر صفحة المصروفات ودفعات الزبائن متاع اليوم — ثواني."}</span>
     </Link>
   );
 }

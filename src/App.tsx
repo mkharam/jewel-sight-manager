@@ -24,6 +24,7 @@ const Upload = lazy(() => import("@/pages/Upload"));
 const PiecesHub = lazy(() => import("@/pages/PiecesHub"));
 const StockHub = lazy(() => import("@/pages/StockHub"));
 const CheckPiece = lazy(() => import("@/pages/CheckPiece"));
+const Notebook = lazy(() => import("@/pages/Notebook"));
 const TeamHub = lazy(() => import("@/pages/TeamHub"));
 const TransfersHub = lazy(() => import("@/pages/TransfersHub"));
 const RequestsHub = lazy(() => import("@/pages/RequestsHub"));
@@ -178,6 +179,7 @@ const App = () => (
                 <Route path="/count" element={<CountRedirect />} />
                 <Route path="/stock" element={<RequireRole allow={["admin", "manager", "supervisor"]}><StockHub /></RequireRole>} />
                 <Route path="/check" element={<CheckPiece />} />
+                <Route path="/notebook" element={<Notebook />} />
                 <Route path="/stock-take" element={<RedirectKeep to="/stock?tab=appcount" />} />
                 <Route path="/sales" element={<Navigate to="/shops?tab=appsales" replace />} />
                 <Route path="/pos-sales" element={<PosSalesRedirect />} />
