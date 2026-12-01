@@ -25,7 +25,7 @@ export default function TeamCompare() {
   const scrollTo = (code: string) => document.getElementById(`br-${code}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   return (
-    <div className="mx-auto max-w-3xl space-y-3">
+    <div className="mx-auto max-w-6xl space-y-3">
       <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
         {PERIODS.map((p) => (
           <button key={p.key} type="button" onClick={() => setPeriod(p.key)}
@@ -44,11 +44,14 @@ export default function TeamCompare() {
       ) : (
         <>
           <BranchMatrix blocks={blocks} onPick={scrollTo} />
-          {blocks.map((b) => (
-            <section key={b.code} id={`br-${b.code}`} className="scroll-mt-24">
-              <BranchCard b={b} open={open} setOpen={setOpen} />
-            </section>
-          ))}
+          {/* على اللابتوب: الفروع عمودين. */}
+          <div className="grid items-start gap-3 xl:grid-cols-2">
+            {blocks.map((b) => (
+              <section key={b.code} id={`br-${b.code}`} className="scroll-mt-24">
+                <BranchCard b={b} open={open} setOpen={setOpen} />
+              </section>
+            ))}
+          </div>
         </>
       )}
     </div>
