@@ -431,7 +431,7 @@ export function StatGrid({ title, items }: { title: string; items: Stat[] }) {
 const pctS = (v: number | null, d = 0) => (v === null ? "—" : `${f(v, d)}%`);
 const vsBranch = (p: number | null, b: number | null): Stat["tone"] => (p === null || !b ? "" : p < b * 0.98 ? "bad" : p > b * 1.02 ? "good" : "");
 
-function PersonCard({ r, rank, notes, showEval }: { r: Who; rank: number; notes: Note[]; showEval: boolean }) {
+export function PersonCard({ r, rank, notes, showEval }: { r: Who; rank: number; notes: Note[]; showEval: boolean }) {
   const m = r.m;
   const cust = m.custPct ?? m.phonePct;
   const ch = r.prev && r.prev.grams > 0 ? ((m.grams - r.prev.grams) / r.prev.grams) * 100 : null;

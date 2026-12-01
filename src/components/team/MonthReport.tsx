@@ -21,7 +21,7 @@ import { summaryText } from "@/lib/evalBoard";
 import { FullList, StatGrid, f, loadWeights, notesFor, useStaffNumbers, type M, type Note, type Who } from "@/pages/StaffEval";
 import type { Block } from "@/components/team/teamBlocks";
 
-type Ops = {
+export type Ops = {
   branch_code: string; days: number; closing_days: number; cash_diff_lyd: number; expenses_n: number; expenses_lyd: number;
   repairs_in: number; repairs_delivered: number; repairs_late: number; reorders_n: number; transfers_out: number; transfers_in: number;
   stock_reports: number; counts_n: number; count_scans: number; buybacks_n: number; buybacks_grams: number; reservations_n: number;
@@ -44,7 +44,7 @@ const NOTE_CLS: Record<Note["tone"], string> = {
 };
 
 /** ملاحظات الفرع: اللي يحسب له واللي ينتبهله. */
-function branchNotes(m: M, prev: M | undefined, o: Ops | undefined, e: EntryStat | undefined, b: Block | undefined): Note[] {
+export function branchNotes(m: M, prev: M | undefined, o: Ops | undefined, e: EntryStat | undefined, b: Block | undefined): Note[] {
   const out: Note[] = [];
   const add = (tone: Note["tone"], text: string) => out.push({ tone, text });
   const c = chg(m.grams, prev?.grams);
@@ -357,6 +357,18 @@ function Section({ title, sub, children }: { title: string; sub?: string; childr
 const csvCell = (v: unknown) => { const s = v === null || v === undefined ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const n1 = (v: number | null | undefined, d = 0) => (v === null || v === undefined || !Number.isFinite(v) ? "" : Number(v.toFixed(d)));
 
+/** أرقام التشغيل لكل فرع في فترة (الإقفال، المصروفات، الصيانة، الممسوح والمعدّل، الآجل…). */
+export function useReportOps(from: string, to: string) {
+  return useQuery({
+    queryKey: ["month-report-ops", from, to],
+    queryFn: async () => {
+      const { data, error } = await sb.rpc("month_report_ops", { p_from: from, p_to: to });
+      if (error) throw error;
+      return new Map(((data ?? []) as Ops[]).map((o) => [o.branch_code, Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === "branch_code" ? v : Number(v)])) as Ops]));
+    },
+  });
+}
+
 export default function MonthReport() {
   const today = tripoliToday();
   // أول 10 أيام في الشهر: التقرير على الشهر اللي فات (اللي خلص). بعدها: الشهر الحالي لين اليوم.
@@ -368,14 +380,7 @@ export default function MonthReport() {
   const br = useStaffNumbers(period, "branches", "all", weights);
   const entry = useEntryLag(from, to);
   const entryById = useEntryLagByBranchId(`${ym}-01`);
-  const ops = useQuery({
-    queryKey: ["month-report-ops", from, to],
-    queryFn: async () => {
-      const { data, error } = await sb.rpc("month_report_ops", { p_from: from, p_to: to });
-      if (error) throw error;
-      return new Map(((data ?? []) as Ops[]).map((o) => [o.branch_code, Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === "branch_code" ? v : Number(v)])) as Ops]));
-    },
-  });
+  const ops = useReportOps(from, to);
 
   const extra = useQuery({
     queryKey: ["month-report-extra", to],

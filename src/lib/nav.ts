@@ -49,6 +49,7 @@ export const NAV: NavSection[] = [
       { to: "/shops", label: "المحلات", hint: "اليوم في كل فرع، المقارنة، صفحة كل فرع، الفواتير، والممسوح", icon: Store, roles: A, keywords: "فروع فرع مبيعات امارسوفت تقارير ملخص" },
       { to: "/shops?tab=today", label: "اليوم في المحلات", hint: "شن صار اليوم في كل الفروع", icon: CalendarDays, roles: A, searchOnly: true, keywords: "ملخص اليوم مبيعات اليوم" },
       { to: "/shops?tab=overview", label: "مقارنة الفروع", hint: "الفروع مقارنة بالفترة اللي قبلها، والتنبيهات", icon: BarChart3, roles: A, searchOnly: true, keywords: "تقارير نظرة عامة" },
+      { to: "/shops?tab=ranking", label: "ترتيب الفروع", hint: "كل فرع بنقاطه وتحته موظفينه بنقاطهم — رتّب بأي حاجة", icon: Trophy, roles: A, searchOnly: true, keywords: "ترتيب نقاط الفروع والموظفين افضل فرع اسوأ فرع فرز" },
       { to: "/shops?tab=branches", label: "كل فرع", hint: "صفحة كاملة لكل فرع: مبيعاته وموظفينه ومخزونه", icon: Building2, roles: A, searchOnly: true, keywords: "الفروع" },
       { to: "/shops?tab=invoices", label: "الفواتير", hint: "كل فواتير البيع من أمارسوفت", icon: Receipt, roles: A, searchOnly: true, keywords: "فاتورة" },
       { to: "/shops?tab=log", label: "الممسوح والمعدّل", hint: "الفواتير اللي انمسحت ولا تعدّلت", icon: History, roles: A, searchOnly: true, keywords: "محذوف ممسوح" },

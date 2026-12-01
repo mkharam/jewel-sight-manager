@@ -2,6 +2,7 @@
 // الموضوع — المحلات هنا، الموظفين في «الموظفين» (/team)، والفلوس في «الفلوس» (/money):
 //  • اليوم: شن صار اليوم في كل المحلات (المبيعات، كل فاتورة، الولاء، الإقفال، نشاط الموظفين).
 //  • المقارنة: الفروع مقارنة بالفترة اللي قبلها، التنبيهات، يوم بيوم، العيارات، أحسن البائعين، المخزون.
+//  • ترتيب الفروع: كل فرع بنقاطه وتحته موظفينه بنقاطهم، وترتيب بأي مقياس.
 //  • كل فرع: الفروع، والضغط على فرع يفتح صفحته الكاملة (/branches/:code).
 //  • الفواتير، الممسوح والمعدّل، التسجيل (الفواتير تتسجّل وقت البيع ولا بعدين)، والبيع من التطبيق.
 // الروابط القديمة (/amarsoft?tab=…، /reports، /pos-sales…) تفتح على خانتها هنا (راجع App.tsx).
@@ -15,6 +16,7 @@ import { sb, formatTripoli, daysToRange, tripoliToday } from "@/lib/amarsoft";
 const DailySummary = lazy(() => import("@/pages/DailySummary"));
 const AmarsoftReports = lazy(() => import("@/pages/AmarsoftReports"));
 const Branches = lazy(() => import("@/pages/Branches"));
+const BranchStaffBoard = lazy(() => import("@/components/team/BranchStaffBoard"));
 const PosSales = lazy(() => import("@/pages/PosSales"));
 const Sales = lazy(() => import("@/pages/Sales"));
 const EntryLag = lazy(() => import("@/components/amarsoft/EntryLag"));
@@ -25,6 +27,8 @@ const TABS: PageTab[] = [
     hint: "شن صار اليوم في كل المحلات: المبيعات، كل فاتورة، الولاء، الإقفال، ونشاط الموظفين." },
   { key: "overview", label: "المقارنة", render: () => <AmarsoftReports />,
     hint: "كل الفروع مقارنة بالفترة اللي قبلها، والتنبيهات، والمبيعات يوم بيوم." },
+  { key: "ranking", label: "ترتيب الفروع", render: () => <BranchStaffBoard />,
+    hint: "كل فرع بنقاطه وأرقامه وتحته موظفينه بنقاطهم — رتّب بالنقاط ولا الوزن ولا السعر ولا أي حاجة." },
   { key: "branches", label: "كل فرع", render: () => <Branches />,
     hint: "اضغط على فرع تفتح صفحته: مبيعاته، موظفينه وتقييمهم، مخزونه، وفواتيره." },
   { key: "invoices", label: "الفواتير", render: () => <PosSales key="invoices" embedded />,
