@@ -2,12 +2,14 @@
 //  • المقارنة: الفروع جنب بعض، وموظفين كل فرع مع بعض (المبيعات، الربح فوق الذهب، تسجيل الزبون، التقييم).
 //  • أرقام البائعين: تفاصيل أرقام أمارسوفت والنقاط من 100.
 //  • تسجيل الزبائن: كل فرع وكل بائع يكتب اسم ورقم الزبون في الفاتورة ولا لا (كانت خانة في «أمارسوفت»).
+//  • تقرير الشهر: كل شي يتقيّم على الفروع والموظفين لشهر (نسخ، واتساب، Excel، طباعة).
 //  • التقييم: اللوحة والاستمارات.  • المتصدرون.  • الحسابات: حسابات الموظفين وصلاحياتهم.
 // كانت «التقييم» و«الموظفون» صفحتين منفصلتين؛ روابطهم القديمة تفتح على خانتها هنا (راجع App.tsx).
 import { lazy } from "react";
 import PageTabs, { type PageTab } from "@/components/PageTabs";
 
 const TeamCompare = lazy(() => import("@/components/team/TeamCompare"));
+const MonthReport = lazy(() => import("@/components/team/MonthReport"));
 const StaffEval = lazy(() => import("@/pages/StaffEval"));
 const CustomerCapture = lazy(() => import("@/components/amarsoft/CustomerCapture"));
 const Evaluations = lazy(() => import("@/pages/Evaluations"));
@@ -17,6 +19,8 @@ const Staff = lazy(() => import("@/pages/Staff"));
 const TABS: PageTab[] = [
   { key: "compare", label: "المقارنة", render: () => <TeamCompare />,
     hint: "الفروع جنب بعض، وموظفين كل فرع مع بعض: المبيعات، الربح فوق الذهب، تسجيل الزبون، والتقييم." },
+  { key: "report", label: "تقرير الشهر", render: () => <MonthReport />,
+    hint: "كل شي يتقيّم على الفروع والموظفين لشهر في صفحة وحدة — تنسخها ولا تبعتها ولا تحمّلها Excel ولا تطبعها." },
   { key: "numbers", label: "أرقام البائعين", render: () => <StaffEval />,
     hint: "من فواتير أمارسوفت: الوزن، السعر فوق الذهب، الخصم، الزبائن، والنقاط من 100." },
   { key: "customers", label: "تسجيل الزبائن", render: () => <CustomerCapture />,

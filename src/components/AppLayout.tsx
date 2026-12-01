@@ -232,7 +232,7 @@ export default function AppLayout() {
     <div className="min-h-screen bg-background flex flex-col">
       {/* الرأس بسيط الآن: الشعار، الإشعارات، الحساب. التنقّل انتقل للشريط الجانبي (آيباد/كمبيوتر)
           أو الشريط السفلي (هاتف) بدل صف روابط مزدحم هنا. */}
-      <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur shadow-card safe-area-pt">
+      <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur shadow-card safe-area-pt print:hidden">
         <div className="px-3 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-1">
           {/* زر رجوع: التطبيق المثبّت على الآيفون ما فيهش زر رجوع. لو الصفحة فُتحت مباشرة
@@ -287,7 +287,7 @@ export default function AppLayout() {
 
       <div className="flex flex-1">
         {/* الشريط الجانبي على الكمبيوتر والآيباد بالعرض: كل الأقسام مفتوحة. */}
-        <aside className="hidden lg:block shrink-0 w-60 border-l border-border bg-card/60">
+        <aside className="hidden lg:block shrink-0 w-60 border-l border-border bg-card/60 print:hidden">
           <nav
             aria-label="التنقّل"
             className="sticky top-[calc(env(safe-area-inset-top)+4rem)] max-h-[calc(100dvh-env(safe-area-inset-top)-4rem)] overflow-y-auto py-3 px-2"
@@ -296,15 +296,15 @@ export default function AppLayout() {
           </nav>
         </aside>
 
-        <main className="flex-1 min-w-0 px-3 sm:px-4 lg:px-6 py-3 sm:py-4 pb-28 lg:pb-8">
+        <main className="flex-1 min-w-0 px-3 sm:px-4 lg:px-6 py-3 sm:py-4 pb-28 lg:pb-8 print:p-0">
           <div className="mx-auto w-full max-w-7xl">
-            <StaleGoldPriceBanner />
+            <div className="print:hidden"><StaleGoldPriceBanner /></div>
             <Outlet />
           </div>
         </main>
       </div>
 
-      <nav data-mobile-bottom-nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-card/95 backdrop-blur safe-area-pb">
+      <nav data-mobile-bottom-nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-card/95 backdrop-blur safe-area-pb print:hidden">
         <div className={cn("grid", mobileBar.length >= 5 ? "grid-cols-6" : "grid-cols-5")}>
           {mobileBar.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end}

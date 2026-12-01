@@ -41,7 +41,7 @@ type Detail = {
 };
 
 /** كل المقاييس لشخص أو فرع — محسوبة من المجاميع بنفس الطريقة للجميع. */
-type M = {
+export type M = {
   grams: number; invoices: number; pieces: number; avgInv: number; light: number; mid: number; heavy: number; lightPct: number; heavyPct: number;
   pricePerGram: number; priceIndex: number | null; discountPct: number; lowPricePct: number; lowLines: number;
   phonePct: number; newCust: number; repeatCust: number; oldPieces: number; avgAge: number | null;
@@ -121,7 +121,7 @@ function measure(rs: Raw[], xs: Extra[], gs: Gold[] = [], cs: Capture[] = [], ls
 }
 
 // ===== النقاط =====
-type ScoreKey = "grams" | "abovePct" | "priceIndex" | "avgInv" | "discountPct" | "lowPricePct" | "custPct" | "cardPct" | "returnPct" | "untaggedPct" | "entryPct";
+export type ScoreKey = "grams" | "abovePct" | "priceIndex" | "avgInv" | "discountPct" | "lowPricePct" | "custPct" | "cardPct" | "returnPct" | "untaggedPct" | "entryPct";
 const SCORE_PARTS: { key: ScoreKey; label: string; lowerBetter?: boolean; def: number }[] = [
   { key: "grams", label: "الوزن المباع", def: 30 },
   { key: "abovePct", label: "الربح فوق سعر الذهب", def: 10 },
@@ -138,7 +138,7 @@ const SCORE_PARTS: { key: ScoreKey; label: string; lowerBetter?: boolean; def: n
 ];
 const WEIGHTS_KEY = "staffEval.weights.v2";
 const defaults = () => Object.fromEntries(SCORE_PARTS.map((p) => [p.key, p.def])) as Record<ScoreKey, number>;
-const loadWeights = (): Record<ScoreKey, number> => {
+export const loadWeights = (): Record<ScoreKey, number> => {
   try {
     const saved = JSON.parse(localStorage.getItem(WEIGHTS_KEY) ?? "{}");
     // «رقم الزبون» صار «اسم ورقم الزبون» — نفس الوزن اللي حطيته.
@@ -176,7 +176,7 @@ function scoreAll(list: M[], w: Record<ScoreKey, number>): number[] {
   return out.map((x) => (wsum ? Math.round(x / wsum) : 50));
 }
 
-const f = (v: number | null | undefined, d = 0) => (v === null || v === undefined ? "—" : v.toLocaleString("en-US", { maximumFractionDigits: d }));
+export const f = (v: number | null | undefined, d = 0) => (v === null || v === undefined ? "—" : v.toLocaleString("en-US", { maximumFractionDigits: d }));
 
 // ===== أعمدة الجداول وشرحها =====
 // الجدول لازم يساع عرض التلفون: القيمة في الخلية قصيرة (بلا وحدة)، الوحدة تحت اسم العمود (unit)،
@@ -247,7 +247,7 @@ const PERIODS: { key: Period; label: string }[] = [
 
 /** تقييم زملائه (لوحة التقييم) لو البائع مربوط بموظف في التطبيق. */
 type Ev = { final: number | null; absences: number };
-type Who = { id: string; name: string; sub: string; m: M; prev?: M; score: number; prevScore?: number; ev?: Ev | null };
+export type Who = { id: string; name: string; sub: string; m: M; prev?: M; score: number; prevScore?: number; ev?: Ev | null };
 
 const GOOD = "text-green-700 bg-green-50 dark:text-green-400 dark:bg-green-950/40";
 const BAD = "text-red-700 bg-red-50 dark:text-red-400 dark:bg-red-950/40";
@@ -350,10 +350,10 @@ function Table({ rows, cols, showScore }: { rows: Who[]; cols: Col[]; showScore?
 
 // ===== «الكل»: كل موظف في كرت واحد — كل أرقامه، وشن يدير مزيان وشن لا =====
 type NoteTone = "good" | "bad" | "info";
-type Note = { tone: NoteTone; text: string };
+export type Note = { tone: NoteTone; text: string };
 
 /** ملاحظات تلقائية لكل واحد: اللي يحسب له (أخضر)، اللي ينتبهله (أحمر)، ومعلومة (رمادي). */
-function notesFor(r: Who, avgGrams: number): Note[] {
+export function notesFor(r: Who, avgGrams: number): Note[] {
   const m = r.m, out: Note[] = [];
   const add = (tone: NoteTone, text: string) => out.push({ tone, text });
   const enough = m.invoices >= 5;
@@ -407,8 +407,8 @@ const NOTE_CLS: Record<NoteTone, string> = {
   info: "bg-muted text-muted-foreground",
 };
 
-type Stat = { label: string; value: string; sub?: string | null; tone?: "" | "good" | "bad" };
-function StatGrid({ title, items }: { title: string; items: Stat[] }) {
+export type Stat = { label: string; value: string; sub?: string | null; tone?: "" | "good" | "bad" };
+export function StatGrid({ title, items }: { title: string; items: Stat[] }) {
   return (
     <div>
       <p className="mb-1 text-[11px] font-bold text-muted-foreground">{title}</p>
@@ -501,7 +501,7 @@ const SORTS: { key: SortKey; label: string }[] = [
 ];
 
 /** «الكل»: كل واحد في كرت — كل أرقامه، وملاحظات تلقائية، والترتيب اللي تبيه. */
-function FullList({ rows, unsold, showEval }: { rows: Who[]; unsold: { name: string; branch: string }[]; showEval: boolean }) {
+export function FullList({ rows, unsold, showEval }: { rows: Who[]; unsold: { name: string; branch: string }[]; showEval: boolean }) {
   const [sort, setSort] = useState<SortKey>("score");
   const [onlyBad, setOnlyBad] = useState(false);
   const avgGrams = rows.reduce((a, r) => a + r.m.grams, 0) / (rows.length || 1);
@@ -552,25 +552,11 @@ const VIEWS: { key: View; label: string }[] = [
   { key: "hours", label: "أوقات البيع" }, { key: "guide", label: "كيف تنحسب النقاط" },
 ];
 
-export default function StaffEval() {
-  const [period, setPeriod] = useState<Period>("month");
-  const [level, setLevel] = useState<"staff" | "branches">("staff");
-  const [branch, setBranch] = useState<string>("all");
-  const [params, setParams] = useSearchParams();
-  const view: View = VIEWS.some((v) => v.key === params.get("view")) ? (params.get("view") as View) : "overview";
-  const setView = (v: View) => setParams((p) => { const n = new URLSearchParams(p); if (v === "overview") n.delete("view"); else n.set("view", v); return n; }, { replace: true });
-  const [weights, setWeights] = useState<Record<ScoreKey, number>>(loadWeights);
-  const saveWeights = (w: Record<ScoreKey, number>) => { setWeights(w); try { localStorage.setItem(WEIGHTS_KEY, JSON.stringify(w)); } catch { /* ignore */ } };
-
-  // أيام العروض (بلاك فرايدي…) في الفترة: الأسعار فيها أقل من العادي، فـ«تحت السعر» و«الخصم» يتأثروا.
-  const promos = useQuery({
-    queryKey: ["price-promos", period],
-    queryFn: async () => {
-      const { from, to } = periodDays(period);
-      const { data } = await sb.from("price_promos").select("title, starts_on, ends_on").lte("starts_on", to).gte("ends_on", from);
-      return (data ?? []) as { title: string; starts_on: string; ends_on: string }[];
-    },
-  });
+/**
+ * كل أرقام البائعين (ولا الفروع) لفترة، مع الفترة اللي قبلها والنقاط وتقييم زملائهم — نفس الحساب في «أرقام البائعين»
+ * و«تقرير الشهر».
+ */
+export function useStaffNumbers(period: Period, level: "staff" | "branches", branch: string, weights: Record<ScoreKey, number>) {
   const ranges = useMemo(() => {
     const { from, to } = periodDays(period);
     const p = previousDays(period);
@@ -648,6 +634,29 @@ export default function StaffEval() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q.data, qPrev.data, level, branch, weights, evBySeller]);
 
+  return { q, qPrev, who, unsold, branchList, team };
+}
+
+export default function StaffEval() {
+  const [period, setPeriod] = useState<Period>("month");
+  const [level, setLevel] = useState<"staff" | "branches">("staff");
+  const [branch, setBranch] = useState<string>("all");
+  const [params, setParams] = useSearchParams();
+  const view: View = VIEWS.some((v) => v.key === params.get("view")) ? (params.get("view") as View) : "overview";
+  const setView = (v: View) => setParams((p) => { const n = new URLSearchParams(p); if (v === "overview") n.delete("view"); else n.set("view", v); return n; }, { replace: true });
+  const [weights, setWeights] = useState<Record<ScoreKey, number>>(loadWeights);
+  const saveWeights = (w: Record<ScoreKey, number>) => { setWeights(w); try { localStorage.setItem(WEIGHTS_KEY, JSON.stringify(w)); } catch { /* ignore */ } };
+
+  // أيام العروض (بلاك فرايدي…) في الفترة: الأسعار فيها أقل من العادي، فـ«تحت السعر» و«الخصم» يتأثروا.
+  const promos = useQuery({
+    queryKey: ["price-promos", period],
+    queryFn: async () => {
+      const { from, to } = periodDays(period);
+      const { data } = await sb.from("price_promos").select("title, starts_on, ends_on").lte("starts_on", to).gte("ends_on", from);
+      return (data ?? []) as { title: string; starts_on: string; ends_on: string }[];
+    },
+  });
+  const { q, who, unsold, branchList } = useStaffNumbers(period, level, branch, weights);
   const section = SECTIONS.find((x) => x.key === view);
 
   return (

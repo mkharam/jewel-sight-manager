@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams, useNavigationType } from "react-router-dom";
+import { monthName, prevMonth, tripoliToday } from "@/lib/amarsoft";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { deleteProducts } from "@/lib/productImages";
@@ -817,6 +818,7 @@ export default function ProductSearch() {
       {/* المدير العام: أهم حاجة أول حاجة — شن باعت المحلات اليوم، تحت البحث مباشرة. «مبيعاتي» (مبيعاته هو
           من التطبيق) ما تعنيلهش، فمخفية عنده. */}
       {(isOwner || roles.includes("supervisor")) && <Suspense fallback={null}><HomeProblems /></Suspense>}
+      {isOwner && <MonthReportLink />}
       {isOwner && <Suspense fallback={null}><OwnerToday /></Suspense>}
       <MissingWeightsBanner />
       {!isOwner && <MySalesCard />}
@@ -1154,5 +1156,17 @@ function FilterField({ label, children }: { label: string; children: React.React
       <Label className="text-xs font-semibold">{label}</Label>
       {children}
     </div>
+  );
+}
+
+/** أول 10 أيام في الشهر: رابط لتقرير الشهر اللي خلص (الفروع والموظفين كاملين). */
+function MonthReportLink() {
+  const today = tripoliToday();
+  if (Number(today.slice(8, 10)) > 10) return null;
+  return (
+    <Link to="/team?tab=report" className="block rounded-xl border border-primary/40 bg-gold-soft p-3 text-sm active:bg-muted">
+      <b>📋 تقرير شهر {monthName(prevMonth(today.slice(0, 7)))} جاهز</b>
+      <span className="block text-xs text-muted-foreground">كل شي على الفروع والموظفين في صفحة وحدة — نسخ، Excel، طباعة.</span>
+    </Link>
   );
 }

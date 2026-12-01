@@ -140,5 +140,7 @@ export function useTeamBlocks(from: string, to: string) {
     }).filter((b) => b.lines.length || b.sales.invoices);
   }, [q.data, month, today]);
 
-  return { ...q, blocks, month };
+  // لوحة التقييم نفسها (نتيجة الشهر كنص، التزام المشرفين…) — لـ«تقرير الشهر».
+  const board = useMemo(() => (q.data ? buildBoard(q.data.staff, q.data.evals, month, today) : null), [q.data, month, today]);
+  return { ...q, blocks, month, board };
 }
