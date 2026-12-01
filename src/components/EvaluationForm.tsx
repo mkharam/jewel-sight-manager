@@ -14,7 +14,7 @@ import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import {
-  db, ABSENCE_REASONS, EMPLOYEE_CRITERIA, GM_CRITERIA, MANAGER_CRITERIA, SCALE, addDaysYmd, dayLabel, defaultMonth, halfLabel, halfStart, monthLabel,
+  db, ABSENCE_REASONS, EMPLOYEE_CRITERIA, GM_CRITERIA, MANAGER_CRITERIA, SCALE, addDaysYmd, dayLabel, defaultMonth, halfLabel, halfStart, isYmd, monthLabel,
   prevHalfDay, shiftMonth, weekKey, weekLabel, weekOpen, type EvalStaff, type Kind, type Role,
 } from "@/lib/evaluation";
 
@@ -94,13 +94,14 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
 
   // تقييم المدير العام (موقّف حالياً) يبقى شهري.
   const months = useMemo(() => {
-    if (!data) return [];
+    if (!data || !isYmd(data.today)) return [];
     const d = defaultMonth(data.today);
     return [shiftMonth(d, -1), d, ...(d < `${data.today.slice(0, 7)}-01` ? [`${data.today.slice(0, 7)}-01`] : [])];
   }, [data]);
-  const curMonth = month ?? (data ? defaultMonth(data.today) : null);
+  const curMonth = month ?? (data && isYmd(data.today) ? defaultMonth(data.today) : null);
   const gmId = data?.gm_id ?? null;
-  const today = data?.today ?? "";
+  // قبل ما توصل البيانات (ولا لو وصل تاريخ غلط) يبقى "" — وكل حساب على التاريخ يستنى لين يبقى صالح.
+  const today = isYmd(data?.today) ? data!.today : "";
   // اليوم اللي يتقيّم: المشرف يختار يوم (لين 3 أيام لورا)، الموظف يختار النص (الحالي ولا اللي فات في أول 3 أيام).
   const day = gm ? (curMonth ?? today) : pickedDay ?? today;
   const isManager = me?.role === "manager";
@@ -129,7 +130,7 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
   // زر الفترة للموظف: «توا» ولا النص/الأسبوع اللي فات.
   const choiceLabel = (d: string) => d === today ? "الفترة الحالية"
     : [halfStart(d) !== halfStart(today) ? halfLabel(d) : "", weekKey(d) !== weekKey(today) ? weekLabel(d) : ""].filter(Boolean).join(" · ");
-  const periodText = gm ? `شهر ${monthLabel(curMonth ?? today)}` : isManager ? `يوم ${dayLabel(day, today)}` : weekOpen(day) ? `${halfLabel(day)} · مشرفك: ${weekLabel(day)}` : halfLabel(day);
+  const periodText = !today ? "" : gm ? `شهر ${monthLabel(curMonth ?? today)}` : isManager ? `يوم ${dayLabel(day, today)}` : weekOpen(day) ? `${halfLabel(day)} · مشرفك: ${weekLabel(day)}` : halfLabel(day);
 
   // البطاقات حسب الدور: نفسه دايماً، وموظفين فرعه (للمشرف) ولا مشرف فرعه (للموظف).
   const cards = useMemo<Card_[]>(() => {
@@ -204,6 +205,7 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
 
   if (isLoading) return <div className="flex justify-center py-20"><Loader2 className="size-7 animate-spin text-primary" /></div>;
   if (error || !data) return <Card className="p-6 text-center font-semibold text-destructive">{(error as Error)?.message ?? "تعذّر فتح الاستمارة"}</Card>;
+  if (!today) return <Card className="p-6 text-center font-semibold text-destructive">تعذّر قراءة تاريخ اليوم — حدّث الصفحة</Card>;
 
   if (done != null) {
     return (
@@ -240,7 +242,7 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
       ) : recorder ? (
         <div>
           <p className="text-sm font-semibold mb-1.5">{isManager ? "تقييم يوم" : "تقييم"}: <span className="text-primary">{isManager ? dayLabel(day, today) : `${halfLabel(day)} · ${weekLabel(day)}`}</span></p>
-          <Input type="date" dir="ltr" max={today} value={day} onChange={(e) => e.target.value && e.target.value <= today && setPickedDay(e.target.value)} className="h-11" />
+          <Input type="date" dir="ltr" max={today} value={day} onChange={(e) => isYmd(e.target.value) && e.target.value <= today && setPickedDay(e.target.value)} className="h-11" />
         </div>
       ) : (
         <div>

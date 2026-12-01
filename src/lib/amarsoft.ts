@@ -21,7 +21,8 @@ export function tripoliToday(now = new Date()) {
 export function addDays(ymd: string, n: number) {
   const d = new Date(`${ymd}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
+  // تاريخ فاضي/غلط (قبل ما توصل البيانات): نرجّعه زي ما هو بدل ما toISOString يطيّح الصفحة.
+  return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : ymd;
 }
 
 /** «m:2026-10» = شهر بعينه (أكتوبر 2026) — باش كل صفحة تقدر تشوف أي شهر وتقارنه باللي قبله. */
@@ -35,7 +36,10 @@ export const isYearPeriod = (p: string): p is YearPeriod => p.startsWith("y:");
 export const DATA_START_MONTH = "2025-01";
 const lastOfMonth = (ym: string) => `${ym}-${String(new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate()).padStart(2, "0")}`;
 /** الشهر اللي قبل الشهر هذا (YYYY-MM). */
-export const prevMonth = (ym: string) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 2, 1)).toISOString().slice(0, 7);
+export const prevMonth = (ym: string) => {
+  const d = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 2, 1));
+  return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 7) : ym;
+};
 const AR_MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
 export const monthName = (ym: string) => `${AR_MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 /** آخر n شهور (الحالي أول) كـ YYYY-MM. */
