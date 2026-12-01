@@ -52,6 +52,8 @@ export type M = {
   untaggedPct: number; returns: number; returnPct: number; days: number;
   /** فوق سعر الذهب يوم البيع: د.ل لكل جرام، ونسبة مئوية — وللقطع القديمة (أكثر من 6 شهور) نسبة لحالها. */
   abovePerGram: number | null; abovePct: number | null; oldAbovePct: number | null;
+  /** الربح فوق قيمة الذهب الخام بالدينار (للجرامات اللي عرفنا سعر ذهبها يوم البيع)، وقداش منها انحسب %. */
+  profitLyd: number | null; valuedPct: number | null;
   /** بكم يبيع الجرام فعلاً (د.ل) لكل عيار، ومتوسط فرعه لنفس العيار. */
   g18: number; g21: number; p18: number | null; p21: number | null; b18: number | null; b21: number | null;
   creditInv: number; creditLyd: number; cashLyd: number; bankLyd: number;
@@ -102,6 +104,8 @@ function measure(rs: Raw[], xs: Extra[], gs: Gold[] = [], cs: Capture[] = [], ls
       const og = gs.reduce((a, x) => a + n(x.old_gold_lyd), 0);
       return {
         abovePerGram: vg > 0 && gold > 0 ? (amt - gold) / vg : null,
+        profitLyd: gold > 0 ? amt - gold : null,
+        valuedPct: vg > 0 ? pct(vg, rs.reduce((a, r) => a + n(r.grams), 0)) : null,
         abovePct: gold > 0 ? (amt / gold - 1) * 100 : null,
         oldAbovePct: og > 0 ? (oa / og - 1) * 100 : null,
       };
@@ -531,7 +535,7 @@ export function FullList({ rows, unsold, showEval }: { rows: Who[]; unsold: { na
       <Button size="sm" variant={onlyBad ? "destructive" : "outline"} className="h-8 w-full text-xs" onClick={() => setOnlyBad(!onlyBad)}>
         {onlyBad ? `يعرض ${withBad} اللي عندهم حاجة تنتبهلها — اضغط تشوف الكل` : `اللي عندهم حاجة تنتبهلها بس (${withBad} من ${rows.length})`}
       </Button>
-      <div className="grid gap-2 lg:grid-cols-2">
+      <div className="grid gap-2 lg:grid-cols-2 2xl:grid-cols-3">
         {list.map((x, i) => <PersonCard key={x.r.id} r={x.r} rank={i} notes={x.notes} showEval={showEval} />)}
       </div>
       {!!unsold.length && (
