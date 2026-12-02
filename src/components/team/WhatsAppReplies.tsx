@@ -3,7 +3,7 @@
 // الحسبة في lib/waReplies.ts. الأسماء (مين في أي فرع) تتحدد مرة وحدة تحت.
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Loader2, Upload } from "lucide-react";
+import { ChevronDown, Copy, Loader2, MessageCircle, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { unzipSync } from "fflate";
 import { Card } from "@/components/ui/card";
@@ -76,8 +76,24 @@ export default function WhatsAppReplies() {
     .filter((r) => r.foundMin == null && r.closedMin == null && r.expected.some((c) => !r.answers[c]))
     .sort((a, b) => Number(b.mgmt) - Number(a.mgmt) || b.at.localeCompare(a.at)), [result]);
 
+  const summary = useMemo(() => (result ? waSummary(result, periodLabel(period)) : null), [result, period]);
   return (
     <div className="mx-auto max-w-5xl space-y-3">
+      {summary && (
+        <Card className="space-y-2 border-primary/40 bg-gold-soft p-3">
+          <h2 className="font-bold">الخلاصة — {periodLabel(period)}</h2>
+          <ul className="list-disc space-y-1 pr-4 text-sm leading-relaxed">
+            {summary.lines.map((l) => <li key={l}>{l}</li>)}
+          </ul>
+          <div className="grid grid-cols-2 gap-2">
+            <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(summary.text); toast.success("انسخت"); }}><Copy className="size-4" />نسخ</Button>
+            <Button size="sm" variant="outline" asChild>
+              <a href={`https://wa.me/?text=${encodeURIComponent(summary.text)}`} target="_blank" rel="noreferrer"><MessageCircle className="size-4" />واتساب</a>
+            </Button>
+          </div>
+        </Card>
+      )}
+
       <UploadCard last={setup?.last ?? null} />
 
       <Card className="min-w-0 space-y-2 p-3">
@@ -285,4 +301,34 @@ function PeopleCard({ people, settings }: { people: WaPerson[]; settings: WaSett
       )}
     </Card>
   );
+}
+
+/** الخلاصة بالكلام: أحسن وأضعف فرع، طلبات الإدارة، أحسن موظف واللي ما يردوش، والطلبات اللي فاتت. */
+export function waSummary(r: WaResult, label: string) {
+  const lines: string[] = [];
+  const brs = r.branches.filter((b) => b.asked >= 5);
+  const mgmtN = r.requests.filter((x) => x.mgmt).length;
+  const done = r.requests.filter((x) => x.foundMin != null || x.closedMin != null).length;
+  lines.push(`${r.requests.length} طلب في القروب في وقت الدوام، منهم ${mgmtN} من الإدارة. ${done} طلب تم (فرع لقى القطعة ولا اللي سأل قفّله).`);
+  if (brs.length) {
+    const byPct = [...brs].sort((a, b) => b.pct - a.pct);
+    const best = byPct[0], worst = byPct[byPct.length - 1];
+    lines.push(`أحسن فرع في الرد: ${waBranchName(best.code)} — رد على ${best.pct}% من الطلبات في ${fmtMin(best.median)} متوسط.`);
+    if (worst !== best) lines.push(`أضعف فرع: ${waBranchName(worst.code)} — رد على ${worst.pct}% بس، وفوّت ${worst.missed} طلب.`);
+    const m = [...brs].filter((b) => b.mgmt.asked >= 5).sort((a, b) => a.mgmt.pct - b.mgmt.pct);
+    if (m.length) lines.push(`طلبات الإدارة: ${m.map((b) => `${waBranchName(b.code)} ${b.mgmt.pct}%`).join("، ")} — الأقل ${waBranchName(m[0].code)}.`);
+    const slow = brs.filter((b) => (b.median ?? 0) > 15);
+    lines.push(slow.length ? `فروع بطيئة في الرد (أكثر من ربع ساعة): ${slow.map((b) => `${waBranchName(b.code)} ${fmtMin(b.median)}`).join("، ")}.`
+      : "لما الفروع ترد، ترد بسرعة (أقل من ربع ساعة) — المشكلة في الطلبات اللي ما يردوش عليها أصلاً.");
+  }
+  const active = r.people.filter((p) => p.replies > 0);
+  if (active.length) {
+    const top = active[0];
+    lines.push(`أكثر موظف يرد: ${top.name} (${waBranchName(top.code)}) — ${top.replies} رد في ${fmtMin(top.median)}.`);
+    const slowP = active.filter((p) => (p.median ?? 0) > 30).map((p) => `${p.name} ${fmtMin(p.median)}`);
+    if (slowP.length) lines.push(`يتأخروا في الرد (أكثر من نص ساعة): ${slowP.join("، ")}.`);
+  }
+  const silent = r.people.filter((p) => p.replies <= 2).map((p) => p.name);
+  if (silent.length) lines.push(`ما يردوش تقريباً (ردّين ولا أقل): ${silent.join("، ")}.`);
+  return { lines, text: [`سرعة الرد في قروب الواتساب — ${label}`, ...lines.map((l) => `• ${l}`)].join("\n") };
 }
