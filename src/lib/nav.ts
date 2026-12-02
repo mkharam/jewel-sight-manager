@@ -5,7 +5,7 @@ import {
   Search, MessageCircle, MessagesSquare, Upload, Users, ArrowLeftRight, BarChart3, Coins, ClipboardCheck, PackagePlus,
   Receipt, ListChecks, Wrench, Landmark, BookmarkCheck, Recycle, Trophy, Boxes, Truck, UserCog, Watch, ClipboardList,
   Award, Layers, Scale, Building2, Wallet, TrendingUp, History, Link2, CalendarDays, CreditCard, ShoppingBag, Gem,
-  Bell, Tags, ScanLine, Store, UserCheck, UsersRound, BriefcaseBusiness, type LucideIcon,
+  Bell, Send, Tags, ScanLine, Store, UserCheck, UsersRound, BriefcaseBusiness, type LucideIcon,
   SlidersHorizontal,
   AlertTriangle,
   NotebookPen,
@@ -147,6 +147,7 @@ export const NAV: NavSection[] = [
     tone: "bg-muted text-muted-foreground",
     items: [
       // الإشعارات من الجرس فوق — ما تحتاجش مربع في القائمة، لكن تطلع في البحث.
+      { to: "/send", label: "إرسال إشعار", hint: "ابعت رسالة لموظف ولا فرع ولا الكل — تفتح البرنامج على الصفحة", icon: Send, roles: AS, keywords: "اشعار ارسال رسالة شارك مشاركة رابط بلغ تبليغ" },
       { to: "/notifications", label: "الإشعارات", hint: "كل التنبيهات والأحداث", icon: Bell, roles: ALL, searchOnly: true, keywords: "تنبيهات" },
     ],
   },
