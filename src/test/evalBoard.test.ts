@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildBoard, summaryText } from "@/lib/evalBoard";
+import { buildBoard, selfDoneIn, summaryText } from "@/lib/evalBoard";
 import type { EvalStaff, Evaluation } from "@/lib/evaluation";
 
 const B1 = "b1";
@@ -120,5 +120,44 @@ describe("التزام المشرف بالتقييم اليومي، و📱 من 
     // اللي سجّله المسؤول من التطبيق ما يتعلّمش.
     const rec = withDevices.map((e) => (e.kind === "of_manager" && e.evaluator_id === "e2" ? { ...e, source: "recorder" as const } : e));
     expect(buildBoard(staff, rec, "2026-11-01", "2026-11-03").byId.get("m1")!.samePhone).toEqual([]);
+  });
+});
+
+describe("تقييم الشهر كامل", () => {
+  const w = { whole_month: true };
+  const evs: Evaluation[] = [
+    // يوميين لاحمد بـ 3، بعدين المشرف قيّمه على الشهر كامل بـ 4 → الشهري ياخذ مكانهم.
+    ev("2026-11-01", "by_manager", "m1", "e1", 3), ev("2026-11-02", "by_manager", "m1", "e1", 3),
+    ev("2026-11-01", "by_manager", "m1", "e1", 4, w),
+    ev("2026-11-01", "by_manager", "m1", "e2", 5, w),
+    ev("2026-11-01", "by_manager", "m1", "e3", 2, w),
+    // احمد قيّم نفسه في النص الأول 5، وعلى الشهر كامل 4.
+    ev("2026-11-01", "self", "e1", "e1", 5), ev("2026-11-01", "self", "e1", "e1", 4, w),
+    // الموظفين قيّموا مشرفهم على الشهر.
+    ev("2026-11-01", "of_manager", "e1", "m1", 3, w), ev("2026-11-01", "of_manager", "e2", "m1", 5, w),
+  ];
+  const b = buildBoard(staff, evs, "2026-11-01", "2026-12-02");
+  const p = (id: string) => b.byId.get(id)!;
+
+  it("الشهري ياخذ مكان اليومي والنص من نفس الشخص", () => {
+    expect(p("e1").final).toBe(4);
+    expect(p("e1").self).toBe(4);
+    expect(p("e2").final).toBe(5);
+    expect(p("m1").final).toBe(4);
+  });
+
+  it("يغطّي كل أيام الشهر: ما فيش أيام ناقصة، والمشرف مش مقصّر", () => {
+    expect(p("e1").missedDays).toBe(0);
+    expect(p("e2").presentDays).toBe(30);
+    expect(p("m1").duty?.level).toBe("ok");
+    expect(p("m1").duty?.monthly).toBe(3);
+    expect(p("m1").duty?.short).toBe("قيّم موظفينه على الشهر كامل");
+    expect(b.dayStats.every((d) => d.done === 3)).toBe(true);
+    expect(summaryText(b)).toContain("قيّم موظفينه على الشهر كامل");
+  });
+
+  it("التقييم الذاتي على الشهر يحسب للنصين", () => {
+    expect(b.halves.every((h) => selfDoneIn(p("e1"), h.key))).toBe(true);
+    expect(b.halves.some((h) => selfDoneIn(p("e2"), h.key))).toBe(false);
   });
 });

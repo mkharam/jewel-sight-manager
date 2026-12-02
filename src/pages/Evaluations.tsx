@@ -20,7 +20,7 @@ import { BranchesCard, CriteriaCard, Kpis, ResultCard, SelfCompare, TrendCard, W
 import { EvalDetail } from "@/components/evaluations/EvalDetail";
 import type { Detail } from "@/components/evaluations/bits";
 import { businessToday } from "@/lib/dates";
-import { GM_EVAL_ENABLED, db, defaultMonth, monthLabel, shiftMonth, type EvalStaff, type Evaluation, useIsEvalAdmin } from "@/lib/evaluation";
+import { GM_EVAL_ENABLED, db, defaultMonth, isYmd, monthLabel, monthStart, shiftMonth, type EvalStaff, type Evaluation, useIsEvalAdmin } from "@/lib/evaluation";
 import { buildBoard } from "@/lib/evalBoard";
 
 type Tab = "board" | "record" | "settings";
@@ -209,6 +209,28 @@ function SettingsTab({ isAdmin, staff }: { isAdmin: boolean; staff: EvalStaff[] 
     onSuccess: () => { toast.success("تبدّل الرابط — الرابط القديم ما عادش يخدم"); qc.invalidateQueries({ queryKey: ["eval-config"] }); },
     onError: (e: Error) => toast.error(e.message),
   });
+  // تقييم شهر كامل: الإدارة تفتح شهر فات (ما قيّموش فيه) لين تاريخ.
+  const { data: catchup } = useQuery({
+    queryKey: ["eval-catchup"],
+    queryFn: async () => ((await db.from("eval_config").select("catchup_month, catchup_until").maybeSingle()).data ?? null) as
+      { catchup_month: string | null; catchup_until: string | null } | null,
+  });
+  const today = businessToday();
+  const pastMonths = isYmd(today) ? [1, 2, 3].map((i) => shiftMonth(monthStart(today), -i)) : [];
+  const [cm, setCm] = useState<string>("");
+  const [cu, setCu] = useState<string>("");
+  const catchOpen = !!catchup?.catchup_month && !!catchup.catchup_until && catchup.catchup_until >= today;
+  const setCatchup = useMutation({
+    mutationFn: async (v: { catchup_month: string | null; catchup_until: string | null }) => {
+      const { error } = await db.from("eval_config").update(v).eq("id", true);
+      if (error) throw error;
+    },
+    onSuccess: (_d, v) => {
+      toast.success(v.catchup_month ? `انفتح تقييم ${monthLabel(v.catchup_month)} كامل` : "تقفّل تقييم الشهر الكامل");
+      qc.invalidateQueries({ queryKey: ["eval-catchup"] }); qc.invalidateQueries({ queryKey: ["eval-form"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
   const toggleRecorder = useMutation({
     mutationFn: async ({ id, on }: { id: string; on: boolean }) => {
       const { error } = on ? await db.from("eval_recorders").insert({ profile_id: id }) : await db.from("eval_recorders").delete().eq("profile_id", id);
@@ -231,6 +253,27 @@ function SettingsTab({ isAdmin, staff }: { isAdmin: boolean; staff: EvalStaff[] 
           </Button>
         </div>
         {isAdmin && <Button variant="ghost" size="sm" className="text-destructive" disabled={regen.isPending} onClick={() => regen.mutate()}>تبديل الرابط (لو انتشر لناس برا)</Button>}
+      </Card>
+
+      <Card className="p-3 space-y-2">
+        <h2 className="font-bold">تقييم شهر كامل</h2>
+        <p className="text-xs text-muted-foreground">لو فات شهر وما قيّموش فيه: افتحه هنا، والرابط يطلّعلهم زر «الشهر كامل» — كل واحد يقيّم مرة وحدة على الشهر (المشرف كل موظف ونفسه، والموظف نفسه ومشرفه). في نتيجة الشهر ياخذ مكان التقييم اليومي والأسبوعي.</p>
+        <p className={`rounded-lg p-2 text-sm font-semibold ${catchOpen ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}>
+          {catchOpen ? `مفتوح: ${monthLabel(catchup!.catchup_month!)} كامل — لين ${catchup!.catchup_until}` : "مقفول"}
+        </p>
+        {isAdmin && (
+          <div className="grid grid-cols-2 gap-2">
+            <select value={cm || (catchOpen ? catchup!.catchup_month! : pastMonths[0] ?? "")} onChange={(e) => setCm(e.target.value)} className="h-11 rounded-md border border-input bg-background px-2 text-sm">
+              {pastMonths.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+            </select>
+            <Input type="date" dir="ltr" min={today} value={cu || (catchOpen ? catchup!.catchup_until! : "")} onChange={(e) => setCu(e.target.value)} className="h-11" aria-label="مفتوح لين" />
+            <Button disabled={setCatchup.isPending || !isYmd(cu || (catchOpen ? catchup!.catchup_until! : ""))}
+              onClick={() => setCatchup.mutate({ catchup_month: cm || (catchOpen ? catchup!.catchup_month! : pastMonths[0]), catchup_until: cu || catchup!.catchup_until! })}>
+              {catchOpen ? "حفظ" : "افتح"}
+            </Button>
+            <Button variant="outline" disabled={!catchOpen || setCatchup.isPending} onClick={() => setCatchup.mutate({ catchup_month: null, catchup_until: null })}>قفّله</Button>
+          </div>
+        )}
       </Card>
 
       <Card className="p-3 space-y-2">

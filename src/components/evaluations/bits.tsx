@@ -80,7 +80,7 @@ export function FlagBanner({ flag }: { flag: Flag }) {
 
 /** «اليوم» / «أمس» / «السبت 21 نوفمبر» للتقييم اليومي، والنص ولا الشهر للباقي. */
 export const whenLabel = (e: Evaluation, today: string) =>
-  e.kind === "by_manager" ? dayLabel(per(e), today) : e.kind === "by_gm" ? monthLabel(e.month) : e.kind === "of_manager" ? weekLabel(per(e)) : halfLabel(per(e));
+  e.whole_month ? `شهر ${monthLabel(e.month)} كامل` : e.kind === "by_manager" ? dayLabel(per(e), today) : e.kind === "by_gm" ? monthLabel(e.month) : e.kind === "of_manager" ? weekLabel(per(e)) : halfLabel(per(e));
 
 /** تقييم واحد بالتفصيل: مين، إمتى، كل بند بدرجته، والملاحظات. */
 export function EvalCard({ e, b, nameOf }: { e: Evaluation; b: Board; nameOf: (id: string) => string }) {

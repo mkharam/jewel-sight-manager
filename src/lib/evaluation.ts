@@ -19,7 +19,11 @@ export type Evaluation = {
   absent?: boolean; absence_reason?: string | null;
   /** معرّف عشوائي للجهاز اللي اتبعت منه (من الرابط) — باش نعرفوا لو تقييم اتبعت من تليفون اللي يتقيّم. */
   device_id?: string | null;
+  /** تقييم على الشهر كامل مرة وحدة (لما فات شهر وما قيّموش فيه) — يغطّي على اليومي/الأسبوعي/النص في نفس الشهر. */
+  whole_month?: boolean;
 };
+/** الشهر المفتوح للتقييم الكامل من الإدارة (لين تاريخ). */
+export type Catchup = { month: string; until: string };
 
 /** أسباب جاهزة للغياب — والمشرف يقدر يكتب سبب ثاني. */
 export const ABSENCE_REASONS = ["مرض", "إجازة بإذن", "غياب بدون إذن", "ظرف طارئ"] as const;

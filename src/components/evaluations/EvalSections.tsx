@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { GM_EVAL_ENABLED, dayLabel, grade, monthLabel } from "@/lib/evaluation";
-import { avg, f1, per, wk, signed1, summaryText, type Board, type Person } from "@/lib/evalBoard";
+import { avg, f1, isWhole, per, selfDoneIn, wk, signed1, summaryText, type Board, type Person } from "@/lib/evalBoard";
 import { Badges, Bar, DAY_CLS, EntryBadge, FlagBadge, roleLabel, weekdayOf, type Detail, type OpenFn } from "./bits";
 import { useEntryLagByBranchId } from "@/lib/entryLag";
 
@@ -124,10 +124,13 @@ function RankRow({ p, i, open }: { p: Person; i: number; open: OpenFn }) {
 export function WhoEvaluated({ b, open, onRecord }: { b: Board; open: OpenFn; onRecord: () => void }) {
   const entry = useEntryLagByBranchId(b.month);
   const [day, setDay] = useState<string | null>(() => (b.dayStats.length ? b.dayStats[b.dayStats.length - 1].day : null));
-  const dayEvals = b.monthEvals.filter((e) => e.kind === "by_manager" && day != null && per(e) === day);
+  // التقييم على الشهر كامل يحسب في كل يوم.
+  const wholeEvals = b.monthEvals.filter((e) => e.kind === "by_manager" && isWhole(e));
+  const dayEvals = day == null ? [] : [...b.monthEvals.filter((e) => e.kind === "by_manager" && !isWhole(e) && per(e) === day), ...wholeEvals];
   const stat = b.dayStats.find((x) => x.day === day);
   const statusOf = (p: Person) => {
-    const es = dayEvals.filter((e) => e.subject_id === p.id);
+    const daily = dayEvals.filter((e) => e.subject_id === p.id && !isWhole(e));
+    const es = daily.length ? daily : dayEvals.filter((e) => e.subject_id === p.id);
     const ok = es.filter((e) => !e.absent);
     if (ok.length) return { s: "ok" as const, v: avg(ok.map((e) => e.overall)), reason: null };
     if (es.length) return { s: "absent" as const, v: null, reason: es[0].absence_reason ?? null };
@@ -215,7 +218,12 @@ export function WhoEvaluated({ b, open, onRecord }: { b: Board; open: OpenFn; on
                       ) : <span className="block text-muted-foreground">—</span>}
                       {n > 0 && b.weeks.some((h) => h.started) && (
                         <span className="block text-[10px] text-muted-foreground">
-                          موظفينه قيّموه كل خميس: {b.weeks.filter((h) => h.started).map((h) => `${new Set(m.others.filter((e) => e.kind === "of_manager" && wk(e) === h.key).map((e) => e.evaluator_id)).size}/${n}`).join(" · ")}
+                          موظفينه قيّموه كل خميس: {b.weeks.filter((h) => h.started).map((h) => `${new Set(m.evals.filter((e) => e.kind === "of_manager" && !isWhole(e) && wk(e) === h.key).map((e) => e.evaluator_id)).size}/${n}`).join(" · ")}
+                        </span>
+                      )}
+                      {n > 0 && m.evals.some((e) => e.kind === "of_manager" && isWhole(e)) && (
+                        <span className="block text-[10px] text-muted-foreground">
+                          قيّموه على الشهر كامل: {new Set(m.evals.filter((e) => e.kind === "of_manager" && isWhole(e)).map((e) => e.evaluator_id)).size}/{n}
                         </span>
                       )}
                     </td>
@@ -260,7 +268,7 @@ export function WhoEvaluated({ b, open, onRecord }: { b: Board; open: OpenFn; on
 /** التقييم الذاتي لوحده: نفسه مقابل غيره، والفرق، وعلامة على اللي عطى نفسه 5 كاملة. */
 export function SelfCompare({ b, open }: { b: Board; open: OpenFn }) {
   const started = b.halves.filter((h) => h.started);
-  const did = (p: Person, key: string) => p.selfs.some((e) => per(e) === key);
+  const did = (p: Person, key: string) => selfDoneIn(p, key);
   const gapOf = (p: Person) => (p.self != null && p.final != null ? p.self - p.final : null);
   const rank = (p: Person) => (p.flag?.level === "red" ? 0 : p.flag ? 1 : p.self != null ? 2 : 3);
   const rows = [...b.people].sort((x, y) => rank(x) - rank(y) || (gapOf(y) ?? -9) - (gapOf(x) ?? -9) || x.name.localeCompare(y.name, "ar"));

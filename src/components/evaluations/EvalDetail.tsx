@@ -9,7 +9,7 @@ import {
   ALL_CRITERIA, EMPLOYEE_CRITERIA, GM_CRITERIA, MANAGER_CRITERIA, KIND_LABEL, dayLabel, grade, monthLabel, shiftMonth,
   type EvalStaff, type Evaluation,
 } from "@/lib/evaluation";
-import { avg, f1, isAll5, per, wk, ratersWord, signed1, type Board, type Branch, type Person } from "@/lib/evalBoard";
+import { avg, f1, isAll5, isWhole, per, selfDoneIn, wk, ratersWord, signed1, type Board, type Branch, type Person } from "@/lib/evalBoard";
 import { Badges, Bar, DAY_CLS, DutyBadge, EntryBadge, EvalCard, FlagBanner, MonthGrid, roleLabel, whenLabel, type Detail, type ListKind, type OpenFn } from "./bits";
 import { useEntryLagByBranchId } from "@/lib/entryLag";
 
@@ -100,6 +100,7 @@ function PersonDetail({ p, b, open, nameOf }: { p: Person; b: Board; open: OpenF
       </div>
       <p className="text-xs text-muted-foreground">{howRated(p)}{p.prev != null ? ` · الشهر اللي فات ${f1(p.prev)}` : ""}</p>
 
+      <WholeMonthBlock p={p} b={b} nameOf={nameOf} />
       {p.role === "manager" ? <ManagerBlocks p={p} b={b} nameOf={nameOf} /> : <EmployeeDays p={p} b={b} nameOf={nameOf} />}
       <SelfBlock p={p} b={b} nameOf={nameOf} />
 
@@ -189,10 +190,47 @@ function PersonDetail({ p, b, open, nameOf }: { p: Person; b: Board; open: OpenF
   );
 }
 
+/** تقييم الشهر كامل (لما فات الشهر وما قيّموش فيه): مين قيّمه، قيّم نفسه، ومين قيّم هو — ومين ناقص. */
+function WholeMonthBlock({ p, b, nameOf }: { p: Person; b: Board; nameOf: (id: string) => string }) {
+  const [exp, setExp] = useState<string | null>(null);
+  if (!b.monthEvals.some(isWhole)) return null;
+  const got = p.evals.filter((e) => isWhole(e) && e.kind !== "self");
+  const self = p.evals.find((e) => isWhole(e) && e.kind === "self");
+  const gave = b.monthEvals.filter((e) => isWhole(e) && e.evaluator_id === p.id && e.kind !== "self");
+  const missing: string[] = [];
+  if (p.role === "manager") {
+    for (const t of p.team) if (!got.some((e) => e.evaluator_id === t.id)) missing.push(`${t.name} ما قيّمهوش`);
+    for (const t of p.team) if (!gave.some((e) => e.subject_id === t.id)) missing.push(`ما قيّمش ${t.name}`);
+  } else if (p.manager && !got.some((e) => e.kind === "by_manager")) missing.push(`مشرفه ${p.manager.name} ما قيّمهوش`);
+  if (p.manager && p.role !== "manager" && !gave.some((e) => e.kind === "of_manager")) missing.push(`ما قيّمش مشرفه ${p.manager.name}`);
+  if (!self) missing.push("ما قيّمش نفسه");
+  const row = (e: Evaluation, label: string) => (
+    <div key={e.id}>
+      <button type="button" onClick={() => setExp(exp === e.id ? null : e.id)} className="flex w-full items-center justify-between gap-2 py-1 text-right text-sm active:bg-muted/40">
+        <span>✅ {label}{b.samePhoneIds.has(e.id) && <span className="mr-1 text-[11px] font-bold text-red-600">📱 من تليفون {p.name}</span>}</span>
+        <span className={`font-bold ${e.absent ? "text-red-600" : grade(e.overall).text}`}>{e.absent ? "غايب" : f1(e.overall)}</span>
+      </button>
+      {exp === e.id && <EvalCard e={e} b={b} nameOf={nameOf} />}
+    </div>
+  );
+  return (
+    <Card className="space-y-1 border-primary/40 p-3">
+      <h3 className="font-bold">تقييم {monthLabel(b.month)} كامل</h3>
+      <p className="text-xs text-muted-foreground">تقييم واحد على الشهر كامل — في الدرجة ياخذ مكان التقييم اليومي والأسبوعي والنص من نفس الشخص.</p>
+      {got.map((e) => row(e, `${e.kind === "of_manager" ? "قيّمه موظفه" : "قيّمه مشرفه"} ${nameOf(e.evaluator_id)}`))}
+      {self && row(self, "قيّم نفسه")}
+      {gave.map((e) => row(e, `قيّم ${nameOf(e.subject_id)}${e.kind === "of_manager" ? " (مشرفه)" : ""}`))}
+      {missing.map((m) => <p key={m} className="py-0.5 text-sm text-red-600">❌ {m}</p>)}
+    </Card>
+  );
+}
+
 /** الموظف: رزنامة الشهر — كل يوم بدرجة مشرفه، ولا غايب، ولا ما اتقيّمش. الضغط على اليوم يوري التقييم كامل. */
 function EmployeeDays({ p, b, nameOf }: { p: Person; b: Board; nameOf: (id: string) => string }) {
   const byDay = new Map<string, Evaluation[]>();
-  for (const e of p.evals.filter((x) => x.kind === "by_manager")) byDay.set(per(e), [...(byDay.get(per(e)) ?? []), e]);
+  for (const e of p.evals.filter((x) => x.kind === "by_manager" && !isWhole(x))) byDay.set(per(e), [...(byDay.get(per(e)) ?? []), e]);
+  // قيّمه مشرفه على الشهر كامل: الأيام اللي بلا تقييم يومي ما تنحسبش ناقصة.
+  const wholeCover = p.evals.some((e) => e.kind === "by_manager" && isWhole(e) && !e.absent);
   const last = b.elapsed ? b.allDays[b.elapsed - 1] : null;
   const [sel, setSel] = useState<string | null>(() => [...byDay.keys()].sort().pop() ?? null);
   const cell = (d: string) => {
@@ -201,14 +239,16 @@ function EmployeeDays({ p, b, nameOf }: { p: Person; b: Board; nameOf: (id: stri
     if (ok.length) return { cls: DAY_CLS.ok, text: f1(avg(ok.map((e) => e.overall))), clickable: true };
     if (es.length) return { cls: DAY_CLS.absent, text: "غايب", clickable: true };
     if (d === b.today && p.manager) return { cls: DAY_CLS.today, text: "⏳", clickable: false };
-    if (last && d <= last && p.manager) return { cls: DAY_CLS.miss, text: "✗", clickable: false };
+    if (last && d <= last && p.manager) return wholeCover ? { cls: DAY_CLS.future, text: "·", clickable: false } : { cls: DAY_CLS.miss, text: "✗", clickable: false };
     return { cls: DAY_CLS.future, text: "", clickable: false };
   };
   return (
     <Card className="space-y-2 p-3">
       <h3 className="font-bold">أيامه في {monthLabel(b.month)}</h3>
       <p className="text-xs text-muted-foreground">
-        {p.manager ? (
+        {p.manager && wholeCover ? (
+          <>{p.manager.name} قيّمه على الشهر كامل (فوق){byDay.size ? <> · وتقييمات يومية في <b>{byDay.size}</b> يوم — اضغط على اليوم تشوفه</> : null}.</>
+        ) : p.manager ? (
           <>تقييم {p.manager.name} اليومي: اتقيّم <b>{p.presentDays}</b> يوم
             {p.absences.length ? <> · غاب <b className="text-red-600">{p.absences.length}</b></> : null}
             {p.missedDays ? <> · ما اتقيّمش <b className="text-red-600">{p.missedDays}</b></> : null} — من {b.elapsed} يوم فاتو. اضغط على أي يوم تشوف تقييمه.</>
@@ -228,14 +268,16 @@ function ManagerBlocks({ p, b, nameOf }: { p: Person; b: Board; nameOf: (id: str
   const [exp, setExp] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const n = p.team.length;
-  const ofm = p.evals.filter((e) => e.kind === "of_manager");
+  const ofm = p.evals.filter((e) => e.kind === "of_manager" && !isWhole(e));
   const byDay = new Map<string, Evaluation[]>();
-  for (const e of p.given) byDay.set(per(e), [...(byDay.get(per(e)) ?? []), e]);
+  for (const e of p.given.filter((x) => !isWhole(x))) byDay.set(per(e), [...(byDay.get(per(e)) ?? []), e]);
+  // اللي قيّمهم على الشهر كامل: محسوبين في كل يوم خلص.
+  const wholeIds = new Set(p.given.filter(isWhole).map((e) => e.subject_id));
   const last = b.elapsed ? b.allDays[b.elapsed - 1] : null;
   const toggle = (id: string) => setExp(exp === id ? null : id);
   const cell = (d: string) => {
-    const k = new Set((byDay.get(d) ?? []).map((e) => e.subject_id)).size;
     const past = !!last && d <= last;
+    const k = new Set([...(byDay.get(d) ?? []).map((e) => e.subject_id), ...(past ? wholeIds : [])]).size;
     if (!n || (!past && !k)) return { cls: DAY_CLS.future, text: "", clickable: false };
     return { cls: k >= n ? DAY_CLS.ok : k > 0 ? DAY_CLS.part : d === b.today ? DAY_CLS.today : DAY_CLS.miss, text: `${k}/${n}`, clickable: true };
   };
@@ -307,9 +349,9 @@ function ManagerBlocks({ p, b, nameOf }: { p: Person; b: Board; nameOf: (id: str
                 return (
                   <div key={t.id}>
                     <button type="button" disabled={!e0} onClick={() => e0 && toggle(e0.id)} className="flex w-full items-center justify-between py-1 text-right text-sm">
-                      <span>{ok ? "✅" : es.length ? "🚫" : "❌"} {t.name}</span>
+                      <span>{ok ? "✅" : es.length ? "🚫" : wholeIds.has(t.id) ? "📅" : "❌"} {t.name}</span>
                       <span className={`text-xs font-bold ${ok ? grade(ok.overall).text : es.length ? "text-red-600" : "text-muted-foreground"}`}>
-                        {ok ? f1(ok.overall) : es.length ? `غايب — ${es[0].absence_reason ?? ""}` : "ما قيّمهوش"}
+                        {ok ? f1(ok.overall) : es.length ? `غايب — ${es[0].absence_reason ?? ""}` : wholeIds.has(t.id) ? "قيّمه على الشهر كامل" : "ما قيّمهوش"}
                       </span>
                     </button>
                     {e0 && exp === e0.id && <EvalCard e={e0} b={b} nameOf={nameOf} />}
@@ -327,12 +369,25 @@ function ManagerBlocks({ p, b, nameOf }: { p: Person; b: Board; nameOf: (id: str
 /** تقييمه لنفسه في كل نص (5 كاملة؟)، وللموظف: قيّم مشرفه ولا لا. */
 function SelfBlock({ p, b, nameOf }: { p: Person; b: Board; nameOf: (id: string) => string }) {
   const [exp, setExp] = useState<string | null>(null);
-  const toMgr = p.manager ? b.monthEvals.filter((e) => e.kind === "of_manager" && e.evaluator_id === p.id) : [];
-  const started = b.halves.filter((h) => h.started);
+  const toMgr = p.manager ? b.monthEvals.filter((e) => e.kind === "of_manager" && e.evaluator_id === p.id && !isWhole(e)) : [];
+  const wholeToMgr = p.manager ? b.monthEvals.some((e) => e.kind === "of_manager" && e.evaluator_id === p.id && isWhole(e)) : false;
+  const wholeSelf = p.selfs.find(isWhole);
   return (
     <Card className="space-y-1.5 p-3">
       <h3 className="font-bold">تقييمه لنفسه <span className="text-xs font-normal text-muted-foreground">— لوحده، ما يدخلش في الدرجة</span></h3>
-      {b.halves.map((h) => {
+      {wholeSelf && (
+        <div>
+          <button type="button" onClick={() => setExp(exp === wholeSelf.id ? null : wholeSelf.id)} className="flex w-full items-center justify-between gap-2 py-1 text-right text-sm active:bg-muted/40">
+            <span>
+              الشهر كامل: ✅
+              {isAll5(wholeSelf) && <span className="mr-1 rounded-full bg-red-100 px-1.5 text-[10px] font-bold text-red-700 dark:bg-red-950/50 dark:text-red-300">5 في كل البنود</span>}
+            </span>
+            <span className={`font-bold ${isAll5(wholeSelf) ? "text-red-600" : ""}`}>{f1(wholeSelf.overall)}</span>
+          </button>
+          {exp === wholeSelf.id && <EvalCard e={wholeSelf} b={b} nameOf={nameOf} />}
+        </div>
+      )}
+      {!wholeSelf && b.halves.map((h) => {
         if (!h.started) return <p key={h.key} className="text-sm text-muted-foreground">النص {h.label}: ⏳ ما بداش</p>;
         const e = p.selfs.find((x) => per(x) === h.key);
         if (!e) return <p key={h.key} className="text-sm text-red-600">النص {h.label}: ❌ ما قيّمش نفسه</p>;
@@ -349,9 +404,9 @@ function SelfBlock({ p, b, nameOf }: { p: Person; b: Board; nameOf: (id: string)
           </div>
         );
       })}
-      {p.manager && b.weeks.some((h) => h.started) && (
+      {p.manager && (wholeToMgr || b.weeks.some((h) => h.started)) && (
         <p className="border-t pt-1.5 text-xs text-muted-foreground">
-          قيّم مشرفه ({p.manager.name}): {b.weeks.filter((h) => h.started).map((h) => {
+          قيّم مشرفه ({p.manager.name}): {wholeToMgr ? "الشهر كامل ✅" : b.weeks.filter((h) => h.started).map((h) => {
             const e = toMgr.find((x) => wk(x) === h.key);
             return `${h.label} ${e ? (b.samePhoneIds.has(e.id) ? "✅ 📱 من تليفون المشرف" : "✅") : "❌"}`;
           }).join(" · ")}
@@ -502,7 +557,7 @@ function ListDetail({ which, b, open }: { which: ListKind; b: Board; open: OpenF
       <Title title="مين ما قيّمش نفسه" sub={`${monthLabel(b.month)} · التقييم الذاتي مرتين في الشهر`} />
       {!started.length && <p className="text-sm text-muted-foreground">الشهر ما بداش.</p>}
       {started.map((h) => {
-        const miss = b.people.filter((p) => !p.selfs.some((e) => per(e) === h.key));
+        const miss = b.people.filter((p) => !selfDoneIn(p, h.key));
         return (
           <Card key={h.key} className="p-3">
             <h3 className="mb-1 font-bold">النص {h.label} — ناقص {miss.length} من {b.people.length}</h3>

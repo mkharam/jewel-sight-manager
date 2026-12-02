@@ -17,6 +17,16 @@ export const signed1 = (v: number) => `${v >= 0.05 ? "+" : v <= -0.05 ? "−" : 
 export const per = (e: Evaluation) => e.period ?? e.month;
 /** أسبوع تقييم الموظف لمشرفه (التقييمات القديمة كانت بالنص — تنحسب على أسبوعها). */
 export const wk = (e: Evaluation) => weekKey(per(e));
+/** تقييم على الشهر كامل (لما فات الشهر وما قيّموش فيه). */
+export const isWhole = (e: Evaluation) => !!e.whole_month;
+/** التقييم الشهري يغطّي على اليومي/الأسبوعي/النص لنفس (اللي قيّم، النوع، اللي اتقيّم) — ما يتحسبوش مع بعض. */
+export function supersede(es: Evaluation[]) {
+  const key = (e: Evaluation) => `${e.evaluator_id}|${e.kind}|${e.subject_id}`;
+  const whole = new Set(es.filter(isWhole).map(key));
+  return whole.size ? es.filter((e) => isWhole(e) || !whole.has(key(e))) : es;
+}
+/** قيّم نفسه في النص هذا (ولا قيّم نفسه على الشهر كامل). */
+export const selfDoneIn = (p: { selfs: Evaluation[] }, halfKey: string) => p.selfs.some((e) => isWhole(e) || per(e) === halfKey);
 
 /** قيّم نفسه 5 في كل البنود (3 بنود على الأقل). */
 export const isAll5 = (e: Evaluation) => {
@@ -51,6 +61,8 @@ export type Duty = {
   today: number | null;
   /** كل موظف: كم يوم (من اللي خلصو) قيّمه — الأقل أول. */
   perStaff: { id: string; name: string; days: number }[];
+  /** كم موظف قيّمه على الشهر كامل (التقييم الشهري يغطّي كل أيام الشهر). */
+  monthly: number;
   short: string;
   text: string;
 };
@@ -153,11 +165,14 @@ export function buildBoard(staff: EvalStaff[], evals: Evaluation[], month: strin
     const ids = new Set(team.map((t) => t.id));
     const byDay = new Map<string, Set<string>>();
     for (const e of given) {
-      if (!ids.has(e.subject_id)) continue;
+      if (!ids.has(e.subject_id) || isWhole(e)) continue;
       const set = byDay.get(per(e)) ?? new Set<string>();
       set.add(e.subject_id);
       byDay.set(per(e), set);
     }
+    // التقييم على الشهر كامل يغطّي كل يوم خلص للموظف هذا.
+    const whole = new Set(given.filter((e) => isWhole(e) && ids.has(e.subject_id)).map((e) => e.subject_id));
+    if (whole.size) for (const d of closedDays) byDay.set(d, new Set([...(byDay.get(d) ?? []), ...whole]));
     let full = 0, part = 0, none = 0;
     for (const d of closedDays) {
       const k = byDay.get(d)?.size ?? 0;
@@ -169,11 +184,18 @@ export function buildBoard(staff: EvalStaff[], evals: Evaluation[], month: strin
     const perStaff = team.map((t) => ({ id: t.id, name: t.name, days: closedDays.filter((d) => byDay.get(d)?.has(t.id)).length }))
       .sort((a, b) => a.days - b.days);
     const worst = perStaff[0];
-    const short = level === "ok" ? (days ? `قيّم موظفينه ${full}/${days} يوم` : "الشهر بدا اليوم") : `فوّت ${skipped} يوم في التقييم اليومي`;
-    const text = !days ? "الشهر بدا اليوم — ما فيش أيام خلصت لين توا."
-      : `قيّم كل موظفينه في ${full} يوم من ${days}${part ? `، وبعضهم بس في ${part}` : ""}${none ? `، وما قيّم ولا واحد في ${none}` : ""}.`
+    const monthlyText = whole.size
+      ? `قيّم ${whole.size >= n ? "كل موظفينه" : `${whole.size} من ${n} من موظفينه`} تقييم واحد على الشهر كامل`
+        + (whole.size < n ? ` — ناقص: ${team.filter((t) => !whole.has(t.id)).map((t) => t.name).join("، ")}.` : ".")
+      : "";
+    const short = whole.size >= n ? "قيّم موظفينه على الشهر كامل"
+      : level === "ok" ? (days ? `قيّم موظفينه ${full}/${days} يوم` : "الشهر بدا اليوم") : `فوّت ${skipped} يوم في التقييم اليومي`;
+    const text = whole.size >= n ? monthlyText
+      : !days ? "الشهر بدا اليوم — ما فيش أيام خلصت لين توا."
+      : (monthlyText ? `${monthlyText} ` : "")
+        + `قيّم كل موظفينه في ${full} يوم من ${days}${part ? `، وبعضهم بس في ${part}` : ""}${none ? `، وما قيّم ولا واحد في ${none}` : ""}.`
         + (worst && worst.days < days ? ` أكثر واحد يفوّته: ${worst.name} (قيّمه ${worst.days} يوم من ${days}).` : "");
-    return { level, n, closed: days, full, part, none, skipped, today: info.isCur ? byDay.get(today)?.size ?? 0 : null, perStaff, short, text };
+    return { level, n, closed: days, full, part, none, skipped, today: info.isCur ? byDay.get(today)?.size ?? 0 : null, perStaff, monthly: whole.size, short, text };
   };
 
   const managerOf = (s: EvalStaff) =>
@@ -183,8 +205,10 @@ export function buildBoard(staff: EvalStaff[], evals: Evaluation[], month: strin
 
   const scoreOf = (s: EvalStaff, m: string) => {
     const es = inMonth(m).filter((e) => e.subject_id === s.id);
-    const others = es.filter((e) => e.kind !== "self" && !e.absent && e.overall != null);
-    const selfs = es.filter((e) => e.kind === "self");
+    // الدرجة: التقييم على الشهر كامل ياخذ مكان اليومي/الأسبوعي/النص من نفس اللي قيّم.
+    const counted = supersede(es);
+    const others = counted.filter((e) => e.kind !== "self" && !e.absent && e.overall != null);
+    const selfs = counted.filter((e) => e.kind === "self");
     return {
       es, others, selfs,
       final: avg(others.map((e) => e.overall)),
@@ -195,14 +219,16 @@ export function buildBoard(staff: EvalStaff[], evals: Evaluation[], month: strin
 
   const people: Person[] = active.map((s) => {
     const c = scoreOf(s, month);
-    const daily = c.es.filter((e) => e.kind === "by_manager");
+    const daily = c.es.filter((e) => e.kind === "by_manager" && !isWhole(e));
+    // قيّمه مشرفه على الشهر كامل: يغطّي كل أيام الشهر.
+    const wholeCover = c.es.some((e) => e.kind === "by_manager" && isWhole(e) && !e.absent);
     const absences = daily.filter((e) => e.absent).sort((a, b) => per(a).localeCompare(per(b)));
-    const presentDays = new Set(daily.filter((e) => !e.absent).map(per)).size;
+    const presentDays = wholeCover ? Math.max(info.elapsed - absences.length, 0) : new Set(daily.filter((e) => !e.absent).map(per)).size;
     const manager = s.role === "manager" ? null : managerOf(s);
     const team = s.role === "manager" ? teamOf(s) : [];
     const given = monthEvals.filter((e) => e.evaluator_id === s.id && e.kind === "by_manager");
     const lastClosed = info.isCur ? addDaysYmd(today, -1) : info.days[info.elapsed - 1];
-    const missedDays = s.role !== "manager" && manager && closed > 0
+    const missedDays = s.role !== "manager" && manager && closed > 0 && !wholeCover
       ? Math.max(0, closed - new Set(daily.filter((e) => per(e) <= lastClosed).map(per)).size)
       : 0;
     const selfAll5 = c.selfs.some(isAll5);
@@ -243,7 +269,7 @@ export function buildBoard(staff: EvalStaff[], evals: Evaluation[], month: strin
     return {
       ...s, final: c.final, self: c.self, gm: c.gm, prev: scoreOf(s, shiftMonth(month, -1)).final,
       evals: c.es, others: c.others, selfs: c.selfs, given, presentDays, absences, missedDays,
-      selfAll5, flag, whyNot, manager, team, daysRated: new Set(given.map(per)).size,
+      selfAll5, flag, whyNot, manager, team, daysRated: new Set(given.filter((e) => !isWhole(e)).map(per)).size,
       duty: s.role === "manager" ? dutyOf(team, given) : null, samePhone, phone, finalClean,
     };
   });
@@ -276,9 +302,11 @@ export function buildBoard(staff: EvalStaff[], evals: Evaluation[], month: strin
 
   // كل يوم فات: كم موظف (عنده مشرف) اتقيّم ولا اتسجّل غايب.
   const expected = new Set(people.filter((p) => p.role !== "manager" && p.manager).map((p) => p.id));
-  const daily = monthEvals.filter((e) => e.kind === "by_manager" && expected.has(e.subject_id));
+  const daily = monthEvals.filter((e) => e.kind === "by_manager" && expected.has(e.subject_id) && !isWhole(e));
+  // التقييم على الشهر كامل يحسب في كل يوم.
+  const wholeAll = monthEvals.filter((e) => e.kind === "by_manager" && expected.has(e.subject_id) && isWhole(e));
   const days: DayStat[] = info.days.slice(0, info.elapsed).map((day) => {
-    const es = daily.filter((e) => per(e) === day);
+    const es = [...daily.filter((e) => per(e) === day), ...wholeAll];
     const done = new Set(es.map((e) => e.subject_id));
     const present = new Set(es.filter((e) => !e.absent).map((e) => e.subject_id));
     return { day, expected: expected.size, done: done.size, absent: [...done].filter((id) => !present.has(id)).length };
@@ -309,7 +337,8 @@ export function summaryText(b: Board, entry?: Map<string, { pct: number; level: 
     if (!r.length) continue;
     lines.push("", `${br.name}:`);
     r.forEach((p, i) => lines.push(`${i + 1}. ${p.name}${p.role === "manager" ? " (مشرف)" : ""} — ${f1(p.final)} ${grade(p.final).label}`
-      + `${p.absences.length ? ` · غاب ${p.absences.length} يوم` : ""}${p.duty?.closed ? ` · قيّم موظفينه ${p.duty.full} من ${p.duty.closed} يوم` : ""}`
+      + `${p.absences.length ? ` · غاب ${p.absences.length} يوم` : ""}`
+      + `${p.duty && p.duty.monthly >= p.duty.n ? " · قيّم موظفينه على الشهر كامل" : p.duty?.closed ? ` · قيّم موظفينه ${p.duty.full} من ${p.duty.closed} يوم` : ""}`
       + `${entryOf(p) ? ` · فواتير الفرع في وقتها ${entryOf(p)!.pct}%` : ""}`));
   }
   const lax = b.people.filter((p) => p.duty && p.duty.level !== "ok");

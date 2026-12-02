@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import {
   db, ABSENCE_REASONS, EMPLOYEE_CRITERIA, GM_CRITERIA, MANAGER_CRITERIA, SCALE, addDaysYmd, dayLabel, defaultMonth, halfLabel, halfStart, isYmd, monthLabel,
-  prevHalfDay, shiftMonth, weekKey, weekLabel, weekOpen, type EvalStaff, type Kind, type Role,
+  prevHalfDay, shiftMonth, weekKey, weekLabel, weekOpen, type Catchup, type EvalStaff, type Kind, type Role,
 } from "@/lib/evaluation";
 
 // آخر تقييم لكل (اللي يقيّم، النوع، اللي يتقيّم) على هذا الجهاز — لزر «نفس آخر تقييم».
@@ -78,7 +78,7 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
       const { data, error } = await db.rpc("eval_form", { p_token: token ?? null });
       if (error) throw error;
       if (!data) throw new Error("الرابط غير صالح — اطلب من الإدارة رابط جديد");
-      return data as { staff: EvalStaff[]; today: string; gm_id: string | null };
+      return data as { staff: EvalStaff[]; today: string; gm_id: string | null; catchup?: Catchup | null };
     },
   });
   const qc = useQueryClient();
@@ -86,6 +86,8 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
   const [me, setMe] = useState<EvalStaff | null>(null);
   const [month, setMonth] = useState<string | null>(null);
   const [pickedDay, setPickedDay] = useState<string | null>(null);
+  // «شهر كامل» (لما الإدارة تفتح شهر فات وما قيّموش فيه) ولا التقييم العادي — الشهر الكامل أول لين يتقفل.
+  const [mode, setMode] = useState<"month" | "normal">("month");
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   const [open, setOpen] = useState<string | null>(null);
   const [done, setDone] = useState<number | null>(null);
@@ -105,6 +107,9 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
   // اليوم اللي يتقيّم: المشرف يختار يوم (لين 3 أيام لورا)، الموظف يختار النص (الحالي ولا اللي فات في أول 3 أيام).
   const day = gm ? (curMonth ?? today) : pickedDay ?? today;
   const isManager = me?.role === "manager";
+  const catchup = !gm && data?.catchup && isYmd(data.catchup.month) ? data.catchup : null;
+  const wholeMonth = !!catchup && mode === "month";
+  const catchName = catchup ? monthLabel(catchup.month).split(" ")[0] : "";
   const dayChoices = useMemo(() => (today ? [today, addDaysYmd(today, -1), addDaysYmd(today, -2)] : []), [today]);
   const halfChoices = useMemo(() => {
     if (!today) return [];
@@ -117,7 +122,7 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
   // شن سلّم قبل في نفس اليوم/النص (نعم/لا بس) — باش يعرف شن باقي.
   const status = useQuery({
     queryKey: ["eval-status", token ?? "recorder", me?.id, day],
-    enabled: !!me && !gm && !!day,
+    enabled: !!me && !gm && !!day && !wholeMonth,
     queryFn: async () => {
       const { data, error } = await db.rpc("eval_status", { p_token: token ?? null, p_evaluator: me!.id, p_day: day });
       if (error) return { rated_day: [], half_done: [] } as Status; // قبل ما يتحدّث السيرفر
@@ -127,10 +132,22 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
   const ratedToday = new Set(status.data?.rated_day ?? []);
   const absentToday = new Set(status.data?.absent_day ?? []);
   const halfDone = (kind: Kind, subject?: string) => (status.data?.half_done ?? []).some((h) => h.kind === kind && (!subject || h.subject === subject));
+  // شن سلّم في تقييم الشهر الكامل.
+  const monthStatus = useQuery({
+    queryKey: ["eval-month-status", token ?? "recorder", me?.id, catchup?.month],
+    enabled: !!me && wholeMonth,
+    queryFn: async () => {
+      const { data, error } = await db.rpc("eval_month_status", { p_token: token ?? null, p_evaluator: me!.id, p_month: catchup!.month });
+      if (error) return [];
+      return (data ?? []) as { kind: Kind; subject: string; absent: boolean }[];
+    },
+  });
+  const monthDone = (kind: Kind, subject?: string) => (monthStatus.data ?? []).some((h) => h.kind === kind && (!subject || h.subject === subject));
+  const switchMode = (m: "month" | "normal") => { setMode(m); setEntries({}); setOpen(null); setPickedDay(null); };
   // زر الفترة للموظف: «توا» ولا النص/الأسبوع اللي فات.
   const choiceLabel = (d: string) => d === today ? "الفترة الحالية"
     : [halfStart(d) !== halfStart(today) ? halfLabel(d) : "", weekKey(d) !== weekKey(today) ? weekLabel(d) : ""].filter(Boolean).join(" · ");
-  const periodText = !today ? "" : gm ? `شهر ${monthLabel(curMonth ?? today)}` : isManager ? `يوم ${dayLabel(day, today)}` : weekOpen(day) ? `${halfLabel(day)} · مشرفك: ${weekLabel(day)}` : halfLabel(day);
+  const periodText = !today ? "" : wholeMonth ? `شهر ${monthLabel(catchup!.month)} كامل` : gm ? `شهر ${monthLabel(curMonth ?? today)}` : isManager ? `يوم ${dayLabel(day, today)}` : weekOpen(day) ? `${halfLabel(day)} · مشرفك: ${weekLabel(day)}` : halfLabel(day);
 
   // البطاقات حسب الدور: نفسه دايماً، وموظفين فرعه (للمشرف) ولا مشرف فرعه (للموظف).
   const cards = useMemo<Card_[]>(() => {
@@ -139,6 +156,37 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
       return [{ key: `by_gm:${me.id}`, kind: "by_gm" as Kind, subject: me, title: `تقييم المدير العام لـ ${me.name}`, criteria: GM_CRITERIA, required: true }];
     }
     const sameBranch = data.staff.filter((s) => s.id !== me.id && s.branch_id === me.branch_id);
+    // الشهر الكامل: كل واحد مرة وحدة على الشهر — المشرف كل موظف ونفسه، والموظف نفسه ومشرفه.
+    if (wholeMonth) {
+      const selfDone = monthDone("self", me.id);
+      const self: Card_ = {
+        key: "self", kind: "self", subject: null, title: `قيّم نفسك — ${catchName} كامل`, criteria: me.role === "manager" ? MANAGER_CRITERIA : EMPLOYEE_CRITERIA,
+        required: !selfDone && !recorder, done: selfDone, note: selfDone ? `سلّمته — ${catchName} كامل — تقدر تعدّل` : undefined,
+      };
+      if (me.role === "manager") {
+        return [
+          ...sameBranch.filter((s) => s.role === "employee").map((s) => {
+            const did = monthDone("by_manager", s.id);
+            return {
+              key: `by_manager:${s.id}`, kind: "by_manager" as Kind, subject: s, title: `قيّم ${s.name} — ${catchName} كامل`, criteria: EMPLOYEE_CRITERIA,
+              required: !did && !recorder, done: did, note: did ? `قيّمته على ${catchName} كامل — تقدر تعدّل` : `تقييمك ليه على شهر ${catchName} كامل`,
+            };
+          }),
+          self,
+        ];
+      }
+      return [
+        self,
+        ...sameBranch.filter((s) => s.role === "manager").map((s) => {
+          const did = monthDone("of_manager", s.id);
+          return {
+            key: `of_manager:${s.id}`, kind: "of_manager" as Kind, subject: s, title: `قيّم مشرفك ${s.name} — ${catchName} كامل`, criteria: MANAGER_CRITERIA,
+            required: !did && !recorder, done: did, note: `${did ? "سلّمته — تقدر تعدّل" : `على شهر ${catchName} كامل`} · 🔒 سري — ما يشوفه إلا الإدارة`,
+            secret: true, phoneWarn: !recorder && usedHere.includes(s.id),
+          };
+        }),
+      ];
+    }
     if (me.role === "manager") {
       const selfDone = halfDone("self");
       return [
@@ -167,7 +215,7 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
         };
       }),
     ];
-  }, [me, data, gm, status.data, day, today, usedHere]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [me, data, gm, status.data, monthStatus.data, wholeMonth, day, today, usedHere]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const entry = (k: string) => entries[k] ?? blank();
   const lastKey = (c: Card_) => `${gm ? gmId : me?.id}|${c.kind}|${c.subject?.id ?? me?.id}`;
@@ -192,15 +240,16 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
       const evaluator = gm ? gmId : me!.id;
       if (!evaluator) throw new Error("صف المدير العام مش موجود في قائمة التقييم");
       // month برضو: لين يتشغّل ملف التحديث، السيرفر القديم يحفظ شهري بدل ما يرفض.
-      const { data, error } = await db.rpc("eval_submit", {
-        p_token: token ?? null, p: { day, month: `${day.slice(0, 7)}-01`, evaluator_id: evaluator, entries: list, device: deviceId() },
-      });
+      const p = wholeMonth
+        ? { month: catchup!.month, whole_month: true, evaluator_id: evaluator, entries: list, device: deviceId() }
+        : { day, month: `${day.slice(0, 7)}-01`, evaluator_id: evaluator, entries: list, device: deviceId() };
+      const { data, error } = await db.rpc("eval_submit", { p_token: token ?? null, p });
       if (error) throw error;
       if (!recorder && !gm) addWho(evaluator);
       writeLast(Object.fromEntries(cards.filter((c) => !isAbsent(c) && answered(c) > 0).map((c) => [lastKey(c), entry(c.key).scores])));
       return data as number;
     },
-    onSuccess: (n) => { setDone(n); qc.invalidateQueries({ queryKey: ["eval-status"] }); },
+    onSuccess: (n) => { setDone(n); qc.invalidateQueries({ queryKey: ["eval-status"] }); qc.invalidateQueries({ queryKey: ["eval-month-status"] }); },
   });
 
   if (isLoading) return <div className="flex justify-center py-20"><Loader2 className="size-7 animate-spin text-primary" /></div>;
@@ -213,7 +262,7 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
         <CheckCircle2 className="size-14 mx-auto text-emerald-600" />
         <p className="text-xl font-bold">تم إرسال التقييم{recorder || gm ? "" : `، شكراً ${me?.name}`}</p>
         <p className="text-sm text-muted-foreground">{n(done)} تقييم — {periodText}{gm ? ` لـ ${me?.name}` : recorder ? ` باسم ${me?.name}` : ""}</p>
-        {isManager && !recorder && !gm && <p className="text-sm">نشوفوك بكرة إن شاء الله 🌙</p>}
+        {isManager && !recorder && !gm && !wholeMonth && <p className="text-sm">نشوفوك بكرة إن شاء الله 🌙</p>}
         <Button variant="outline" onClick={() => { setDone(null); setMe(null); setRole(null); setEntries({}); }}>
           {recorder || gm ? "قيّم شخص ثاني" : "رجوع"}
         </Button>
@@ -224,8 +273,28 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
   return (
     <div className="space-y-4">
       <TrustNote />
+      {/* الإدارة فتحت شهر فات للتقييم الكامل: يختار الشهر كامل ولا التقييم العادي. */}
+      {catchup && (
+        <Card className="space-y-2 border-primary/40 p-3">
+          <p className="text-sm font-semibold">شن تقيّم؟</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant={wholeMonth ? "default" : "outline"} className="h-auto whitespace-normal py-2.5 text-base font-bold" onClick={() => switchMode("month")}>
+              شهر {catchName} كامل
+            </Button>
+            <Button variant={wholeMonth ? "outline" : "default"} className="h-auto whitespace-normal py-2.5" onClick={() => switchMode("normal")}>
+              التقييم العادي{isManager ? " (اليوم)" : ""}
+            </Button>
+          </div>
+          {wholeMonth && (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {catchName} ما اتقيّمش — قيّم الشهر كامل <b>مرة وحدة</b>: <b>المشرف</b> يقيّم كل موظف في فرعه ونفسه، و<b>الموظف</b> يقيّم نفسه ومشرفه (سري).
+              مفتوح لين {Number(catchup.until.slice(8, 10))} {monthLabel(catchup.until).split(" ")[0]}.
+            </p>
+          )}
+        </Card>
+      )}
       {/* الفترة: المدير العام شهري؛ بعد ما يختار اسمه — المشرف يوم، والموظف نص شهر. */}
-      {gm ? (
+      {wholeMonth ? null : gm ? (
         <div>
           <p className="text-sm font-semibold mb-1.5">تقييم شهر</p>
           <div className="flex gap-1.5 flex-wrap">
@@ -334,7 +403,7 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
                         📱 هذا التليفون اتبعت منه تقييم {c.subject?.name} قبل. لو تقيّمه من هنا يطلع للإدارة بعلامة إنه من تليفون المشرف — الأحسن تقيّمه من تليفونك باش يبقى سري.
                       </p>
                     )}
-                    {c.kind === "by_manager" && (
+                    {c.kind === "by_manager" && !wholeMonth && (
                       <div className="grid grid-cols-2 gap-1.5">
                         <Button size="sm" variant={isAbsent(c) ? "outline" : "default"} onClick={() => setEntry(c.key, { absent: false })}>
                           <UserCheck className="size-4" />حاضر — قيّمه
