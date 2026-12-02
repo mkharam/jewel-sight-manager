@@ -106,67 +106,32 @@ export default function WhatsAppReplies() {
               {result.requests.length} طلب في وقت الدوام ({setup?.settings.day_start}:00–{setup?.settings.day_end}:00)، منهم <b>{result.requests.filter((r) => r.mgmt).length} من الإدارة</b>.
               {result.outside ? ` ${result.outside} طلب برّا الدوام ما انحسبش.` : ""} لو الموضوع تم (فرع لقى القطعة، ولا اللي سأل كتب «تم»/«خلاص»/«شكراً») الفروع اللي ما ردتش تمام — ما ينحسبش عليها.
             </p>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[520px] text-sm">
-                <thead>
-                  <tr className="text-[11px] text-muted-foreground">
-                    <th className="py-1 text-right font-normal">الفرع</th>
-                    <th className="px-1 font-semibold" colSpan={2}>طلبات الإدارة</th>
-                    <th className="px-1 font-semibold" colSpan={3}>كل الطلبات</th>
-                    <th className="px-1 font-normal">فوّت</th>
-                  </tr>
-                  <tr className="text-[10px] text-muted-foreground">
-                    <th />
-                    <th className="px-1 font-normal">رد</th><th className="px-1 font-normal">الوقت</th>
-                    <th className="px-1 font-normal">رد</th><th className="px-1 font-normal">الوقت</th><th className="px-1 font-normal">في 10 د</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...result.branches].sort((a, b) => b.pct - a.pct).map((b) => (
-                    <tr key={b.code} className="border-t text-center tabular-nums">
-                      <td className="py-1.5 text-right font-semibold">{b.code} {waBranchName(b.code)}</td>
-                      <td className={`font-bold ${pctCls(b.mgmt)}`}>{b.mgmt.asked ? `${b.mgmt.pct}%` : "—"}<span className="block text-[10px] font-normal text-muted-foreground">{b.mgmt.replied}/{b.mgmt.asked}</span></td>
-                      <td>{fmtMin(b.mgmt.median)}</td>
-                      <td className={`font-bold ${pctCls(b)}`}>{b.pct}%<span className="block text-[10px] font-normal text-muted-foreground">{b.replied}/{b.asked}</span></td>
-                      <td>{fmtMin(b.median)}</td>
-                      <td>{b.under10}%</td>
-                      <td className="text-red-600">{b.missed}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <SortTable rows={result.branches} rowKey={(b) => b.code} initial="pct" cols={[
+              { key: "name", label: "الفرع", name: true, sort: (b) => b.code, render: (b) => <span className="font-semibold">{b.code} {waBranchName(b.code)}</span> },
+              { key: "mpct", label: "رد الإدارة", sort: (b) => (b.mgmt.asked ? b.mgmt.pct : null),
+                render: (b) => <span className={`font-bold ${pctCls(b.mgmt)}`}>{b.mgmt.asked ? `${b.mgmt.pct}%` : "—"}<span className="block text-[10px] font-normal text-muted-foreground">{b.mgmt.replied}/{b.mgmt.asked}</span></span> },
+              { key: "mmed", label: "وقت الإدارة", asc: true, sort: (b) => b.mgmt.median, render: (b) => fmtMin(b.mgmt.median) },
+              { key: "pct", label: "رد الكل", sort: (b) => b.pct,
+                render: (b) => <span className={`font-bold ${pctCls(b)}`}>{b.pct}%<span className="block text-[10px] font-normal text-muted-foreground">{b.replied}/{b.asked}</span></span> },
+              { key: "med", label: "الوقت", asc: true, sort: (b) => b.median, render: (b) => fmtMin(b.median) },
+              { key: "u10", label: "في 10 د", sort: (b) => b.under10, render: (b) => `${b.under10}%` },
+              { key: "missed", label: "فوّت", sort: (b) => b.missed, render: (b) => <span className="text-red-600">{b.missed}</span> },
+            ]} />
           </Card>
 
           <Card className="min-w-0 space-y-2 p-3">
             <h2 className="font-bold">الموظفين</h2>
             <p className="text-xs text-muted-foreground">كم مرة كان هو أول واحد رد من فرعه على طلب، ومتوسط وقته.</p>
-            <div className="overflow-x-auto">
-            <table className="w-full min-w-[480px] text-sm">
-              <thead>
-                <tr className="text-[11px] text-muted-foreground">
-                  <th className="py-1 text-right font-normal">#</th><th className="text-right font-normal">الموظف</th>
-                  <th className="px-1 font-normal">ردود</th><th className="px-1 font-normal">الوقت</th><th className="px-1 font-normal">في 10 د</th>
-                  <th className="px-1 font-normal">موجود</th><th className="px-1 font-normal">مش موجود</th><th className="px-1 font-normal">انباع</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.people.map((p, i) => (
-                  <tr key={p.name} className="border-t text-center tabular-nums">
-                    <td className="py-1.5 text-right text-xs text-muted-foreground">{i + 1}</td>
-                    <td className="text-right"><span className="font-semibold">{p.name}</span><span className="block text-[10px] text-muted-foreground">{p.code} {waBranchName(p.code)}</span></td>
-                    <td className={`font-bold ${p.replies === 0 ? "text-red-600" : ""}`}>{p.replies}</td>
-                    <td className={(p.median ?? 0) > 30 ? "text-red-600" : ""}>{fmtMin(p.median)}</td>
-                    <td>{p.replies ? `${p.under10}%` : "—"}</td>
-                    <td className="text-emerald-600">{p.found || "—"}</td>
-                    <td>{p.no || "—"}</td>
-                    <td className="text-amber-600">{p.sold || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            </div>
+            <SortTable rows={result.people} rowKey={(p) => p.name} initial="replies" numbered cols={[
+              { key: "name", label: "الموظف", name: true, sort: (p) => p.name,
+                render: (p) => <><span className="font-semibold">{p.name}</span><span className="block text-[10px] text-muted-foreground">{waBranchName(p.code)}</span></> },
+              { key: "replies", label: "ردود", sort: (p) => p.replies, render: (p) => <span className={`font-bold ${p.replies === 0 ? "text-red-600" : ""}`}>{p.replies}</span> },
+              { key: "med", label: "الوقت", asc: true, sort: (p) => p.median, render: (p) => <span className={(p.median ?? 0) > 30 ? "text-red-600" : ""}>{fmtMin(p.median)}</span> },
+              { key: "u10", label: "في 10 د", sort: (p) => (p.replies ? p.under10 : null), render: (p) => (p.replies ? `${p.under10}%` : "—") },
+              { key: "found", label: "موجود", sort: (p) => p.found, render: (p) => <span className="text-emerald-600">{p.found || "—"}</span> },
+              { key: "no", label: "مش موجود", sort: (p) => p.no, render: (p) => p.no || "—" },
+              { key: "sold", label: "انباع", sort: (p) => p.sold, render: (p) => <span className="text-amber-600">{p.sold || "—"}</span> },
+            ]} />
           </Card>
 
           <AskersCard result={result} />
@@ -333,29 +298,16 @@ function AskersCard({ result }: { result: WaResult }) {
     <Card className="min-w-0 space-y-2 p-3">
       <h2 className="font-bold">اللي يطلبوا</h2>
       <p className="text-xs text-muted-foreground">⭐ = الإدارة (يوصلوهم طلبات الزباين). «تقضى»: لقوها، ولا الكل ردوا، ولا اللي طلب قفّله.</p>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[480px] text-sm">
-          <thead>
-            <tr className="text-[11px] text-muted-foreground">
-              <th className="py-1 text-right font-normal">اللي طلب</th><th className="px-1 font-normal">طلبات</th><th className="px-1 font-normal">لقوها</th>
-              <th className="px-1 font-normal">انباعت</th><th className="px-1 font-normal">ما حد رد</th><th className="px-1 font-normal">أول رد</th><th className="px-1 font-normal">تقضى</th>
-            </tr>
-          </thead>
-          <tbody>
-            {result.askers.map((a) => (
-              <tr key={a.name} className={`border-t text-center tabular-nums ${a.mgmt ? "bg-primary/5" : ""}`}>
-                <td className="py-1.5 text-right"><span className="font-semibold">{a.mgmt ? "⭐ " : ""}{a.name}</span>{a.code && <span className="block text-[10px] text-muted-foreground">{waBranchName(a.code)}</span>}</td>
-                <td className="font-bold">{a.requests}</td>
-                <td className="text-emerald-600">{a.found}</td>
-                <td className="text-amber-600">{a.sold || "—"}</td>
-                <td className={a.none ? "font-bold text-red-600" : ""}>{a.none || "—"}</td>
-                <td>{fmtMin(a.firstMedian)}</td>
-                <td className={a.fullPct >= 70 ? "text-emerald-600" : a.fullPct < 50 ? "text-red-600" : "text-amber-600"}>{a.fullPct}%</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <SortTable rows={result.askers} rowKey={(a) => a.name} initial="requests" rowCls={(a) => (a.mgmt ? "bg-primary/5" : "")} cols={[
+        { key: "name", label: "اللي طلب", name: true, sort: (a) => `${a.mgmt ? 0 : 1}${a.name}`,
+          render: (a) => <><span className="font-semibold">{a.mgmt ? "⭐ " : ""}{a.name}</span>{a.code && <span className="block text-[10px] text-muted-foreground">{waBranchName(a.code)}</span>}</> },
+        { key: "requests", label: "طلبات", sort: (a) => a.requests, render: (a) => <span className="font-bold">{a.requests}</span> },
+        { key: "found", label: "لقوها", sort: (a) => a.found, render: (a) => <span className="text-emerald-600">{a.found}</span> },
+        { key: "sold", label: "انباعت", sort: (a) => a.sold, render: (a) => <span className="text-amber-600">{a.sold || "—"}</span> },
+        { key: "none", label: "بلا رد", sort: (a) => a.none, render: (a) => <span className={a.none ? "font-bold text-red-600" : ""}>{a.none || "—"}</span> },
+        { key: "first", label: "أول رد", asc: true, sort: (a) => a.firstMedian, render: (a) => fmtMin(a.firstMedian) },
+        { key: "full", label: "تقضى", sort: (a) => a.fullPct, render: (a) => <span className={a.fullPct >= 70 ? "text-emerald-600" : a.fullPct < 50 ? "text-red-600" : "text-amber-600"}>{a.fullPct}%</span> },
+      ]} />
     </Card>
   );
 }
@@ -366,6 +318,20 @@ const VERDICT_CLS: Record<WaVerdict, string> = {
   no: "bg-muted text-foreground",
   other: "bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300",
 };
+/** أول رد على الطلب (بالدقايق) — null لو ما حد رد. */
+const firstMin = (r: WaRequest) => { const xs = Object.values(r.answers).map((x) => x.min); return xs.length ? Math.min(...xs) : null; };
+const unanswered = (r: WaRequest) => r.expected.filter((c) => !r.answers[c]).length;
+const nullsLast = (x: number | null, y: number | null, dir: 1 | -1) => (x == null ? (y == null ? 0 : 1) : y == null ? -1 : (x - y) * dir);
+type ReqSort = "new" | "old" | "fast" | "slow" | "missing" | "answers";
+const REQ_SORTS: [ReqSort, string, (a: WaRequest, b: WaRequest) => number][] = [
+  ["new", "الأحدث", (a, b) => b.at.localeCompare(a.at)],
+  ["old", "الأقدم", (a, b) => a.at.localeCompare(b.at)],
+  ["fast", "أسرع رد", (a, b) => nullsLast(firstMin(a), firstMin(b), 1)],
+  ["slow", "أبطأ رد", (a, b) => nullsLast(firstMin(a), firstMin(b), -1)],
+  ["missing", "أكثر فروع ما ردتش", (a, b) => unanswered(b) - unanswered(a) || b.at.localeCompare(a.at)],
+  ["answers", "أكثر ردود", (a, b) => Object.keys(b.answers).length - Object.keys(a.answers).length || b.at.localeCompare(a.at)],
+];
+
 type ReqFilter = "all" | "mgmt" | "open" | "found" | "none";
 const FILTERS: [ReqFilter, string][] = [["all", "الكل"], ["mgmt", "⭐ الإدارة"], ["open", "ما تقضاش"], ["found", "لقوها"], ["none", "ما حد رد"]];
 
@@ -374,18 +340,22 @@ function RequestsCard({ result }: { result: WaResult }) {
   const [filter, setFilter] = useState<ReqFilter>("all");
   const [asker, setAsker] = useState("");
   const [limit, setLimit] = useState(30);
+  const [order, setOrder] = useState<ReqSort>("new");
   const [open, setOpen] = useState<string | null>(null);
   const done = (r: WaRequest) => r.foundMin != null || r.closedMin != null || r.expected.every((c) => r.answers[c]);
   const list = useMemo(() => result.requests.filter((r) => (!asker || r.asker === asker) && (
     filter === "all" || (filter === "mgmt" && r.mgmt) || (filter === "open" && !done(r))
     || (filter === "found" && Object.values(r.answers).some((a) => a.verdict === "found")) || (filter === "none" && !Object.keys(r.answers).length)
-  )).sort((a, b) => b.at.localeCompare(a.at)), [result, filter, asker]);
+  )).sort(REQ_SORTS.find(([k]) => k === order)![2]), [result, filter, asker, order]);
   const chip = (on: boolean) => `rounded-full border px-2.5 py-1 text-xs font-semibold ${on ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`;
   return (
     <Card className="min-w-0 space-y-2 p-3">
       <h2 className="font-bold">كل الطلبات ({list.length})</h2>
       <div className="flex flex-wrap items-center gap-1.5">
         {FILTERS.map(([k, l]) => <button key={k} type="button" className={chip(filter === k)} onClick={() => { setFilter(k); setLimit(30); }}>{l}</button>)}
+        <select value={order} onChange={(e) => setOrder(e.target.value as ReqSort)} className="h-8 rounded-md border border-input bg-background px-1 text-xs">
+          {REQ_SORTS.map(([k, l]) => <option key={k} value={k}>رتّب: {l}</option>)}
+        </select>
         <select value={asker} onChange={(e) => { setAsker(e.target.value); setLimit(30); }} className="h-8 rounded-md border border-input bg-background px-1 text-xs">
           <option value="">كل اللي طلبوا</option>
           {result.askers.map((a) => <option key={a.name} value={a.name}>{a.mgmt ? "⭐ " : ""}{a.name} ({a.requests})</option>)}
@@ -434,5 +404,74 @@ function RequestsCard({ result }: { result: WaResult }) {
       })}
       {list.length > limit && <Button size="sm" variant="ghost" onClick={() => setLimit(limit + 50)}>اعرض أكثر ({list.length - limit} باقي)</Button>}
     </Card>
+  );
+}
+
+type Col<T> = {
+  key: string; label: string;
+  /** قيمة الفرز (null دايماً آخر القائمة). */
+  sort: (r: T) => number | string | null;
+  render: (r: T) => React.ReactNode;
+  /** الأصغر أحسن (الوقت): أول ضغطة ترتّب من الصغير. */
+  asc?: boolean;
+  /** عمود الاسم: أعرض، ومحاذاة يمين. */
+  name?: boolean;
+};
+/**
+ * جدول يترتّب: اضغط على أي عمود (مرة ثانية يقلب الترتيب)، ولا اختار من «رتّب حسب».
+ * يجي على قد الشاشة في التليفون واللابتوب: بلا عرض أدنى ولا تمرير، والعناوين تلتف.
+ */
+function SortTable<T>({ rows, cols, rowKey, initial, numbered, rowCls }: {
+  rows: T[]; cols: Col<T>[]; rowKey: (r: T) => string; initial: string; numbered?: boolean; rowCls?: (r: T) => string;
+}) {
+  const [key, setKey] = useState(initial);
+  const [dir, setDir] = useState<1 | -1>(() => (cols.find((c) => c.key === initial)?.asc ? 1 : -1));
+  const pick = (k: string) => {
+    const c = cols.find((x) => x.key === k)!;
+    if (k === key) setDir((d) => (d === 1 ? -1 : 1));
+    else { setKey(k); setDir(c.asc || c.name ? 1 : -1); }
+  };
+  const col = cols.find((c) => c.key === key) ?? cols[0];
+  const sorted = [...rows].sort((a, b) => {
+    const x = col.sort(a), y = col.sort(b);
+    if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+    return (typeof x === "string" ? x.localeCompare(String(y), "ar") : x - (y as number)) * dir;
+  });
+  return (
+    <div className="space-y-1.5">
+      <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        رتّب حسب
+        <select value={key} onChange={(e) => pick(e.target.value)} className="h-8 rounded-md border border-input bg-background px-1 text-xs text-foreground">
+          {cols.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+        </select>
+        <button type="button" onClick={() => setDir((d) => (d === 1 ? -1 : 1))} className="h-8 rounded-md border px-2 text-xs text-foreground">
+          {dir === 1 ? "↑ من الصغير" : "↓ من الكبير"}
+        </button>
+      </label>
+      <table className="w-full table-fixed text-[11px] sm:text-sm">
+        <thead>
+          <tr className="text-[10px] text-muted-foreground sm:text-xs">
+            {cols.map((c) => (
+              <th key={c.key} className={`${c.name ? "w-[28%] text-right sm:w-[30%]" : "text-center"} px-0.5 py-1 align-bottom font-semibold leading-tight`}>
+                <button type="button" onClick={() => pick(c.key)} className={`w-full ${c.name ? "text-right" : "text-center"} ${key === c.key ? "text-primary" : ""}`}>
+                  {c.label}{key === c.key ? (dir === 1 ? " ↑" : " ↓") : ""}
+                </button>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((r, i) => (
+            <tr key={rowKey(r)} className={`border-t tabular-nums ${rowCls?.(r) ?? ""}`}>
+              {cols.map((c) => (
+                <td key={c.key} className={`${c.name ? "break-words text-right" : "text-center"} px-0.5 py-1.5`}>
+                  {c.name && numbered ? <span className="text-[10px] text-muted-foreground">{i + 1}. </span> : null}{c.render(r)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
