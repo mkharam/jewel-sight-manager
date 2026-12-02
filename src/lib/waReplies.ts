@@ -1,0 +1,200 @@
+// سرعة الرد في قروب الواتساب — قراءة ملف «تصدير الدردشة» وحسبة الردود، بلا واجهة (تنجرّب لوحدها).
+// القروب ماشي هكي: حد يبعت صورة قطعة ولا يسأل («وين موجود؟»، «مني عنده هكي؟»)، وكل فرع يرد
+// («حي الاندلس لا»، «قادسيه لايوجد»، الوزن، «تم البيع»). لكل طلب في وقت الدوام نشوفوا كل فرع:
+// رد في خلال المهلة (3 ساعات افتراضياً) ولا لا، وبعد كم دقيقة — وأول واحد رد من الفرع ينحسبله.
+
+export type WaKind = "txt" | "img" | "vid" | "aud" | "stk" | "doc" | "call" | "sys";
+/** at: «YYYY-MM-DDTHH:MM:SS» بتوقيت التليفون (طرابلس). */
+export type WaMsg = { at: string; sender: string; kind: WaKind; body: string };
+export type WaRole = "staff" | "asker" | "ignore";
+/** mgmt: طلباته طلبات إدارة (يوصلوه طلبات الزباين: عمي محمد، بوي، عمي احمد) — تنحسب لوحدها. */
+export type WaPerson = { wa_name: string; branch_code: string | null; role: WaRole; mgmt?: boolean; eval_staff_id?: string | null };
+export type WaSettings = { day_start: number; day_end: number; window_min: number };
+export const WA_DEFAULTS: WaSettings = { day_start: 10, day_end: 22, window_min: 180 };
+
+/** الفروع وكيف تتكتب في القروب. */
+export const WA_BRANCHES: { code: string; name: string; re: RegExp }[] = [
+  { code: "01", name: "حي الأندلس", re: /حي ?الا?ندلس|اندلس|أندلس/ },
+  { code: "02", name: "القادسية", re: /قادسي/ },
+  { code: "03", name: "الجرابة", re: /جراب/ },
+  { code: "05", name: "النوفليين", re: /نوفل/ },
+];
+export const waBranchName = (code: string | null | undefined) => WA_BRANCHES.find((b) => b.code === code)?.name ?? "—";
+const branchesIn = (t: string) => WA_BRANCHES.filter((b) => b.re.test(t)).map((b) => b.code);
+
+/** رد «لقيناها»: وزن (155.56)، «موجود»، «عندي» — والطلب ينقضى. */
+const FOUND = /\d+[.,]\d+|\d+ ?(جرام|غرام|g\b)|موجود|عندي|يوجد/;
+const NOT_FOUND = /لا|مفيش|مش موجود|غير موجود|مباع|انباع|تم البيع/;
+/** سؤال/طلب: «وين»، «موجود؟»، «مني عنده»، «في هكي»، علامة استفهام… */
+const QUESTION = /وين|موجود[؟?]|هاد[اي] موجود|مني عنده|منو عنده|حد عنده|عنده حاجه|في هكي[؟?]|في زيها|مفيش زيها|شبيه|[؟?]/;
+
+// ===== القراءة =====
+/** يشيل علامات الاتجاه المخفية والمسافات الخاصة اللي يحطها الواتساب. */
+const clean = (s: string) => s.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "").replace(/[\u202f\u00a0]/g, " ");
+// آيفون: «[30/7/2020, 11:38:54 PM] الاسم: النص»؛ أندرويد: «30/07/2020, 23:38 - الاسم: النص».
+const IOS = /^\[(\d{1,2})[/.](\d{1,2})[/.](\d{2,4}),? (\d{1,2}):(\d{2})(?::(\d{2}))? ?([AaPp]\.?[Mm]\.?|ص|م)?\] ([^:]+?): ?(.*)$/;
+const ANDROID = /^(\d{1,2})[/.](\d{1,2})[/.](\d{2,4}),? (\d{1,2}):(\d{2})(?::(\d{2}))? ?([AaPp]\.?[Mm]\.?|ص|م)? [-–] ([^:]+?): ?(.*)$/;
+
+function kindOf(body: string): WaKind {
+  if (/image omitted|صورة محذوفة|<Media omitted>|الوسائط محذوفة|<الوسائط محذوفة>/i.test(body)) return "img";
+  if (/video omitted|فيديو محذوف/i.test(body)) return "vid";
+  if (/audio omitted|صوت محذوف|مقطع صوتي/i.test(body)) return "aud";
+  if (/sticker omitted|ملصق/i.test(body)) return "stk";
+  if (/document omitted|\.pdf|مستند/i.test(body)) return "doc";
+  if (/missed (voice|video) call|مكالمة/i.test(body)) return "call";
+  if (/added|removed|left|joined|changed|end-to-end|created group|created this group|أضاف|غادر|انضم/i.test(body) && body.length < 120) return "sys";
+  return "txt";
+}
+
+/** يقرا ملف التصدير كامل. ترتيب اليوم/الشهر يتعرف من الملف نفسه (لو فيه رقم أكبر من 12). */
+export function parseChat(raw: string): WaMsg[] {
+  const lines = clean(raw).split(/\r?\n/);
+  type P = { a: number; b: number; y: number; h: number; mi: number; s: number; ap: string; who: string; text: string };
+  const parts: P[] = [];
+  for (const line of lines) {
+    const m = IOS.exec(line) ?? ANDROID.exec(line);
+    if (m) {
+      const [, a, b, y, h, mi, s, ap, who, text] = m;
+      parts.push({ a: +a, b: +b, y: +y < 100 ? 2000 + +y : +y, h: +h, mi: +mi, s: +(s ?? 0), ap: ap ?? "", who: who.trim(), text });
+    } else if (parts.length) parts[parts.length - 1].text += `\n${line}`;
+  }
+  const monthFirst = parts.some((p) => p.b > 12) && !parts.some((p) => p.a > 12);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return parts.map((p) => {
+    const pm = /^[Pp]|م/.test(p.ap), am = /^[Aa]|ص/.test(p.ap);
+    const h = pm ? (p.h % 12) + 12 : am ? p.h % 12 : p.h;
+    const [d, mo] = monthFirst ? [p.b, p.a] : [p.a, p.b];
+    const body = p.text.trim();
+    return { at: `${p.y}-${pad(mo)}-${pad(d)}T${pad(h)}:${pad(p.mi)}:${pad(p.s)}`, sender: p.who.replace(/^~\s*/, "").trim(), kind: kindOf(body), body };
+  }).filter((m) => !Number.isNaN(Date.parse(`${m.at}Z`)));
+}
+
+/** مفتاح ثابت للرسالة (باش ما تتكررش لو انرفع تصديرين فيهم أيام مشتركة). */
+export const waKey = (m: WaMsg) => `${m.at}|${m.sender}|${m.body.slice(0, 80)}`;
+
+/** تخمين فرع كل واحد: الفرع اللي يذكره أكثر في ردوده القصيرة في آخر 4 شهور (5 مرات على الأقل) — يتعدّل من الصفحة. */
+export function guessPeople(msgs: WaMsg[]): WaPerson[] {
+  const counts = new Map<string, Map<string, number>>();
+  const total = new Map<string, number>();
+  // آخر 4 شهور بس: الموظفين يتنقّلوا بين الفروع.
+  const last = msgs.reduce((x, m) => (m.at > x ? m.at : x), "");
+  const since = last ? new Date(toMs(last) - 120 * 86_400_000).toISOString().slice(0, 19) : "";
+  for (const m of msgs) {
+    if (m.kind === "sys") continue;
+    total.set(m.sender, (total.get(m.sender) ?? 0) + 1);
+    if (m.at < since || m.kind !== "txt" || m.body.length > 60 || QUESTION.test(m.body)) continue;
+    for (const c of branchesIn(m.body)) {
+      const mp = counts.get(m.sender) ?? new Map<string, number>();
+      mp.set(c, (mp.get(c) ?? 0) + 1);
+      counts.set(m.sender, mp);
+    }
+  }
+  return [...total.keys()].map((name) => {
+    const best = [...(counts.get(name) ?? new Map()).entries()].sort((a, b) => b[1] - a[1])[0];
+    return best && best[1] >= 5 ? { wa_name: name, branch_code: best[0], role: "staff" as WaRole } : { wa_name: name, branch_code: null, role: "asker" as WaRole };
+  });
+}
+
+// ===== الحسبة =====
+const toMs = (at: string) => Date.parse(`${at}Z`);
+const hourOf = (at: string) => Number(at.slice(11, 13));
+
+export type WaRequest = {
+  at: string; asker: string; body: string; kind: WaKind;
+  /** من الإدارة (اللي يوصلوه طلبات الزباين). */
+  mgmt: boolean;
+  /** بعد كم دقيقة فرع لقاها («موجود» ولا الوزن) — اللي ما ردوش قبلها ما ينحسبش عليهم. */
+  foundMin: number | null;
+  /** الفروع المطلوب منها ترد (كل الفروع إلا فرع اللي سأل). */
+  expected: string[];
+  /** الفرع ← أول رد: بعد كم دقيقة ومين. */
+  answers: Record<string, { min: number; by: string }>;
+};
+export type WaStat = { asked: number; replied: number; pct: number; median: number | null; under10: number; missed: number };
+export type WaBranchStat = WaStat & { code: string; mgmt: WaStat };
+export type WaPersonStat = { name: string; code: string | null; staffId: string | null; replies: number; median: number | null; under10: number };
+export type WaResult = { requests: WaRequest[]; branches: WaBranchStat[]; people: WaPersonStat[]; outside: number };
+
+const median = (xs: number[]) => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/**
+ * الطلبات (صورة/فيديو قطعة ولا سؤال — اللي يبعتهم ورا بعض في 5 دقايق طلب واحد) في وقت الدوام، ولكل طلب:
+ * كل فرع رد ولا لا في المهلة. الرد: رسالة من موظف فرع (مش سؤال) فيها اسم الفرع، ولا رسالة قصيرة من موظف
+ * تنحسب لفرعه («لا»، «انباع»، الوزن). ردود الموظف على طلب جاء من فرعه ما تنحسبش.
+ */
+export function computeReplies(msgs: WaMsg[], people: WaPerson[], s: WaSettings = WA_DEFAULTS, from?: string, to?: string): WaResult {
+  const who = new Map(people.map((p) => [p.wa_name, p]));
+  const codes = [...new Set(people.filter((p) => p.role === "staff" && p.branch_code).map((p) => p.branch_code!))].sort();
+  const all = msgs.filter((m) => m.kind !== "sys" && who.get(m.sender)?.role !== "ignore").sort((a, b) => a.at.localeCompare(b.at));
+  const inRange = (at: string) => (!from || at >= from) && (!to || at < `${to}T99`);
+  const win = s.window_min * 60_000;
+
+  const reqs: (WaRequest & { last: number; i: number })[] = [];
+  let outside = 0;
+  all.forEach((m, i) => {
+    if (!inRange(m.at)) return;
+    const isReq = m.kind === "img" || m.kind === "vid" || (m.kind === "txt" && QUESTION.test(m.body));
+    if (!isReq) return;
+    const prev = reqs[reqs.length - 1];
+    if (prev && prev.asker === m.sender && toMs(m.at) - prev.last < 5 * 60_000) { prev.last = toMs(m.at); prev.i = i; return; }
+    const h = hourOf(m.at);
+    if (h < s.day_start || h >= s.day_end) { outside++; return; }
+    const own = who.get(m.sender)?.branch_code ?? null;
+    reqs.push({ at: m.at, asker: m.sender, body: m.body, kind: m.kind, mgmt: !!who.get(m.sender)?.mgmt, foundMin: null,
+      expected: codes.filter((c) => c !== own), answers: {}, last: toMs(m.at), i });
+  });
+
+  // كل رد ينحسب لأحدث طلب مفتوح (في المهلة) لسه ما رد عليه الفرع هذا — مش لكل الطلبات اللي قبله.
+  const firstReq = reqs.length ? reqs[0].i : all.length;
+  for (let j = firstReq + 1; j < all.length; j++) {
+    const m = all[j];
+    if (m.kind !== "txt") continue;
+    const p = who.get(m.sender);
+    if (p?.role !== "staff") continue;
+    const named = branchesIn(m.body);
+    if (QUESTION.test(m.body) && !named.length) continue;
+    const bs = named.length ? named : p.branch_code && m.body.length <= 40 ? [p.branch_code] : [];
+    if (!bs.length) continue;
+    const t = toMs(m.at);
+    const found = FOUND.test(m.body) && !NOT_FOUND.test(m.body);
+    for (const code of bs) {
+      const r = [...reqs].reverse().find((x) => x.i < j && t - x.last <= win && x.asker !== m.sender && x.expected.includes(code) && !x.answers[code]);
+      if (!r) continue;
+      const min = Math.max(0, Math.round((t - r.last) / 60_000));
+      r.answers[code] = { min, by: m.sender };
+      if (found && r.foundMin == null) r.foundMin = min;
+    }
+  }
+  /** الفرع مطلوب منه الرد: رد، ولا ما لقاهاش فرع ثاني قبل (لو لقوها قبل ما يرد، ما تنحسبش عليه). */
+  const counts = (r: WaRequest, code: string) => r.expected.includes(code) && (!!r.answers[code] || r.foundMin == null);
+  const statOf = (rs: WaRequest[], code: string): WaStat => {
+    const asked = rs.filter((r) => counts(r, code));
+    const mins = asked.map((r) => r.answers[code]?.min).filter((x): x is number => x != null);
+    return {
+      asked: asked.length, replied: mins.length, missed: asked.length - mins.length,
+      pct: asked.length ? Math.round((mins.length / asked.length) * 100) : 0,
+      median: median(mins), under10: mins.length ? Math.round((mins.filter((x) => x <= 10).length / mins.length) * 100) : 0,
+    };
+  };
+
+  const branches: WaBranchStat[] = codes.map((code) => ({ code, ...statOf(reqs, code), mgmt: statOf(reqs.filter((r) => r.mgmt), code) }));
+  const per = new Map<string, number[]>();
+  for (const r of reqs) for (const a of Object.values(r.answers)) per.set(a.by, [...(per.get(a.by) ?? []), a.min]);
+  const peopleStats: WaPersonStat[] = people.filter((p) => p.role === "staff").map((p) => {
+    const xs = per.get(p.wa_name) ?? [];
+    return { name: p.wa_name, code: p.branch_code, staffId: p.eval_staff_id ?? null, replies: xs.length, median: median(xs),
+      under10: xs.length ? Math.round((xs.filter((x) => x <= 10).length / xs.length) * 100) : 0 };
+  }).sort((a, b) => b.replies - a.replies);
+  return { requests: reqs.map(({ last: _l, i: _i, ...r }) => r), branches, people: peopleStats, outside };
+}
+
+/** «13 د» / «1.5 س». */
+export const fmtMin = (m: number | null | undefined) => (m == null ? "—" : m < 90 ? `${Math.round(m)} د` : `${(m / 60).toFixed(1)} س`);
+/** مستوى الفرع: نسبة الرد ومتوسط الوقت. */
+export const waLevel = (b: { pct: number; median: number | null; asked: number }) =>
+  b.asked < 5 ? "none" : b.pct >= 70 && (b.median ?? 99) <= 15 ? "ok" : b.pct >= 50 ? "amber" : "red";

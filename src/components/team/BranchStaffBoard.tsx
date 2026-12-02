@@ -15,6 +15,8 @@ import { useEntryLag, type EntryStat } from "@/lib/entryLag";
 import { PersonCard, f, loadWeights, notesFor, useStaffNumbers, type M, type Note, type Who } from "@/pages/StaffEval";
 import { branchNotes, useReportOps, type Ops } from "@/components/team/MonthReport";
 import type { Block } from "@/components/team/teamBlocks";
+import { useWaReplies } from "@/components/team/WhatsAppReplies";
+import { fmtMin, waLevel } from "@/lib/waReplies";
 
 type SortKey = "score" | "grams" | "lyd" | "profit" | "price" | "cust" | "card" | "entry" | "issues";
 const SORTS: { key: SortKey; label: string }[] = [
@@ -206,6 +208,8 @@ export default function BranchStaffBoard() {
   const br = useStaffNumbers(period, "branches", "all", weights);
   const entry = useEntryLag(from, to);
   const ops = useReportOps(from, to);
+  // سرعة الرد في قروب الواتساب (لو تحمّل ملف للفترة هذي).
+  const wa = useWaReplies(from, to).result;
   const blocks = staff.team.blocks;
   const avgGrams = staff.who.reduce((a, r) => a + r.m.grams, 0) / (staff.who.length || 1);
 
@@ -287,7 +291,10 @@ export default function BranchStaffBoard() {
             <div className="grid grid-cols-1 gap-3">
               {branches.map((r, i) => {
                 const b = blocks.find((x) => x.code === r.id);
-                const notes = branchNotes(r.m, r.prev, ops.data?.get(r.id), entry.data?.get(r.id), b);
+                const w = wa?.branches.find((x) => x.code === r.id);
+                const notes = [...branchNotes(r.m, r.prev, ops.data?.get(r.id), entry.data?.get(r.id), b),
+                  ...(w && waLevel(w) !== "none" ? [{ tone: (waLevel(w) === "ok" ? "good" : "bad") as Note["tone"],
+                    text: `الواتساب: رد على ${w.pct}% من الطلبات (الإدارة ${w.mgmt.pct}%) · ${fmtMin(w.median)}` }] : [])];
                 const unsold = (b?.lines ?? []).filter((l) => l.person && l.role !== "seller" && (!l.seller || !l.sales?.invoices)).map((l) => l.name);
                 return (
                   <Card key={r.id} id={`rank-b-${r.id}`} className="min-w-0 scroll-mt-24 space-y-2 p-3">

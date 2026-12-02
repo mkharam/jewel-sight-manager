@@ -1,0 +1,288 @@
+// «سرعة الرد» — قروب الواتساب: الإدارة ترفع ملف «تصدير الدردشة» (بدون وسائط)، والصفحة تحسب لكل فرع وكل موظف
+// كم طلب رد عليه وفي كم دقيقة. طلبات الإدارة (عمي محمد، بوي، عمي احمد — اللي يوصلوهم طلبات الزباين) لوحدها.
+// الحسبة في lib/waReplies.ts. الأسماء (مين في أي فرع) تتحدد مرة وحدة تحت.
+import { useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, Loader2, Upload } from "lucide-react";
+import { toast } from "sonner";
+import { unzipSync } from "fflate";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import MonthPicker from "@/components/MonthPicker";
+import { addDays, periodDays, periodLabel, prevMonth, sb, tripoliToday, type Period } from "@/lib/amarsoft";
+import {
+  WA_BRANCHES, WA_DEFAULTS, computeReplies, fmtMin, guessPeople, parseChat, waBranchName, waKey, waLevel,
+  type WaKind, type WaMsg, type WaPerson, type WaResult, type WaRole, type WaSettings, type WaStat,
+} from "@/lib/waReplies";
+
+/** «2026-11-03T14:05:00» بتوقيت طرابلس من timestamptz. */
+const local = (iso: string) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Tripoli", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`;
+};
+
+/** الأسماء والإعدادات. */
+export function useWaSetup() {
+  return useQuery({
+    queryKey: ["wa-setup"],
+    queryFn: async () => {
+      const [p, s, last] = await Promise.all([
+        sb.from("wa_people").select("wa_name, branch_code, role, mgmt, eval_staff_id").order("wa_name"),
+        sb.from("wa_settings").select("day_start, day_end, window_min").maybeSingle(),
+        sb.from("wa_messages").select("at").order("at", { ascending: false }).limit(1).maybeSingle(),
+      ]);
+      return { people: (p.data ?? []) as WaPerson[], settings: (s.data ?? WA_DEFAULTS) as WaSettings, last: (last.data?.at as string | undefined) ?? null };
+    },
+  });
+}
+
+/** الحسبة لفترة [from, to] — null لو ما فيش رسايل محمّلة. */
+export function useWaReplies(from: string, to: string) {
+  const setup = useWaSetup();
+  const msgs = useQuery({
+    queryKey: ["wa-messages", from, to],
+    queryFn: async () => {
+      const out: WaMsg[] = [];
+      // يوم زيادة بعد الفترة: ردود على طلبات آخر يوم.
+      for (let i = 0; ; i += 1000) {
+        const { data, error } = await sb.from("wa_messages").select("at, sender, kind, body")
+          .gte("at", `${from}T00:00:00+02:00`).lt("at", `${addDays(to, 2)}T00:00:00+02:00`).order("at").range(i, i + 999);
+        if (error) throw error;
+        out.push(...((data ?? []) as { at: string; sender: string; kind: WaKind; body: string | null }[]).map((m) => ({ ...m, at: local(m.at), body: m.body ?? "" })));
+        if (!data || data.length < 1000) break;
+      }
+      return out;
+    },
+  });
+  const result = useMemo<WaResult | null>(() => {
+    if (!setup.data || !msgs.data?.length) return null;
+    return computeReplies(msgs.data, setup.data.people, setup.data.settings, from, to);
+  }, [setup.data, msgs.data, from, to]);
+  return { result, loading: setup.isLoading || msgs.isLoading, setup: setup.data };
+}
+
+const LEVEL_CLS = { ok: "text-emerald-600", amber: "text-amber-600", red: "text-red-600", none: "text-muted-foreground" } as const;
+const pctCls = (s: WaStat) => LEVEL_CLS[waLevel(s)];
+
+export default function WhatsAppReplies() {
+  const [period, setPeriod] = useState<Period>(() => { const t = tripoliToday(); return Number(t.slice(8, 10)) <= 10 ? `m:${prevMonth(t.slice(0, 7))}` : "month"; });
+  const { from, to } = periodDays(period);
+  const { result, loading, setup } = useWaReplies(from, to);
+  const [showAll, setShowAll] = useState(false);
+  const missed = useMemo(() => (result?.requests ?? [])
+    .filter((r) => r.expected.some((c) => !r.answers[c] && r.foundMin == null))
+    .sort((a, b) => Number(b.mgmt) - Number(a.mgmt) || b.at.localeCompare(a.at)), [result]);
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-3">
+      <UploadCard last={setup?.last ?? null} />
+
+      <Card className="min-w-0 space-y-2 p-3">
+        <p className="text-sm font-semibold">{periodLabel(period)} <span className="text-xs font-normal text-muted-foreground">({from} → {to})</span></p>
+        <MonthPicker value={period} onChange={setPeriod} />
+      </Card>
+
+      {loading ? <div className="flex justify-center py-10"><Loader2 className="size-6 animate-spin text-primary" /></div>
+        : !result ? <Card className="p-4 text-center text-sm text-muted-foreground">ما فيش رسايل محمّلة في الفترة هذي — ارفع ملف الواتساب فوق.</Card>
+        : (<>
+          <Card className="min-w-0 space-y-2 p-3">
+            <h2 className="font-bold">الفروع</h2>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {result.requests.length} طلب في وقت الدوام ({setup?.settings.day_start}:00–{setup?.settings.day_end}:00)، منهم <b>{result.requests.filter((r) => r.mgmt).length} من الإدارة</b>.
+              {result.outside ? ` ${result.outside} طلب برّا الدوام ما انحسبش.` : ""} الفرع اللي ما ردش ما ينحسبش عليه لو فرع ثاني لقى القطعة قبله.
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] text-sm">
+                <thead>
+                  <tr className="text-[11px] text-muted-foreground">
+                    <th className="py-1 text-right font-normal">الفرع</th>
+                    <th className="px-1 font-semibold" colSpan={2}>طلبات الإدارة</th>
+                    <th className="px-1 font-semibold" colSpan={3}>كل الطلبات</th>
+                    <th className="px-1 font-normal">فوّت</th>
+                  </tr>
+                  <tr className="text-[10px] text-muted-foreground">
+                    <th />
+                    <th className="px-1 font-normal">رد</th><th className="px-1 font-normal">الوقت</th>
+                    <th className="px-1 font-normal">رد</th><th className="px-1 font-normal">الوقت</th><th className="px-1 font-normal">في 10 د</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...result.branches].sort((a, b) => b.pct - a.pct).map((b) => (
+                    <tr key={b.code} className="border-t text-center tabular-nums">
+                      <td className="py-1.5 text-right font-semibold">{b.code} {waBranchName(b.code)}</td>
+                      <td className={`font-bold ${pctCls(b.mgmt)}`}>{b.mgmt.asked ? `${b.mgmt.pct}%` : "—"}<span className="block text-[10px] font-normal text-muted-foreground">{b.mgmt.replied}/{b.mgmt.asked}</span></td>
+                      <td>{fmtMin(b.mgmt.median)}</td>
+                      <td className={`font-bold ${pctCls(b)}`}>{b.pct}%<span className="block text-[10px] font-normal text-muted-foreground">{b.replied}/{b.asked}</span></td>
+                      <td>{fmtMin(b.median)}</td>
+                      <td>{b.under10}%</td>
+                      <td className="text-red-600">{b.missed}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
+          <Card className="min-w-0 space-y-2 p-3">
+            <h2 className="font-bold">الموظفين</h2>
+            <p className="text-xs text-muted-foreground">كم مرة كان هو أول واحد رد من فرعه على طلب، ومتوسط وقته.</p>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-[11px] text-muted-foreground">
+                  <th className="py-1 text-right font-normal">#</th><th className="text-right font-normal">الموظف</th>
+                  <th className="px-1 font-normal">ردود</th><th className="px-1 font-normal">الوقت</th><th className="px-1 font-normal">في 10 د</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.people.map((p, i) => (
+                  <tr key={p.name} className="border-t text-center tabular-nums">
+                    <td className="py-1.5 text-right text-xs text-muted-foreground">{i + 1}</td>
+                    <td className="text-right"><span className="font-semibold">{p.name}</span><span className="block text-[10px] text-muted-foreground">{p.code} {waBranchName(p.code)}</span></td>
+                    <td className={`font-bold ${p.replies === 0 ? "text-red-600" : ""}`}>{p.replies}</td>
+                    <td className={(p.median ?? 0) > 30 ? "text-red-600" : ""}>{fmtMin(p.median)}</td>
+                    <td>{p.replies ? `${p.under10}%` : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+
+          <Card className="min-w-0 space-y-1 p-3">
+            <h2 className="font-bold">طلبات فيها فرع ما ردش ({missed.length})</h2>
+            <p className="text-xs text-muted-foreground">طلبات الإدارة أول. ⭐ = من الإدارة.</p>
+            {(showAll ? missed : missed.slice(0, 25)).map((r) => (
+              <div key={`${r.at}|${r.asker}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t py-1.5 text-sm">
+                <span className="text-xs tabular-nums text-muted-foreground" dir="ltr">{r.at.slice(5, 10).replace("-", "/")} {r.at.slice(11, 16)}</span>
+                <span className="font-semibold">{r.mgmt ? "⭐ " : ""}{r.asker}</span>
+                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{r.kind === "img" ? "📷 صورة" : r.kind === "vid" ? "🎥 فيديو" : r.body}</span>
+                <span className="flex flex-wrap gap-1">
+                  {r.expected.filter((c) => !r.answers[c]).map((c) => <span key={c} className="rounded-full bg-red-100 px-1.5 text-[10px] font-bold text-red-700 dark:bg-red-950/50 dark:text-red-300">{waBranchName(c)}</span>)}
+                </span>
+              </div>
+            ))}
+            {missed.length > 25 && <Button size="sm" variant="ghost" onClick={() => setShowAll(!showAll)}>{showAll ? "أقل" : `الكل (${missed.length})`}</Button>}
+          </Card>
+        </>)}
+
+      {setup && <PeopleCard people={setup.people} settings={setup.settings} />}
+    </div>
+  );
+}
+
+/** رفع ملف التصدير (zip ولا txt): يتقرا في المتصفح ويتخزّن بالدفعات — الرسايل المكررة ما تتكررش. */
+function UploadCard({ last }: { last: string | null }) {
+  const qc = useQueryClient();
+  const ref = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const onFile = async (file: File) => {
+    try {
+      setBusy("نقرا في الملف…");
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let text: string;
+      if (file.name.toLowerCase().endsWith(".zip") || (buf[0] === 0x50 && buf[1] === 0x4b)) {
+        const files = unzipSync(buf, { filter: (f) => f.name.toLowerCase().endsWith(".txt") });
+        const name = Object.keys(files).find((n) => /_chat\.txt$/i.test(n)) ?? Object.keys(files)[0];
+        if (!name) throw new Error("ما لقيتش ملف الدردشة (_chat.txt) جوّا الملف — صدّرها «بدون وسائط»");
+        text = new TextDecoder().decode(files[name]);
+      } else text = new TextDecoder().decode(buf);
+      const msgs = parseChat(text);
+      if (!msgs.length) throw new Error("الملف ما فيهش رسايل واتساب — تأكد إنه «تصدير الدردشة»");
+      const people = guessPeople(msgs);
+      let inserted = 0;
+      for (let i = 0; i < msgs.length; i += 1500) {
+        setBusy(`نحمّل… ${Math.min(i + 1500, msgs.length)} من ${msgs.length}`);
+        const rows = msgs.slice(i, i + 1500).map((m) => ({ at: m.at, sender: m.sender, kind: m.kind, body: m.body.slice(0, 300), key: waKey(m) }));
+        const { data, error } = await sb.rpc("wa_ingest", { p_rows: rows, p_people: i === 0 ? people : [] });
+        if (error) throw error;
+        inserted += (data as { inserted: number }).inserted;
+      }
+      toast.success(`تحمّل: ${inserted} رسالة جديدة (من ${msgs[0].at.slice(0, 10)} لـ ${msgs[msgs.length - 1].at.slice(0, 10)})`);
+      qc.invalidateQueries({ queryKey: ["wa-setup"] }); qc.invalidateQueries({ queryKey: ["wa-messages"] });
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(null);
+      if (ref.current) ref.current.value = "";
+    }
+  };
+  return (
+    <Card className="space-y-2 p-3">
+      <h2 className="font-bold">سرعة الرد في قروب الواتساب</h2>
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        من الواتساب: القروب ← اسم القروب ← «تصدير الدردشة» ← <b>«بدون وسائط»</b>، وارفع الملف هنا (كل أسبوع ولا آخر الشهر). الرسايل اللي تحمّلت قبل ما تتكررش.
+        الطلب: صورة قطعة ولا سؤال («وين موجود؟»). الرد: رسالة من موظف فيها اسم فرعه ولا رد قصير («لا»، الوزن، «انباع»).
+      </p>
+      <input ref={ref} type="file" accept=".zip,.txt,text/plain,application/zip" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button disabled={!!busy} onClick={() => ref.current?.click()}>{busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}{busy ?? "ارفع ملف الواتساب"}</Button>
+        <span className="text-xs text-muted-foreground">{last ? `آخر رسالة محمّلة: ${local(last).replace("T", " ").slice(0, 16)}` : "ما تحمّل حتى ملف لين توا"}</span>
+      </div>
+    </Card>
+  );
+}
+
+const ROLE_LABEL: Record<WaRole, string> = { staff: "موظف فرع", asker: "يسأل (مش فرع)", ignore: "تجاهل" };
+
+/** الأسماء: كل اسم في الواتساب ← فرعه ودوره، ولو طلباته طلبات إدارة. وساعات الدوام. */
+function PeopleCard({ people, settings }: { people: WaPerson[]; settings: WaSettings }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const save = useMutation({
+    mutationFn: async (p: WaPerson) => {
+      const { error } = await sb.from("wa_people").update({ branch_code: p.branch_code, role: p.role, mgmt: !!p.mgmt, updated_at: new Date().toISOString() }).eq("wa_name", p.wa_name);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["wa-setup"] }),
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const [hours, setHours] = useState(settings);
+  const saveHours = useMutation({
+    mutationFn: async () => {
+      const { error } = await sb.from("wa_settings").update(hours).eq("id", true);
+      if (error) throw error;
+    },
+    onSuccess: () => { toast.success("اتحفظ"); qc.invalidateQueries({ queryKey: ["wa-setup"] }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const order = (p: WaPerson) => (p.role === "staff" ? 0 : p.mgmt ? 1 : p.role === "asker" ? 2 : 3);
+  return (
+    <Card className="min-w-0 p-3">
+      <button type="button" className="flex w-full items-center justify-between text-right" onClick={() => setOpen(!open)}>
+        <span className="font-bold">الأسماء وساعات الدوام <span className="text-xs font-normal text-muted-foreground">({people.length} اسم)</span></span>
+        <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="mt-2 space-y-3">
+          <p className="text-xs text-muted-foreground">
+            <b>موظف فرع</b>: ردوده تنحسب لفرعه. <b>يسأل</b>: يبعت طلبات بس. علّم <b>طلبات إدارة</b> على اللي يوصلوه طلبات الزباين (عمي محمد، بوي، عمي احمد) — تنحسب لوحدها.
+          </p>
+          <div className="divide-y">
+            {[...people].sort((a, b) => order(a) - order(b) || (a.branch_code ?? "").localeCompare(b.branch_code ?? "")).map((p) => (
+              <div key={p.wa_name} className="flex flex-wrap items-center gap-2 py-1.5 text-sm">
+                <span className="min-w-[8rem] flex-1 truncate font-semibold">{p.wa_name}</span>
+                <select value={p.role} onChange={(e) => save.mutate({ ...p, role: e.target.value as WaRole })} className="h-8 rounded-md border border-input bg-background px-1 text-xs">
+                  {(Object.keys(ROLE_LABEL) as WaRole[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+                </select>
+                <select value={p.branch_code ?? ""} disabled={p.role !== "staff"} onChange={(e) => save.mutate({ ...p, branch_code: e.target.value || null })} className="h-8 rounded-md border border-input bg-background px-1 text-xs disabled:opacity-40">
+                  <option value="">—</option>
+                  {WA_BRANCHES.map((b) => <option key={b.code} value={b.code}>{b.code} {b.name}</option>)}
+                </select>
+                <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="size-4" checked={!!p.mgmt} onChange={(e) => save.mutate({ ...p, mgmt: e.target.checked })} />طلبات إدارة</label>
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-3 gap-2 border-t pt-2 text-xs">
+            <label>الدوام من (ساعة)<Input type="number" min={0} max={23} value={hours.day_start} onChange={(e) => setHours({ ...hours, day_start: Number(e.target.value) })} className="h-9" /></label>
+            <label>لين (ساعة)<Input type="number" min={1} max={24} value={hours.day_end} onChange={(e) => setHours({ ...hours, day_end: Number(e.target.value) })} className="h-9" /></label>
+            <label>مهلة الرد (دقيقة)<Input type="number" min={10} max={1440} value={hours.window_min} onChange={(e) => setHours({ ...hours, window_min: Number(e.target.value) })} className="h-9" /></label>
+            <Button size="sm" className="col-span-3" disabled={saveHours.isPending} onClick={() => saveHours.mutate()}>حفظ ساعات الدوام</Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}

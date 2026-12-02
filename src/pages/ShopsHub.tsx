@@ -4,7 +4,7 @@
 //  • المقارنة: الفروع مقارنة بالفترة اللي قبلها، التنبيهات، يوم بيوم، العيارات، أحسن البائعين، المخزون.
 //  • ترتيب الفروع: كل فرع بنقاطه وتحته موظفينه بنقاطهم، وترتيب بأي مقياس.
 //  • كل فرع: الفروع، والضغط على فرع يفتح صفحته الكاملة (/branches/:code).
-//  • الفواتير، الممسوح والمعدّل، التسجيل (الفواتير تتسجّل وقت البيع ولا بعدين)، والبيع من التطبيق.
+//  • الفواتير، الممسوح والمعدّل، التسجيل (الفواتير تتسجّل وقت البيع ولا بعدين)، سرعة الرد في قروب الواتساب، والبيع من التطبيق.
 // الروابط القديمة (/amarsoft?tab=…، /reports، /pos-sales…) تفتح على خانتها هنا (راجع App.tsx).
 import { lazy } from "react";
 import { Link } from "react-router-dom";
@@ -20,6 +20,7 @@ const BranchStaffBoard = lazy(() => import("@/components/team/BranchStaffBoard")
 const PosSales = lazy(() => import("@/pages/PosSales"));
 const Sales = lazy(() => import("@/pages/Sales"));
 const EntryLag = lazy(() => import("@/components/amarsoft/EntryLag"));
+const WhatsAppReplies = lazy(() => import("@/components/team/WhatsAppReplies"));
 const LateEntryNote = lazy(() => import("@/components/amarsoft/EntryLag").then((m) => ({ default: m.LateEntryNote })));
 
 const TABS: PageTab[] = [
@@ -37,6 +38,8 @@ const TABS: PageTab[] = [
     hint: "الفواتير اللي انمسحت ولا تعدّلت بعد ما تسجلت." },
   { key: "entry", label: "التسجيل", render: () => <EntryLag />,
     hint: "كل فرع: قداش من فواتيره تسجّلت في أمارسوفت وقت البيع، وقداش تسجّلت بعدين من الورق." },
+  { key: "replies", label: "سرعة الرد", render: () => <WhatsAppReplies />,
+    hint: "قروب الواتساب: كل فرع وكل موظف كم طلب رد عليه وفي كم دقيقة — ارفع ملف «تصدير الدردشة»." },
   { key: "appsales", label: "البيع من التطبيق", render: () => <Sales />,
     hint: "المبيعات المسجّلة من داخل التطبيق (زر «بيع» في صفحة القطعة)." },
 ];
