@@ -52,7 +52,7 @@ describe("قروب الواتساب", () => {
   });
 
   it("كل فرع: رد ولا لا، وبعد كم دقيقة من آخر صورة", () => {
-    expect(r.requests[0].answers["01"]).toEqual({ min: 5, by: "مهيمن" });
+    expect(r.requests[0].answers["01"]).toMatchObject({ min: 5, by: "مهيمن", verdict: "no" });
     expect(r.requests[0].answers["02"].min).toBe(12);
     expect(r.requests[0].answers["03"].min).toBe(40);
     // النوفليين ما ردش على الأول، ورد على الثاني (عمي احمد — طلب إدارة برضو).
@@ -75,6 +75,12 @@ describe("قروب الواتساب", () => {
     // حي الأندلس: الطلب الثالث ما ينحسبش عليه.
     expect(b("01").asked).toBe(2);
     expect(b("03").replied).toBe(2);
+  });
+
+  it("نوع الرد، واللي يطلبوا", () => {
+    expect(r.requests[1].answers["05"].verdict).toBe("found");
+    const um = r.askers.find((a) => a.name === "Uncle Mohamed")!;
+    expect(um).toMatchObject({ mgmt: true, requests: 2, closed: 1, firstMedian: 4.5 });
   });
 
   it("الموظفين: كم رد ومتوسط وقته", () => {

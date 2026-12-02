@@ -13,7 +13,7 @@ import MonthPicker from "@/components/MonthPicker";
 import { addDays, periodDays, periodLabel, prevMonth, sb, tripoliToday, type Period } from "@/lib/amarsoft";
 import {
   WA_BRANCHES, WA_DEFAULTS, computeReplies, fmtMin, guessPeople, parseChat, waBranchName, waKey, waLevel,
-  type WaKind, type WaMsg, type WaPerson, type WaResult, type WaRole, type WaSettings, type WaStat,
+  VERDICT_LABEL, type WaKind, type WaMsg, type WaPerson, type WaRequest, type WaResult, type WaRole, type WaSettings, type WaStat, type WaVerdict,
 } from "@/lib/waReplies";
 
 /** «2026-11-03T14:05:00» بتوقيت طرابلس من timestamptz. */
@@ -71,10 +71,6 @@ export default function WhatsAppReplies() {
   const [period, setPeriod] = useState<Period>(() => { const t = tripoliToday(); return Number(t.slice(8, 10)) <= 10 ? `m:${prevMonth(t.slice(0, 7))}` : "month"; });
   const { from, to } = periodDays(period);
   const { result, loading, setup } = useWaReplies(from, to);
-  const [showAll, setShowAll] = useState(false);
-  const missed = useMemo(() => (result?.requests ?? [])
-    .filter((r) => r.foundMin == null && r.closedMin == null && r.expected.some((c) => !r.answers[c]))
-    .sort((a, b) => Number(b.mgmt) - Number(a.mgmt) || b.at.localeCompare(a.at)), [result]);
 
   const summary = useMemo(() => (result ? waSummary(result, periodLabel(period)) : null), [result, period]);
   return (
@@ -146,11 +142,13 @@ export default function WhatsAppReplies() {
           <Card className="min-w-0 space-y-2 p-3">
             <h2 className="font-bold">الموظفين</h2>
             <p className="text-xs text-muted-foreground">كم مرة كان هو أول واحد رد من فرعه على طلب، ومتوسط وقته.</p>
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[480px] text-sm">
               <thead>
                 <tr className="text-[11px] text-muted-foreground">
                   <th className="py-1 text-right font-normal">#</th><th className="text-right font-normal">الموظف</th>
                   <th className="px-1 font-normal">ردود</th><th className="px-1 font-normal">الوقت</th><th className="px-1 font-normal">في 10 د</th>
+                  <th className="px-1 font-normal">موجود</th><th className="px-1 font-normal">مش موجود</th><th className="px-1 font-normal">انباع</th>
                 </tr>
               </thead>
               <tbody>
@@ -161,27 +159,18 @@ export default function WhatsAppReplies() {
                     <td className={`font-bold ${p.replies === 0 ? "text-red-600" : ""}`}>{p.replies}</td>
                     <td className={(p.median ?? 0) > 30 ? "text-red-600" : ""}>{fmtMin(p.median)}</td>
                     <td>{p.replies ? `${p.under10}%` : "—"}</td>
+                    <td className="text-emerald-600">{p.found || "—"}</td>
+                    <td>{p.no || "—"}</td>
+                    <td className="text-amber-600">{p.sold || "—"}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            </div>
           </Card>
 
-          <Card className="min-w-0 space-y-1 p-3">
-            <h2 className="font-bold">طلبات فيها فرع ما ردش ({missed.length})</h2>
-            <p className="text-xs text-muted-foreground">طلبات الإدارة أول. ⭐ = من الإدارة.</p>
-            {(showAll ? missed : missed.slice(0, 25)).map((r) => (
-              <div key={`${r.at}|${r.asker}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t py-1.5 text-sm">
-                <span className="text-xs tabular-nums text-muted-foreground" dir="ltr">{r.at.slice(5, 10).replace("-", "/")} {r.at.slice(11, 16)}</span>
-                <span className="font-semibold">{r.mgmt ? "⭐ " : ""}{r.asker}</span>
-                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{r.kind === "img" ? "📷 صورة" : r.kind === "vid" ? "🎥 فيديو" : r.body}</span>
-                <span className="flex flex-wrap gap-1">
-                  {r.expected.filter((c) => !r.answers[c]).map((c) => <span key={c} className="rounded-full bg-red-100 px-1.5 text-[10px] font-bold text-red-700 dark:bg-red-950/50 dark:text-red-300">{waBranchName(c)}</span>)}
-                </span>
-              </div>
-            ))}
-            {missed.length > 25 && <Button size="sm" variant="ghost" onClick={() => setShowAll(!showAll)}>{showAll ? "أقل" : `الكل (${missed.length})`}</Button>}
-          </Card>
+          <AskersCard result={result} />
+          <RequestsCard result={result} />
         </>)}
 
       {setup && <PeopleCard people={setup.people} settings={setup.settings} />}
@@ -321,6 +310,11 @@ export function waSummary(r: WaResult, label: string) {
     lines.push(slow.length ? `فروع بطيئة في الرد (أكثر من ربع ساعة): ${slow.map((b) => `${waBranchName(b.code)} ${fmtMin(b.median)}`).join("، ")}.`
       : "لما الفروع ترد، ترد بسرعة (أقل من ربع ساعة) — المشكلة في الطلبات اللي ما يردوش عليها أصلاً.");
   }
+  const foundN = r.requests.filter((x) => Object.values(x.answers).some((a) => a.verdict === "found")).length;
+  const noneN = r.requests.filter((x) => !Object.keys(x.answers).length).length;
+  if (r.requests.length) lines.push(`القطعة لقوها في فرع في ${foundN} طلب (${Math.round((foundN / r.requests.length) * 100)}%)، و${noneN} طلب ما رد عليه حتى فرع.`);
+  const mg = r.askers.filter((a) => a.mgmt);
+  if (mg.length) lines.push(`الإدارة: ${mg.map((a) => `${a.name} ${a.requests} طلب (تقضى ${a.fullPct}%${a.none ? `، ${a.none} بلا رد` : ""})`).join("، ")}.`);
   const active = r.people.filter((p) => p.replies > 0);
   if (active.length) {
     const top = active[0];
@@ -331,4 +325,114 @@ export function waSummary(r: WaResult, label: string) {
   const silent = r.people.filter((p) => p.replies <= 2).map((p) => p.name);
   if (silent.length) lines.push(`ما يردوش تقريباً (ردّين ولا أقل): ${silent.join("، ")}.`);
   return { lines, text: [`سرعة الرد في قروب الواتساب — ${label}`, ...lines.map((l) => `• ${l}`)].join("\n") };
+}
+
+/** اللي يطلبوا: الإدارة (⭐) وغيرهم — كم طلب، كم لقوه، كم انباع، كم ما حد رد، وأول رد بعد كم. */
+function AskersCard({ result }: { result: WaResult }) {
+  return (
+    <Card className="min-w-0 space-y-2 p-3">
+      <h2 className="font-bold">اللي يطلبوا</h2>
+      <p className="text-xs text-muted-foreground">⭐ = الإدارة (يوصلوهم طلبات الزباين). «تقضى»: لقوها، ولا الكل ردوا، ولا اللي طلب قفّله.</p>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[480px] text-sm">
+          <thead>
+            <tr className="text-[11px] text-muted-foreground">
+              <th className="py-1 text-right font-normal">اللي طلب</th><th className="px-1 font-normal">طلبات</th><th className="px-1 font-normal">لقوها</th>
+              <th className="px-1 font-normal">انباعت</th><th className="px-1 font-normal">ما حد رد</th><th className="px-1 font-normal">أول رد</th><th className="px-1 font-normal">تقضى</th>
+            </tr>
+          </thead>
+          <tbody>
+            {result.askers.map((a) => (
+              <tr key={a.name} className={`border-t text-center tabular-nums ${a.mgmt ? "bg-primary/5" : ""}`}>
+                <td className="py-1.5 text-right"><span className="font-semibold">{a.mgmt ? "⭐ " : ""}{a.name}</span>{a.code && <span className="block text-[10px] text-muted-foreground">{waBranchName(a.code)}</span>}</td>
+                <td className="font-bold">{a.requests}</td>
+                <td className="text-emerald-600">{a.found}</td>
+                <td className="text-amber-600">{a.sold || "—"}</td>
+                <td className={a.none ? "font-bold text-red-600" : ""}>{a.none || "—"}</td>
+                <td>{fmtMin(a.firstMedian)}</td>
+                <td className={a.fullPct >= 70 ? "text-emerald-600" : a.fullPct < 50 ? "text-red-600" : "text-amber-600"}>{a.fullPct}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+const VERDICT_CLS: Record<WaVerdict, string> = {
+  found: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300",
+  sold: "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
+  no: "bg-muted text-foreground",
+  other: "bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300",
+};
+type ReqFilter = "all" | "mgmt" | "open" | "found" | "none";
+const FILTERS: [ReqFilter, string][] = [["all", "الكل"], ["mgmt", "⭐ الإدارة"], ["open", "ما تقضاش"], ["found", "لقوها"], ["none", "ما حد رد"]];
+
+/** كل طلب: مين طلب وإمتى، وكل فرع شن رد (موجود / مش موجود / انباع) ومين وبعد كم — ولا ما ردش. */
+function RequestsCard({ result }: { result: WaResult }) {
+  const [filter, setFilter] = useState<ReqFilter>("all");
+  const [asker, setAsker] = useState("");
+  const [limit, setLimit] = useState(30);
+  const [open, setOpen] = useState<string | null>(null);
+  const done = (r: WaRequest) => r.foundMin != null || r.closedMin != null || r.expected.every((c) => r.answers[c]);
+  const list = useMemo(() => result.requests.filter((r) => (!asker || r.asker === asker) && (
+    filter === "all" || (filter === "mgmt" && r.mgmt) || (filter === "open" && !done(r))
+    || (filter === "found" && Object.values(r.answers).some((a) => a.verdict === "found")) || (filter === "none" && !Object.keys(r.answers).length)
+  )).sort((a, b) => b.at.localeCompare(a.at)), [result, filter, asker]);
+  const chip = (on: boolean) => `rounded-full border px-2.5 py-1 text-xs font-semibold ${on ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`;
+  return (
+    <Card className="min-w-0 space-y-2 p-3">
+      <h2 className="font-bold">كل الطلبات ({list.length})</h2>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {FILTERS.map(([k, l]) => <button key={k} type="button" className={chip(filter === k)} onClick={() => { setFilter(k); setLimit(30); }}>{l}</button>)}
+        <select value={asker} onChange={(e) => { setAsker(e.target.value); setLimit(30); }} className="h-8 rounded-md border border-input bg-background px-1 text-xs">
+          <option value="">كل اللي طلبوا</option>
+          {result.askers.map((a) => <option key={a.name} value={a.name}>{a.mgmt ? "⭐ " : ""}{a.name} ({a.requests})</option>)}
+        </select>
+      </div>
+      <p className="text-xs text-muted-foreground">اضغط على أي طلب تشوف كل فرع شن رد.</p>
+      {list.slice(0, limit).map((r) => {
+        const key = `${r.at}|${r.asker}`;
+        const isOpen = open === key;
+        const found = Object.values(r.answers).find((a) => a.verdict === "found");
+        const status = found ? `✅ موجود في ${waBranchName(Object.entries(r.answers).find(([, a]) => a === found)![0])}`
+          : r.closedMin != null ? "✔️ قفّله" : done(r) ? "☑️ الكل ردوا" : !Object.keys(r.answers).length ? "❌ ما حد رد" : "⏳ ما تقضاش";
+        return (
+          <div key={key} className="border-t">
+            <button type="button" onClick={() => setOpen(isOpen ? null : key)} className="flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-right text-sm active:bg-muted/40">
+              <span className="text-xs tabular-nums text-muted-foreground" dir="ltr">{r.at.slice(5, 10).replace("-", "/")} {r.at.slice(11, 16)}</span>
+              <span className="font-semibold">{r.mgmt ? "⭐ " : ""}{r.asker}</span>
+              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{r.kind === "img" ? "📷 صورة" : r.kind === "vid" ? "🎥 فيديو" : r.body}</span>
+              <span className="text-xs font-semibold">{status}</span>
+            </button>
+            {isOpen && (
+              <div className="mb-2 space-y-1 rounded-lg bg-muted/30 p-2">
+                {r.kind === "txt" && <p className="whitespace-pre-wrap text-xs">«{r.body}»</p>}
+                {r.expected.map((c) => {
+                  const a = r.answers[c];
+                  return (
+                    <div key={c} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+                      <span className="w-24 shrink-0 font-semibold">{waBranchName(c)}</span>
+                      {a ? (<>
+                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${VERDICT_CLS[a.verdict]}`}>{VERDICT_LABEL[a.verdict]}</span>
+                        <span className="text-xs">{a.by} · بعد {fmtMin(a.min)}</span>
+                        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">«{a.text}»</span>
+                      </>) : (
+                        <span className={`text-xs font-semibold ${found || r.closedMin != null ? "text-muted-foreground" : "text-red-600"}`}>
+                          {found || r.closedMin != null ? "ما ردش — تمام، الموضوع تقضى" : "❌ ما ردش"}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+                {r.closedMin != null && <p className="text-xs text-muted-foreground">{r.asker} قفّله بعد {fmtMin(r.closedMin)}{r.closedBy ? `: «${r.closedBy}»` : ""}</p>}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {list.length > limit && <Button size="sm" variant="ghost" onClick={() => setLimit(limit + 50)}>اعرض أكثر ({list.length - limit} باقي)</Button>}
+    </Card>
+  );
 }

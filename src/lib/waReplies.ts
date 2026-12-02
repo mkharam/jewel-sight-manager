@@ -38,6 +38,7 @@ const IOS = /^\[(\d{1,2})[/.](\d{1,2})[/.](\d{2,4}),? (\d{1,2}):(\d{2})(?::(\d{2
 const ANDROID = /^(\d{1,2})[/.](\d{1,2})[/.](\d{2,4}),? (\d{1,2}):(\d{2})(?::(\d{2}))? ?([AaPp]\.?[Mm]\.?|ص|م)? [-–] ([^:]+?): ?(.*)$/;
 
 function kindOf(body: string): WaKind {
+  if (/^(This message was deleted|You deleted this message|تم حذف هذه الرسالة|حذفت هذه الرسالة)\.?$/i.test(body)) return "sys";
   if (/image omitted|صورة محذوفة|<Media omitted>|الوسائط محذوفة|<الوسائط محذوفة>/i.test(body)) return "img";
   if (/video omitted|فيديو محذوف/i.test(body)) return "vid";
   if (/audio omitted|صوت محذوف|مقطع صوتي/i.test(body)) return "aud";
@@ -111,13 +112,28 @@ export type WaRequest = {
   closedMin: number | null;
   /** الفروع المطلوب منها ترد (كل الفروع إلا فرع اللي سأل). */
   expected: string[];
-  /** الفرع ← أول رد: بعد كم دقيقة ومين. */
-  answers: Record<string, { min: number; by: string }>;
+  /** الفرع ← أول رد: بعد كم دقيقة، مين، شن قال، ونوع الرد. */
+  answers: Record<string, WaAnswer>;
+  /** الوقت اللي سأل قفّله فيه (لو قفّله). */
+  closedBy?: string;
 };
+/** نوع الرد: موجود (ولا الوزن) / انباع / مش موجود / رد ثاني. */
+export type WaVerdict = "found" | "sold" | "no" | "other";
+export type WaAnswer = { min: number; by: string; text: string; at: string; verdict: WaVerdict };
+export const VERDICT_LABEL: Record<WaVerdict, string> = { found: "موجود", sold: "انباع", no: "مش موجود", other: "رد" };
+const SOLD = /انباع|انبا+ع|مباع|تم البيع|بيعت/;
+export function verdictOf(t: string): WaVerdict {
+  if (SOLD.test(t)) return "sold";
+  if (FOUND.test(t) && !NOT_FOUND.test(t)) return "found";
+  if (NOT_FOUND.test(t)) return "no";
+  return "other";
+}
+/** اللي يطلبوا (الإدارة وغيرهم): كم طلب، كم لقوه، كم ما حد رد عليه، ومتوسط أول رد. */
+export type WaAskerStat = { name: string; mgmt: boolean; code: string | null; requests: number; found: number; sold: number; none: number; closed: number; firstMedian: number | null; fullPct: number };
 export type WaStat = { asked: number; replied: number; pct: number; median: number | null; under10: number; missed: number };
 export type WaBranchStat = WaStat & { code: string; mgmt: WaStat };
-export type WaPersonStat = { name: string; code: string | null; staffId: string | null; replies: number; median: number | null; under10: number };
-export type WaResult = { requests: WaRequest[]; branches: WaBranchStat[]; people: WaPersonStat[]; outside: number };
+export type WaPersonStat = { name: string; code: string | null; staffId: string | null; replies: number; median: number | null; under10: number; found: number; no: number; sold: number };
+export type WaResult = { requests: WaRequest[]; branches: WaBranchStat[]; people: WaPersonStat[]; askers: WaAskerStat[]; outside: number };
 
 const median = (xs: number[]) => {
   if (!xs.length) return null;
@@ -162,21 +178,23 @@ export function computeReplies(msgs: WaMsg[], people: WaPerson[], s: WaSettings 
     if (m.body.length <= 40 && CLOSED.test(m.body.trim())) {
       const t0 = toMs(m.at);
       const r = [...reqs].reverse().find((x) => x.i < j && x.asker === m.sender && t0 - x.last <= win && x.closedMin == null);
-      if (r) { r.closedMin = Math.max(0, Math.round((t0 - r.last) / 60_000)); continue; }
+      if (r) { r.closedMin = Math.max(0, Math.round((t0 - r.last) / 60_000)); r.closedBy = m.body.trim(); continue; }
     }
     const p = who.get(m.sender);
     if (p?.role !== "staff") continue;
     const named = branchesIn(m.body);
     if (QUESTION.test(m.body) && !named.length) continue;
-    const bs = named.length ? named : p.branch_code && m.body.length <= 40 ? [p.branch_code] : [];
-    if (!bs.length) continue;
+    // الرد ينحسب لفرع الموظف بس: لو كتب اسم فرع ثاني («النوفليين هادي» = القطعة متاع النوفليين) مش رد منهم.
+    if (!p.branch_code || (named.length && !named.includes(p.branch_code)) || (!named.length && m.body.length > 40)) continue;
+    const bs = [p.branch_code];
     const t = toMs(m.at);
-    const found = FOUND.test(m.body) && !NOT_FOUND.test(m.body);
+    const verdict = verdictOf(m.body);
+    const found = verdict === "found";
     for (const code of bs) {
       const r = [...reqs].reverse().find((x) => x.i < j && t - x.last <= win && x.asker !== m.sender && x.expected.includes(code) && !x.answers[code]);
       if (!r) continue;
       const min = Math.max(0, Math.round((t - r.last) / 60_000));
-      r.answers[code] = { min, by: m.sender };
+      r.answers[code] = { min, by: m.sender, text: m.body, at: m.at, verdict };
       if (found && r.foundMin == null) r.foundMin = min;
     }
   }
@@ -193,14 +211,30 @@ export function computeReplies(msgs: WaMsg[], people: WaPerson[], s: WaSettings 
   };
 
   const branches: WaBranchStat[] = codes.map((code) => ({ code, ...statOf(reqs, code), mgmt: statOf(reqs.filter((r) => r.mgmt), code) }));
-  const per = new Map<string, number[]>();
-  for (const r of reqs) for (const a of Object.values(r.answers)) per.set(a.by, [...(per.get(a.by) ?? []), a.min]);
+  const per = new Map<string, WaAnswer[]>();
+  for (const r of reqs) for (const a of Object.values(r.answers)) per.set(a.by, [...(per.get(a.by) ?? []), a]);
   const peopleStats: WaPersonStat[] = people.filter((p) => p.role === "staff").map((p) => {
-    const xs = per.get(p.wa_name) ?? [];
+    const as = per.get(p.wa_name) ?? [];
+    const xs = as.map((a) => a.min);
     return { name: p.wa_name, code: p.branch_code, staffId: p.eval_staff_id ?? null, replies: xs.length, median: median(xs),
-      under10: xs.length ? Math.round((xs.filter((x) => x <= 10).length / xs.length) * 100) : 0 };
+      under10: xs.length ? Math.round((xs.filter((x) => x <= 10).length / xs.length) * 100) : 0,
+      found: as.filter((a) => a.verdict === "found").length, no: as.filter((a) => a.verdict === "no").length, sold: as.filter((a) => a.verdict === "sold").length };
   }).sort((a, b) => b.replies - a.replies);
-  return { requests: reqs.map(({ last: _l, i: _i, ...r }) => r), branches, people: peopleStats, outside };
+  const byAsker = new Map<string, typeof reqs>();
+  for (const r of reqs) byAsker.set(r.asker, [...(byAsker.get(r.asker) ?? []), r]);
+  const askers: WaAskerStat[] = [...byAsker.entries()].map(([name, rs]) => {
+    const firsts = rs.map((r) => Math.min(...Object.values(r.answers).map((a) => a.min))).filter(Number.isFinite);
+    const full = rs.filter((r) => r.foundMin != null || r.closedMin != null || r.expected.every((c) => r.answers[c])).length;
+    return {
+      name, mgmt: rs.some((r) => r.mgmt), code: who.get(name)?.branch_code ?? null, requests: rs.length,
+      found: rs.filter((r) => Object.values(r.answers).some((a) => a.verdict === "found")).length,
+      sold: rs.filter((r) => Object.values(r.answers).some((a) => a.verdict === "sold")).length,
+      none: rs.filter((r) => !Object.keys(r.answers).length).length,
+      closed: rs.filter((r) => r.closedMin != null).length,
+      firstMedian: median(firsts), fullPct: Math.round((full / rs.length) * 100),
+    };
+  }).sort((a, b) => Number(b.mgmt) - Number(a.mgmt) || b.requests - a.requests);
+  return { requests: reqs.map(({ last: _l, i: _i, ...r }) => r), branches, people: peopleStats, askers, outside };
 }
 
 /** «13 د» / «1.5 س». */
