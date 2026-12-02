@@ -12,6 +12,10 @@ const ios = [
   "[1/11/2026, 4:00:00 PM] Ahme Unkel: وين موجود هادا؟",
   "[1/11/2026, 4:03:00 PM] Emhamed: نوفليين 12.40 جرام",
   "[1/11/2026, 4:30:00 PM] مهيمن: حي الاندلس لا",
+  // طلب ثالث: الجرابة ردت، واللي سأل قال «تم» → الباقيين تمام.
+  "[1/11/2026, 6:00:00 PM] Uncle Mohamed: \u200eimage omitted",
+  "[1/11/2026, 6:04:00 PM] Ahme Unkel: الجرابة لا",
+  "[1/11/2026, 6:10:00 PM] Uncle Mohamed: تم شكرا",
   // برّا الدوام: ما ينحسبش.
   "[1/11/2026, 11:30:00 PM] Uncle Mohamed: وين هادا؟",
   "سطر ثاني لنفس الرسالة",
@@ -28,10 +32,10 @@ const people: WaPerson[] = [
 describe("قروب الواتساب", () => {
   const msgs = parseChat(ios);
   it("يقرا آيفون: الوقت، الاسم بلا ~، النوع، والسطور الزايدة", () => {
-    expect(msgs).toHaveLength(9);
+    expect(msgs).toHaveLength(12);
     expect(msgs[0]).toMatchObject({ at: "2026-11-01T14:00:00", sender: "Uncle Mohamed", kind: "img" });
     expect(msgs[3].sender).toBe("مالك دومه");
-    expect(msgs[8].body).toContain("سطر ثاني");
+    expect(msgs[11].body).toContain("سطر ثاني");
   });
 
   it("يقرا أندرويد بـ 24 ساعة", () => {
@@ -43,7 +47,7 @@ describe("قروب الواتساب", () => {
   const b = (c: string) => r.branches.find((x) => x.code === c)!;
 
   it("الصور ورا بعض طلب واحد، وبرّا الدوام ما ينحسبش", () => {
-    expect(r.requests).toHaveLength(2);
+    expect(r.requests).toHaveLength(3);
     expect(r.outside).toBe(1);
   });
 
@@ -64,6 +68,13 @@ describe("قروب الواتساب", () => {
     // القادسية ما ردتش، لكن النوفليين لقاها قبل → ما تنحسبش عليها.
     expect(b("02").asked).toBe(1);
     expect(b("01")).toMatchObject({ asked: 2, replied: 2 });
+  });
+
+  it("اللي سأل قال «تم»: الفروع اللي ما ردتش ما تنحسبش عليها", () => {
+    expect(r.requests[2].closedMin).toBe(10);
+    // حي الأندلس: الطلب الثالث ما ينحسبش عليه.
+    expect(b("01").asked).toBe(2);
+    expect(b("03").replied).toBe(2);
   });
 
   it("الموظفين: كم رد ومتوسط وقته", () => {

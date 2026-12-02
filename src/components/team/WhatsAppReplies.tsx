@@ -73,7 +73,7 @@ export default function WhatsAppReplies() {
   const { result, loading, setup } = useWaReplies(from, to);
   const [showAll, setShowAll] = useState(false);
   const missed = useMemo(() => (result?.requests ?? [])
-    .filter((r) => r.expected.some((c) => !r.answers[c] && r.foundMin == null))
+    .filter((r) => r.foundMin == null && r.closedMin == null && r.expected.some((c) => !r.answers[c]))
     .sort((a, b) => Number(b.mgmt) - Number(a.mgmt) || b.at.localeCompare(a.at)), [result]);
 
   return (
@@ -92,7 +92,7 @@ export default function WhatsAppReplies() {
             <h2 className="font-bold">الفروع</h2>
             <p className="text-xs leading-relaxed text-muted-foreground">
               {result.requests.length} طلب في وقت الدوام ({setup?.settings.day_start}:00–{setup?.settings.day_end}:00)، منهم <b>{result.requests.filter((r) => r.mgmt).length} من الإدارة</b>.
-              {result.outside ? ` ${result.outside} طلب برّا الدوام ما انحسبش.` : ""} الفرع اللي ما ردش ما ينحسبش عليه لو فرع ثاني لقى القطعة قبله.
+              {result.outside ? ` ${result.outside} طلب برّا الدوام ما انحسبش.` : ""} لو الموضوع تم (فرع لقى القطعة، ولا اللي سأل كتب «تم»/«خلاص»/«شكراً») الفروع اللي ما ردتش تمام — ما ينحسبش عليها.
             </p>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[520px] text-sm">

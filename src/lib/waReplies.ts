@@ -24,6 +24,8 @@ const branchesIn = (t: string) => WA_BRANCHES.filter((b) => b.re.test(t)).map((b
 
 /** رد «لقيناها»: وزن (155.56)، «موجود»، «عندي» — والطلب ينقضى. */
 const FOUND = /\d+[.,]\d+|\d+ ?(جرام|غرام|g\b)|موجود|عندي|يوجد/;
+/** اللي سأل قفّل الطلب: «تم»، «خلاص»، «شكراً»، «لقيتها»… — الفروع اللي ما ردتش تمام. */
+const CLOSED = /^(تم|تمام|خلاص|شكر|مشكور|بارك الله|لقيتها|لقيناها|انتهى|وصلت|ok|اوكي|👍)/i;
 const NOT_FOUND = /لا|مفيش|مش موجود|غير موجود|مباع|انباع|تم البيع/;
 /** سؤال/طلب: «وين»، «موجود؟»، «مني عنده»، «في هكي»، علامة استفهام… */
 const QUESTION = /وين|موجود[؟?]|هاد[اي] موجود|مني عنده|منو عنده|حد عنده|عنده حاجه|في هكي[؟?]|في زيها|مفيش زيها|شبيه|[؟?]/;
@@ -105,6 +107,8 @@ export type WaRequest = {
   mgmt: boolean;
   /** بعد كم دقيقة فرع لقاها («موجود» ولا الوزن) — اللي ما ردوش قبلها ما ينحسبش عليهم. */
   foundMin: number | null;
+  /** بعد كم دقيقة اللي سأل قفّله («تم»، «خلاص»، «شكراً»). */
+  closedMin: number | null;
   /** الفروع المطلوب منها ترد (كل الفروع إلا فرع اللي سأل). */
   expected: string[];
   /** الفرع ← أول رد: بعد كم دقيقة ومين. */
@@ -145,7 +149,7 @@ export function computeReplies(msgs: WaMsg[], people: WaPerson[], s: WaSettings 
     const h = hourOf(m.at);
     if (h < s.day_start || h >= s.day_end) { outside++; return; }
     const own = who.get(m.sender)?.branch_code ?? null;
-    reqs.push({ at: m.at, asker: m.sender, body: m.body, kind: m.kind, mgmt: !!who.get(m.sender)?.mgmt, foundMin: null,
+    reqs.push({ at: m.at, asker: m.sender, body: m.body, kind: m.kind, mgmt: !!who.get(m.sender)?.mgmt, foundMin: null, closedMin: null,
       expected: codes.filter((c) => c !== own), answers: {}, last: toMs(m.at), i });
   });
 
@@ -154,6 +158,12 @@ export function computeReplies(msgs: WaMsg[], people: WaPerson[], s: WaSettings 
   for (let j = firstReq + 1; j < all.length; j++) {
     const m = all[j];
     if (m.kind !== "txt") continue;
+    // اللي سأل كتب «تم»/«خلاص»/«شكراً»: يقفّل آخر طلب مفتوح ليه.
+    if (m.body.length <= 40 && CLOSED.test(m.body.trim())) {
+      const t0 = toMs(m.at);
+      const r = [...reqs].reverse().find((x) => x.i < j && x.asker === m.sender && t0 - x.last <= win && x.closedMin == null);
+      if (r) { r.closedMin = Math.max(0, Math.round((t0 - r.last) / 60_000)); continue; }
+    }
     const p = who.get(m.sender);
     if (p?.role !== "staff") continue;
     const named = branchesIn(m.body);
@@ -170,8 +180,8 @@ export function computeReplies(msgs: WaMsg[], people: WaPerson[], s: WaSettings 
       if (found && r.foundMin == null) r.foundMin = min;
     }
   }
-  /** الفرع مطلوب منه الرد: رد، ولا ما لقاهاش فرع ثاني قبل (لو لقوها قبل ما يرد، ما تنحسبش عليه). */
-  const counts = (r: WaRequest, code: string) => r.expected.includes(code) && (!!r.answers[code] || r.foundMin == null);
+  /** الفرع مطلوب منه الرد: إلا لو الموضوع تم — فرع ثاني لقاها، ولا اللي سأل قفّله — ساعتها اللي ما ردش تمام. */
+  const counts = (r: WaRequest, code: string) => r.expected.includes(code) && (!!r.answers[code] || (r.foundMin == null && r.closedMin == null));
   const statOf = (rs: WaRequest[], code: string): WaStat => {
     const asked = rs.filter((r) => counts(r, code));
     const mins = asked.map((r) => r.answers[code]?.min).filter((x): x is number => x != null);
