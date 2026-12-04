@@ -10,6 +10,7 @@ import PageTabs, { type PageTab } from "@/components/PageTabs";
 
 const TeamCompare = lazy(() => import("@/components/team/TeamCompare"));
 const MonthReport = lazy(() => import("@/components/team/MonthReport"));
+const MeetingBoard = lazy(() => import("@/components/team/MeetingBoard"));
 const StaffEval = lazy(() => import("@/pages/StaffEval"));
 const CustomerCapture = lazy(() => import("@/components/amarsoft/CustomerCapture"));
 const Evaluations = lazy(() => import("@/pages/Evaluations"));
@@ -19,6 +20,8 @@ const Staff = lazy(() => import("@/pages/Staff"));
 const TABS: PageTab[] = [
   { key: "compare", label: "المقارنة", render: () => <TeamCompare />,
     hint: "الفروع جنب بعض، وموظفين كل فرع مع بعض: المبيعات، الربح فوق الذهب، تسجيل الزبون، والتقييم." },
+  { key: "meeting", label: "للاجتماع", render: () => <MeetingBoard />,
+    hint: "تتعرض قدام الموظفين: بلا فلوس ولا أوزان لكل موظف — يسجّل الزبون، الولاء، زباين راجعين، ونوع البيع. المشرفين لحالهم." },
   { key: "report", label: "تقرير الشهر", render: () => <MonthReport />,
     hint: "كل شي يتقيّم على الفروع والموظفين لشهر في صفحة وحدة — تنسخها ولا تبعتها ولا تحمّلها Excel ولا تطبعها." },
   { key: "numbers", label: "أرقام البائعين", render: () => <StaffEval />,

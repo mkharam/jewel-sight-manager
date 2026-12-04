@@ -57,6 +57,7 @@ export const NAV: NavSection[] = [
       { to: "/shops?tab=appsales", label: "البيع من التطبيق", hint: "المبيعات المسجّلة من التطبيق", icon: TrendingUp, roles: A, searchOnly: true },
       { to: "/team", label: "الموظفين", hint: "قارنهم، أرقامهم، تسجيل الزبائن، التقييم، والحسابات", icon: UsersRound, roles: A, keywords: "موظف فريق بائعين مقارنة" },
       { to: "/team?tab=numbers", label: "أرقام البائعين", hint: "الوزن، السعر فوق الذهب، الخصم، النقاط", icon: BarChart3, roles: A, searchOnly: true, keywords: "تقييم البائعين نقاط" },
+      { to: "/team?tab=meeting", label: "للاجتماع", hint: "أرقام الموظفين والفروع بلا فلوس — تتعرض قدام الكل", icon: UsersRound, roles: A, searchOnly: true, keywords: "اجتماع عرض موظفين ولاء تسجيل زباين راجعين ذهبي فضي برونزي" },
       { to: "/team?tab=compare", label: "مقارنة الموظفين", hint: "الفروع والموظفين جنب بعض: المبيعات والتقييم", icon: UsersRound, roles: A, searchOnly: true, keywords: "مقارنة فروع موظفين" },
       { to: "/team?tab=report", label: "تقرير الشهر", hint: "كل شي يتقيّم على الفروع والموظفين لشهر — نسخ، Excel، طباعة", icon: CalendarDays, roles: A, searchOnly: true, keywords: "تقرير شهري نهاية الشهر تقييم الشهر اكسل طباعة pdf ملخص" },
       { to: "/team?tab=numbers&view=hours", label: "أوقات البيع", hint: "أي ساعة وأي يوم يبيع المحل، شهر بشهر", icon: CalendarDays, roles: A, searchOnly: true, keywords: "ساعات الذروة زحمة وقت اوقات ايام الاسبوع فاضي استراحة دوام" },
