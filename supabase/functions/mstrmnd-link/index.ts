@@ -12,6 +12,8 @@
 //   وكل نص ساعة ينسخ زبائن MSTRMND وبطاقاتهم (mstrmnd_customers) وعملياتهم (mstrmnd_transactions) لصفحة الولاء.
 //   الفاتورة اللي توصل من أمارسوفت تشغّله فوراً (mstrmnd_kick من قاعدة البيانات)، والـ cron كل 10 دقايق احتياط.
 //   قفل (mstrmnd_link_acquire) يمنع تشغيلتين مع بعض، باش ما تتزادش نفس الفاتورة مرتين.
+// ?action=issue → يطلّع بطاقة ولاء للزبون بحساب مدير الفرع (تحت).
+// ?action=live → يحدّث في النسخة وقتها الزباين اللي تبدّلت بطاقاتهم (لشاشة «بطاقة جديدة»). قراءة بس.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const API = "https://api.digitalwallet.cards";
@@ -81,6 +83,14 @@ async function accessToken(branch?: string, optional = false): Promise<{ token: 
   const body = await r.json().catch(() => null);
   const token = body?.token ?? body?.data?.token ?? body?.data?.attributes?.token;
   if (!r.ok || !token) {
+    // تشغيلة ثانية (الربط، «بطاقة جديدة»...) جددت في نفس اللحظة وMSTRMND بدّل رمز التجديد: نخدمو بالرمز الجديد
+    // اللي حفظته، وما نكتبوش فوقه الرمز القديم (كان يقطع الربط لين صاحب المحل يدخل من جديد).
+    const { data: cur } = await db.from("mstrmnd_auth").select("*").eq("id", id).maybeSingle();
+    const curExp = cur?.access_expires_at ? new Date(cur.access_expires_at) : null;
+    if (cur?.refresh_token && cur.refresh_token !== row.refresh_token && cur.seed_hash === row.seed_hash) {
+      if (cur.access_token && curExp && curExp.getTime() - Date.now() > 60_000) return { token: cur.access_token, refreshed: false };
+      throw new Error(`refresh failed ${r.status} (rotated by another run)`);
+    }
     await db.from("mstrmnd_auth").upsert({ id, ...row, last_error: `refresh ${r.status}`, updated_at: new Date().toISOString() });
     throw new Error(`refresh failed ${r.status}`);
   }
@@ -128,6 +138,46 @@ function cardSummary(k: any, stampsPerReward: number) {
     purchases: k.discountAmount != null ? num(k.discountAmount) : null,
     card_created: k.createdAt > 86400 ? Number(k.createdAt) : null,
   };
+}
+
+// اسم الزبون ورقمه ووقت تسجيله، نفس الشكل في نسخة mstrmnd_customers.
+function customerBase(c: any) {
+  return {
+    full_name: String(c.fullName ?? [c.firstName, c.surname].filter(Boolean).join(" ")).trim() || null,
+    phone9: phone9(c.phone) || null,
+    created_at: c.createdAt ? new Date(Number.isFinite(Number(c.createdAt)) ? Number(c.createdAt) * 1000 : c.createdAt).toISOString() : null,
+  };
+}
+
+// قالب بطاقة الأختام وكم ختم للهدية (يلزم لـ stamps_now)، محفوظ عشر دقايق.
+let stampCache: { tpl: number | null; n: number; at: number } | null = null;
+async function stampInfo(token: string) {
+  if (stampCache && Date.now() - stampCache.at < 10 * 60_000) return stampCache;
+  const { data: s } = await db.from("mstrmnd_sync_settings").select("template_id, stamp_template_id").eq("id", 1).single();
+  const n = Number((await api(`/user_templates/${s?.stamp_template_id ?? s?.template_id}`, token)).body?.stampsNumber ?? 0) || 0;
+  stampCache = { tpl: s?.stamp_template_id ?? null, n, at: Date.now() };
+  return stampCache;
+}
+
+// يحدّث زبون واحد في النسخة توا (بدل ما يستنى نسخة النص ساعة). known: بطاقاته لو جبناها من قبل.
+async function mirrorOne(customerId: string, token: string, known?: any[]) {
+  const c = await api(`/customers/${customerId}`, token);
+  if (c.status !== 200 || !c.body) throw new Error(`customer ${c.status}`);
+  let ks = known;
+  if (!ks) {
+    const r = await api(`/customers/${customerId}/cards`, token);
+    if (r.status !== 200) throw new Error(`cards ${r.status}`);
+    ks = list(r.body).map(attrs);
+  }
+  const st = await stampInfo(token);
+  const row = {
+    id: customerId, ...customerBase(attrs(c.body)),
+    cards: ks.map((k: any) => cardSummary(k, Number(k.userTemplateId) === st.tpl ? st.n : 0)),
+    synced_at: new Date().toISOString(),
+  };
+  const { error } = await db.from("mstrmnd_customers").upsert(row);
+  if (error) throw new Error(`mirror: ${error.message}`);
+  return row;
 }
 
 async function sync(s: Settings) {
@@ -297,9 +347,7 @@ async function sync(s: Settings) {
   // 3) نسخة زبائن MSTRMND وبطاقاتهم للصفحة: الكل كل نص ساعة، واللي تبدّلت بطاقاتهم توا في نفس اللحظة.
   const tplStamps = async () => Number((await api(`/user_templates/${s.stamp_template_id ?? s.template_id}`, token)).body?.stampsNumber ?? 0) || 0;
   const mirrorRow = async (c: any, stampsPerReward: number) => ({
-    id: c._id, full_name: String(c.fullName ?? [c.firstName, c.surname].filter(Boolean).join(" ")).trim() || null,
-    phone9: phone9(c.phone) || null,
-    created_at: c.createdAt ? new Date(Number.isFinite(Number(c.createdAt)) ? Number(c.createdAt) * 1000 : c.createdAt).toISOString() : null,
+    id: c._id, ...customerBase(c),
     cards: (await cards(c._id)).map((k: any) => cardSummary(k, Number(k.userTemplateId) === s.stamp_template_id ? stampsPerReward : 0)),
     synced_at: now(),
   });
@@ -377,11 +425,53 @@ async function issue(req: Request): Promise<[unknown, number?]> {
     if (rows.length < 500) break;
   }
   if (customerId) {
-    const k = list((await api(`/customers/${customerId}/cards`, main)).body).map(attrs)
-      .find((x: any) => Number(x.userTemplateId) === LOYALTY.templateId);
+    const r = await api(`/customers/${customerId}/cards`, main);
+    const ks = r.status === 200 ? list(r.body).map(attrs) : [];
+    const k = ks.find((x: any) => Number(x.userTemplateId) === LOYALTY.templateId);
     if (k?.templateHash && k?.cardholderHash) url = `https://app.mstrmnd.agency/getpass/${k.templateHash}/${k.cardholderHash}`;
+    // البطاقة تبان في البرنامج وقتها (بطاقات Wallet، الزبائن...) بدل ما تستنى نسخة النص ساعة.
+    if (r.status === 200) await mirrorOne(customerId, main, ks).catch(() => undefined);
   }
-  return [{ ok: true, serial, existed: !!before?.length, via_manager: !!mgr, url }];
+  return [{ ok: true, serial, existed: !!before?.length, via_manager: !!mgr, url, customer_id: customerId }];
+}
+
+// ?action=live (بدخول الموظف): «بطاقة جديدة» تناديه كل كم ثانية. يجيب قائمة زبائن MSTRMND (فيها حالة كل بطاقة)
+// ويحدّث في النسخة بس اللي جدّ ولا تبدّلت بطاقاته (طلعت، انضافت للتليفون، انمسحت)، باش البطاقة تبان وقتها
+// ونعرفو متى الزبون ضافها لتليفونه. مرة كل 5 ثواني على الأكثر مهما كانت الشاشات المفتوحة. قراءة بس من MSTRMND.
+async function live(req: Request): Promise<[unknown, number?]> {
+  const auth = req.headers.get("authorization") ?? "";
+  const asUser = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } } });
+  const { data: u } = await asUser.auth.getUser();
+  if (!u?.user) return [{ error: "login" }, 401];
+  const { data: allowed } = await asUser.rpc("loyalty_counter_branches");
+  if (!(allowed ?? []).length) return [{ error: "forbidden" }, 403];
+
+  const cutoff = new Date(Date.now() - 5_000).toISOString();
+  const { data: claimed } = await db.from("mstrmnd_sync_settings").update({ live_at: new Date().toISOString() })
+    .eq("id", 1).or(`live_at.is.null,live_at.lt.${cutoff}`).select("id");
+  if (!claimed?.length) return [{ ok: true, skipped: true }];
+
+  const { token } = await accessToken();
+  const people: any[] = [];
+  for (let page = 1; page < 20; page++) {
+    const r = await api(`/customers?itemsPerPage=500&page=${page}`, token);
+    if (r.status !== 200) throw new Error(`customers ${r.status}`);
+    const rows = list(r.body);
+    people.push(...rows);
+    if (rows.length < 500) break;
+  }
+  const sig = (xs: { id: unknown; status: unknown }[]) => xs.map((k) => `${k.id}:${k.status}`).sort().join(",");
+  const { data: mirror } = await db.from("mstrmnd_customers").select("id, cards");
+  const have = new Map((mirror ?? []).map((m: any) => [m.id, sig((m.cards ?? []).map((k: any) => ({ id: k.card_id, status: k.status })))]));
+  const changed = people
+    .map((c: any) => ({ id: String(c.id ?? attrs(c).id), cards: attrs(c).cards ?? [] }))
+    .filter((c) => have.get(c.id) !== sig(c.cards.map((k: any) => ({ id: k.id, status: k.status }))))
+    .slice(0, 15);
+  let updated = 0;
+  for (const c of changed) {
+    if (await mirrorOne(c.id, token).then(() => true, () => false)) updated++;
+  }
+  return [{ ok: true, customers: people.length, updated }];
 }
 
 Deno.serve(async (req) => {
@@ -422,6 +512,7 @@ Deno.serve(async (req) => {
       return json(result);
     }
     if (action === "issue") return json(...(await issue(req)));
+    if (action === "live") return json(...(await live(req)));
     return json({ error: "unknown action" }, 400);
   } catch (e) {
     return json({ ok: false, error: String((e as Error).message) }, 500);
