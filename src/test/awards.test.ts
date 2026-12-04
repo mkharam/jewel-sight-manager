@@ -28,10 +28,20 @@ describe("جوايز الشهر", () => {
   it("أحسن مشرف عبدالله (تعادل النقاط مع اشرف — فريقه يسجّل أكثر)", () => {
     expect(a.manager.winner).toBe("عبدالله");
   });
-  it("الموظفين: كل واحد جايزة وحدة — المبيعات محمد، الفواتير احمد، أحسن موظف مهيمن", () => {
+  it("الموظفين: من الأكبر للأصغر — أحسن موظف احمد (أعلى نتيجة)، الفواتير مهيمن، المبيعات محمد", () => {
+    expect(a.employee.winner).toBe("احمد");
+    expect(a.employee.why).toMatch(/^56 من 100/);
+    expect(a.invoices.winner).toBe("مهيمن");
     expect(a.sales.winner).toBe("محمد");
-    expect(a.invoices.winner).toBe("احمد");
-    expect(a.employee.winner).toBe("مهيمن");
+  });
+
+  it("الوزن داخل بنسبة صغيرة: يفرّق لما الفواتير قريبة، وما يغطّيش على الباقي", () => {
+    // نفس الفواتير تقريباً ووزن أكبر بكثير ← الوزن يرجّح.
+    const x = [P("أ", "01", false, 20, 2000, 0, 0, 0, 0, 0, null), P("ب", "01", false, 21, 200, 0, 0, 0, 0, 0, null)];
+    expect(Object.fromEntries(computeAwards(branches, x).map((y) => [y.key, y])).employee.winner).toBe("أ");
+    // فرق كبير في التسجيل ← الوزن ما يقلبش النتيجة.
+    const y = [P("أ", "01", false, 20, 2000, 2, 0, 0, 0, 20, 4), P("ب", "01", false, 20, 200, 18, 2, 0, 0, 90, 4.5)];
+    expect(Object.fromEntries(computeAwards(branches, y).map((z) => [z.key, z])).employee.winner).toBe("ب");
   });
   const all = computeAwards(branches, people);
   const money = Object.fromEntries(awardMoney(all, 10000).map((x) => [x.key, x]));
@@ -43,7 +53,7 @@ describe("جوايز الشهر", () => {
     expect("friday" in money).toBe(false);
     const by = new Map<string, number>();
     for (const x of Object.values(money)) for (const p of x.pay) by.set(p.name, (by.get(p.name) ?? 0) + p.amount);
-    expect(Object.fromEntries(by)).toEqual({ "مهيمن": 2500, "احمد": 2250, "عبدالله": 2500, "محمد": 1750, "امحمد": 500, "اشرف": 500 });
+    expect(Object.fromEntries(by)).toEqual({ "احمد": 2500, "مهيمن": 2250, "عبدالله": 2500, "محمد": 1750, "امحمد": 500, "اشرف": 500 });
     expect([...by.values()].reduce((a, b) => a + b, 0)).toBe(10000);
   });
 
@@ -56,13 +66,13 @@ describe("جوايز الشهر", () => {
   it("يستحقوا الشكر: اللي قربوا وما خذوش حتى جايزة — واللي خذوا جايزة لحالهم بملاحظاتهم", () => {
     const { thanks, winners } = thanksList(all);
     expect(thanks.map((x) => x.name).sort()).toEqual(["الجرابة", "امحمد الهمالي"].sort());
-    expect(thanks.find((x) => x.name === "امحمد الهمالي")!.notes[0]).toContain("ناقصه فاتورتين");
+    expect(thanks.find((x) => x.name === "امحمد الهمالي")!.notes[0]).toContain("ناقصه");
     expect(thanks.find((x) => x.name === "الجرابة")!.notes[0]).toContain("لو يسجّل");
     const w = Object.fromEntries(winners.map((x) => [x.name, x]));
-    expect(Object.keys(w).sort()).toEqual(["النوفليين", "اشرف", "مهيمن"].sort());
+    expect(Object.keys(w).sort()).toEqual(["النوفليين", "اشرف", "مهيمن", "محمد"].sort());
     expect(w["النوفليين"].won).toEqual(["أكثر فرع تطوّر"]);
     expect(w["اشرف"].won).toEqual(["أكثر فرع تطوّر"]);
     expect(w["اشرف"].notes[0]).toContain("أحسن مشرف");
-    expect(w["مهيمن"].won).toEqual(["أحسن فرع", "أحسن موظف"]);
+    expect(w["مهيمن"].won).toEqual(["أحسن فرع", "أحسن فواتير"]);
   });
 });

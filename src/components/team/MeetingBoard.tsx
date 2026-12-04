@@ -14,7 +14,7 @@ import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
-  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, MIN_REC, awardMoney, computeAwards, thanksList, type AwardBranch, type AwardKey, type AwardPerson,
+  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, EMP_WEIGHT_SHARE, MIN_REC, SALES_WEIGHT_SHARE, awardMoney, computeAwards, thanksList, type AwardBranch, type AwardKey, type AwardPerson,
 } from "@/lib/awards";
 
 /** أقل عدد فواتير باش يدخل الترتيب. */
@@ -273,7 +273,9 @@ function AwardsCard({ branches, people, label, open, noWa }: {
       <p className="rounded-lg bg-card/60 p-2 text-xs">قبل ما تعلن: تأكد إن كل الموظفين والمشرفين اتقيّموا الشهر هذا (لوحة التقييم ← «مين اتقيّم ومين لا») — التقييم داخل في «أحسن موظف» و«أحسن مشرف».</p>
       <p className="text-xs leading-relaxed text-muted-foreground">
         قواعد ثابتة: الفرع ينقارن بنفسه (الشهر قدام متوسط الثلاث شهور اللي قبله، بلا بيعات الجملة)؛ «أكثر فرع تطوّر» لازم يسجّل الزبون في {MIN_REC * 100}% من فواتيره؛
-        المشرفين ينقارنوا ببعض بس؛ مبيعات الموظف بعدد الفواتير مش بالوزن؛ وكل موظف جايزة وحدة بس.
+        المشرفين ينقارنوا ببعض بس؛ وكل موظف جايزة وحدة بس، والتوزيع من الأكبر للأصغر (أحسن موظف، بعدها الفواتير، بعدها المبيعات) باش الأعلى نتيجة ياخذ الأكبر.
+        الوزن داخل بنسبة صغيرة باش جهد البيعات الكبيرة ينحسب: {Math.round(EMP_WEIGHT_SHARE * 100)}% في «أحسن موظف» و{Math.round(SALES_WEIGHT_SHARE * 100)}% في «أحسن موظف مبيعات» (والباقي عدد الفواتير) —
+        صغيرة لأن البيعات الكبيرة غالباً ياخذها المشرف.
       </p>
 
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
