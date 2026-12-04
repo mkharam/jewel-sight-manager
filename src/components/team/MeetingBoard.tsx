@@ -14,7 +14,8 @@ import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
-  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, EMP_WEIGHT_SHARE, MIN_REC, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, awardMoney, computeAwards, improvements, thanksList,
+  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CUSTOMER_POINTS, CUSTOMER_SHARE, EMP_WEIGHT_SHARE, MIN_REC, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE,
+  awardMoney, computeAwards, improvements, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson,
 } from "@/lib/awards";
 
@@ -135,6 +136,8 @@ export default function MeetingBoard() {
     waPct: wa?.branches.find((x) => x.code === b.code)?.pct ?? null,
     team: people.filter((p) => p.branch_code === b.code && !isShared(p)).map((p) => p.salesman_name),
     cards: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.cards, 0),
+    customers: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.customers, 0),
+    returners: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.returners, 0),
   }));
   const awardPeople: AwardPerson[] = people.filter((p) => !isShared(p)).map((p) => ({
     id: p.id, name: p.salesman_name, code: p.branch_code, manager: managers.has(p.id), invoices: p.invoices,
@@ -153,6 +156,7 @@ export default function MeetingBoard() {
     { key: "lvl", label: "بطاقة المستويات", sort: (p) => p.level_card, render: (p) => of(p.level_card, p.invoices) },
     { key: "stamp", label: "بطاقة الخمس شريات", sort: (p) => p.stamp_card, render: (p) => of(p.stamp_card, p.invoices) },
     { key: "ret", label: "زباين رجعوله", sort: (p) => p.returners, render: (p) => of(p.returners, p.customers) },
+    { wide: true, key: "new", label: "زباين جدد", sort: (p) => p.customers - p.returners, render: (p) => of(p.customers - p.returners, p.customers) },
     { wide: true, key: "entry", label: "سجّلها في وقتها", sort: (p) => p.entry, render: (p) => (p.entry == null ? "—" : `${Math.round(p.entry)}%`) },
     { wide: true, key: "old", label: `قطع قديمة (+${oldLabel})`, sort: (p) => p.old_pieces, render: (p) => of(p.old_pieces, p.pieces) },
     { wide: true, key: "size", label: "خفيف · متوسط · تقيل", sort: (p) => p.light, render: (p) => <span className="text-[10px] sm:text-xs">{p.light} · {p.mid} · {p.heavy}</span> },
@@ -165,6 +169,7 @@ export default function MeetingBoard() {
     { key: "rec", label: "سجّلوا الزبون", sort: (b) => ratio(b.with_both, b.invoices), render: (b) => of(b.with_both, b.invoices, true) },
     { key: "cards", label: "بطاقة المستويات · الخمس شريات", sort: (b) => b.level_card + b.stamp_card, render: (b) => <span className="font-bold">{b.level_card} · {b.stamp_card}<span className="block text-[10px] font-normal text-muted-foreground">من {b.invoices}</span></span> },
     { key: "ret", label: "زباين رجعوا", sort: (b) => b.returners, render: (b) => of(b.returners, b.customers) },
+    { wide: true, key: "new", label: "زباين جدد", sort: (b) => b.customers - b.returners, render: (b) => of(b.customers - b.returners, b.customers) },
     { wide: true, key: "old", label: `قطع قديمة (+${oldLabel})`, sort: (b) => b.old_pieces, render: (b) => of(b.old_pieces, b.pieces) },
     { wide: true, key: "size", label: "خفيف · متوسط · تقيل", sort: (b) => b.light, render: (b) => <span className="text-[10px] sm:text-xs">{b.light} · {b.mid} · {b.heavy}</span> },
   ];
@@ -286,7 +291,11 @@ function AwardsCard({ branches, people, label, open, noWa }: {
       <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
         💳 <b>بطاقة الولاء داخلة في كل الجوايز</b> (فاتورة لزبون عنده بطاقة المستويات ولا الخمس شريات): نقطة من نقاط «أحسن فرع» و«أحسن مشرف»،
         جزء من «أحسن موظف» و«أحسن فواتير»، و{Math.round(SALES_LOYALTY_SHARE * 100)}% من «أحسن موظف مبيعات»
-        ({Math.round((1 - SALES_WEIGHT_SHARE - SALES_LOYALTY_SHARE) * 100)}% عدد الفواتير، {Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن). اللي ما يبيعش ببطاقة الولاء يخسر نقاط في كل جايزة.
+        ({Math.round(SALES_INV_SHARE * 100)}% عدد الفواتير، {Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن). اللي ما يبيعش ببطاقة الولاء يخسر نقاط في كل جايزة.
+      </p>
+      <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
+        👥 <b>كم زبون رجع وكم زبون جديد</b> داخلين بنسبة صغيرة: {CUSTOMER_POINTS === 0.5 ? "نص نقطة" : `${CUSTOMER_POINTS} نقطة`} لكل واحد في «أحسن فرع» و«أحسن مشرف»،
+        و{Math.round(CUSTOMER_SHARE * 100)}% لكل واحد في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). الزبون يتحسب لو رقمه مسجّل في الفاتورة.
       </p>
 
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
