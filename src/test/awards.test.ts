@@ -53,12 +53,16 @@ describe("جوايز الشهر", () => {
     expect(m.reduce((a, x) => a + x.amount, 0)).toBeGreaterThanOrEqual(9998);
   });
 
-  it("يستحقوا الشكر: اللي قربوا — وما فيهمش حد ربح جايزة", () => {
-    const t = thanksList(all);
-    const names = t.map((x) => x.name);
-    expect(names).toEqual(expect.arrayContaining(["النوفليين", "الجرابة", "اشرف", "امحمد الهمالي"]));
-    expect(names).not.toContain("مهيمن");
-    expect(t.find((x) => x.name === "امحمد الهمالي")!.notes[0]).toContain("ناقصه فاتورتين");
-    expect(t.find((x) => x.name === "الجرابة")!.notes[0]).toContain("لو يسجّل");
+  it("يستحقوا الشكر: اللي قربوا وما خذوش حتى جايزة — واللي خذوا جايزة لحالهم بملاحظاتهم", () => {
+    const { thanks, winners } = thanksList(all);
+    expect(thanks.map((x) => x.name).sort()).toEqual(["الجرابة", "امحمد الهمالي"].sort());
+    expect(thanks.find((x) => x.name === "امحمد الهمالي")!.notes[0]).toContain("ناقصه فاتورتين");
+    expect(thanks.find((x) => x.name === "الجرابة")!.notes[0]).toContain("لو يسجّل");
+    const w = Object.fromEntries(winners.map((x) => [x.name, x]));
+    expect(Object.keys(w).sort()).toEqual(["النوفليين", "اشرف", "مهيمن"].sort());
+    expect(w["النوفليين"].won).toEqual(["أكثر فرع تطوّر"]);
+    expect(w["اشرف"].won).toEqual(["أكثر فرع تطوّر"]);
+    expect(w["اشرف"].notes[0]).toContain("أحسن مشرف");
+    expect(w["مهيمن"].won).toEqual(["أحسن فرع", "أحسن موظف"]);
   });
 });

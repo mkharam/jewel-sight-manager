@@ -14,7 +14,7 @@ import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
-  AWARD_KEYS, AWARD_SHARES, MIN_REC, awardMoney, computeAwards, thanksList, type AwardBranch, type AwardKey, type AwardPerson,
+  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, MIN_REC, awardMoney, computeAwards, thanksList, type AwardBranch, type AwardKey, type AwardPerson,
 } from "@/lib/awards";
 
 /** أقل عدد فواتير باش يدخل الترتيب. */
@@ -250,7 +250,7 @@ function AwardsCard({ branches, people, label, open, noWa }: {
 
   const awards = computeAwards(branches, people);
   const money = awardMoney(awards, budget, shares);
-  const thanks = thanksList(awards);
+  const { thanks, winners: winnerNotes } = thanksList(awards);
   // كشف الصرف: كل واحد كم ياخذ في المجموع، ومن أنهي جوايز.
   const payout = new Map<string, { awards: number; from: string[] }>();
   const row = (name: string) => payout.get(name) ?? { awards: 0, from: [] };
@@ -295,11 +295,27 @@ function AwardsCard({ branches, people, label, open, noWa }: {
 
       {thanks.length > 0 && (
         <div className="space-y-1.5 rounded-xl border bg-card p-3">
-          <h4 className="font-bold">🙏 يستحقوا الشكر — قربوا من الجايزة</h4>
-          <p className="text-xs text-muted-foreground">رقمهم {Math.round(0.7 * 100)}% من رقم الفايز على الأقل — قولهم قدام الكل إنهم قريبين، وشن ناقصهم للشهر الجاي.</p>
+          <h4 className="font-bold">🙏 يستحقوا الشكر — ما خذوش جايزة لكن قربوا</h4>
+          <p className="text-xs text-muted-foreground">رقمهم {Math.round(CLOSE_RATIO * 100)}% من رقم الفايز على الأقل — قولهم قدام الكل إنهم قريبين، وشن ناقصهم للشهر الجاي.</p>
           {thanks.map((t) => (
             <div key={t.name} className="border-t pt-1.5 text-sm">
               <p className="font-semibold">{t.name}{t.branch && t.branch !== t.name ? <span className="text-xs font-normal text-muted-foreground"> · {t.branch}</span> : null}</p>
+              {t.notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {winnerNotes.length > 0 && (
+        <div className="space-y-1.5 rounded-xl border bg-card p-3">
+          <h4 className="font-bold">📝 ملاحظات للي خذوا جايزة — قربوا من جايزة ثانية</h4>
+          <p className="text-xs text-muted-foreground">خذوا جايزة (هم ولا فرعهم)، وكانوا قريبين من جايزة ثانية — باش يعرفوا شن ناقصهم.</p>
+          {winnerNotes.map((t) => (
+            <div key={t.name} className="border-t pt-1.5 text-sm">
+              <p className="font-semibold">
+                {t.name}{t.branch && t.branch !== t.name ? <span className="text-xs font-normal text-muted-foreground"> · {t.branch}</span> : null}
+                <span className="mr-1 rounded-full bg-emerald-500/15 px-1.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">خذا: {t.won.join("، ")}</span>
+              </p>
               {t.notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
             </div>
           ))}

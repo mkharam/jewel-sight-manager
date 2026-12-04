@@ -9,7 +9,8 @@
 //    أحسن فواتير = متوسط: سجّل الزبون، سجّلها في وقتها، بطاقة (المستويات ولا الخمس شريات).
 //    أحسن موظف = متوسط: نقاط الاجتماع (التسجيل، البطاقة، الزباين الراجعين، في وقتها) وتقييم مشرفه.
 //  * مكافأة الجمعة مش هنا: خاصة وبرّا الميزانية (الصفحة تحسبها لحالها — مبلغ واحد لكل اللي خدموا).
-//  * «يستحقوا الشكر»: اللي قربوا من الجايزة (70% من رقم الفايز على الأقل) — باش يتحفّزوا الشهر الجاي.
+//  * «يستحقوا الشكر»: اللي قربوا من الجايزة (70% من رقم الفايز على الأقل) وما خذوش حتى جايزة — باش يتحفّزوا الشهر الجاي.
+//    واللي خذوا جايزة وقربوا من جايزة ثانية يطلعوا لحالهم («ملاحظات») — يعرفوا شن ناقصهم.
 //  * الفلوس: ميزانية وحدة تتقسم على الجوايز بنسب (تتبدّل)؛ جايزة الفرع تتقسم بالتساوي على فريقه.
 
 export type AwardBranch = {
@@ -161,21 +162,24 @@ export function computeAwards(branches: AwardBranch[], people: AwardPerson[]): A
       + `تقييم مشرفه ${be.evalFinal == null ? "—" : be.evalFinal.toFixed(1)} من 5.` : "—",
   });
 
-  // «يستحقوا الشكر»: ما يطلعش فيها اللي ربح جايزة فردية.
-  const winners = new Set(out.filter((a) => ["manager", "sales", "invoices", "employee"].includes(a.key)).map((a) => a.winner));
-  for (const a of out) a.close = a.close.filter((c) => !winners.has(c.name));
   return out;
 }
 
-/** «يستحقوا الشكر»: كل اللي قربوا من أي جايزة — الاسم مرة وحدة، ومعاه كل الجوايز اللي قرب منها. */
-export function thanksList(awards: Award[]): { name: string; branch: string | null; notes: string[] }[] {
-  const m = new Map<string, { name: string; branch: string | null; notes: string[] }>();
+export type Thanks = { name: string; branch: string | null; notes: string[]; /** الجوايز اللي خذاها (فاضي = ما خذاش). */ won: string[] };
+/**
+ * اللي قربوا من أي جايزة — الاسم مرة وحدة، ومعاه كل الجوايز اللي قرب منها. يتقسموا:
+ * thanks = ما خذوش حتى جايزة (يستحقوا الشكر)، و winners = خذوا جايزة (هم ولا فرعهم) وقربوا من ثانية (ملاحظات).
+ */
+export function thanksList(awards: Award[]): { thanks: Thanks[]; winners: Thanks[] } {
+  const wonOf = (name: string) => awards.filter((a) => a.winner === name || a.members.includes(name)).map((a) => a.title);
+  const m = new Map<string, Thanks>();
   for (const a of awards) for (const c of a.close) {
-    const e = m.get(c.name) ?? { name: c.name, branch: c.branch, notes: [] };
+    const e = m.get(c.name) ?? { name: c.name, branch: c.branch, notes: [], won: wonOf(c.name) };
     e.notes.push(`${c.award}: ${c.note}`);
     m.set(c.name, e);
   }
-  return [...m.values()];
+  const all = [...m.values()];
+  return { thanks: all.filter((t) => !t.won.length), winners: all.filter((t) => t.won.length) };
 }
 
 /** فلوس كل جايزة من الميزانية (النسب تتجمع وتتقسم على مجموعها)، وكم ياخذ كل واحد. */
