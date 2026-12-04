@@ -13,7 +13,9 @@ import { daysToRange, periodDays, periodLabel, prevMonth, sb, tripoliToday, type
 import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
-import { AWARD_SHARES, MIN_REC, awardMoney, computeAwards, type AwardBranch, type AwardPerson } from "@/lib/awards";
+import {
+  AWARD_KEYS, AWARD_SHARES, MIN_REC, awardMoney, computeAwards, thanksList, type AwardBranch, type AwardKey, type AwardPerson, type FridayShift,
+} from "@/lib/awards";
 
 /** أقل عدد فواتير باش يدخل الترتيب. */
 const MIN_INV = 5;
@@ -58,12 +60,13 @@ export default function MeetingBoard() {
     queryKey: ["meeting-staff", from, to, oldDays],
     queryFn: async () => {
       const r = daysToRange(from, to);
-      const [rows, stamps, levels, shared, trend] = await Promise.all([
+      const [rows, stamps, levels, shared, trend, fridays] = await Promise.all([
         sb.rpc("meeting_staff", { p_start: r.start, p_end: r.end, p_old_days: oldDays }),
         sb.rpc("meeting_stamps"),
         sb.rpc("loyalty_levels"),
         sb.from("amarsoft_salesmen").select("branch_code, sman").eq("shared", true),
         sb.rpc("meeting_branch_trend", { p_start: r.start, p_end: r.end }),
+        sb.rpc("meeting_fridays", { p_start: r.start, p_end: r.end }),
       ]);
       if (rows.error) throw rows.error;
       const tiers = new Map<string, Tier>();
@@ -78,6 +81,7 @@ export default function MeetingBoard() {
         rows: ((rows.data ?? []) as Row[]).map((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, typeof v === "string" && !["branch_code", "sman", "salesman_name"].includes(k) ? N(v) : v])) as Row),
         stamps: new Map(((stamps.data ?? []) as Stamps[]).map((s) => [s.branch_code, s])),
         tiers,
+        fridays: ((fridays.data ?? []) as { day: string; branch_code: string; sman: string; shared: boolean }[]),
         trend: new Map(((trend.data ?? []) as { branch_code: string; grams: number; prev_grams: number }[]).map((t) => [t.branch_code, { grams: N(t.grams), prev: N(t.prev_grams) }])),
         shared: new Set(((shared.data ?? []) as { branch_code: string; sman: string }[]).map((s) => `${s.branch_code}|${s.sman}`)),
       };
@@ -93,11 +97,14 @@ export default function MeetingBoard() {
   const entryOf = useMemo(() => new Map(staff.who.map((w) => [w.id, w.m.entryPct])), [staff.who]);
   const branchName = (c: string) => br.who.find((b) => b.id === c)?.name ?? c;
 
-  const people: Person[] = (q.data?.rows ?? []).map((r) => {
+  const people0: Person[] = (q.data?.rows ?? []).map((r) => {
     const id = `${r.branch_code}|${r.sman}`;
     const entry = entryOf.get(id) ?? null;
     return { ...r, id, salesman_name: nameOf.get(id) ?? r.salesman_name, entry, cards: r.level_card + r.stamp_card, score: scoreOf(r, entry) };
   });
+  // نفس الاسم في فرعين («امحمد»): نزيدوا الفرع باش الجوايز والفلوس ما يتلخبطوش.
+  const people: Person[] = people0.map((p) => (people0.some((o) => o.id !== p.id && o.salesman_name === p.salesman_name)
+    ? { ...p, salesman_name: `${p.salesman_name} (${branchName(p.branch_code).replace(/^\d+\s*-\s*/, "")})` } : p));
   const isShared = (p: Person) => q.data?.shared.has(p.id) ?? false;
   const emps = people.filter((p) => !isShared(p) && !managers.has(p.id));
   const mgrs = people.filter((p) => !isShared(p) && managers.has(p.id));
@@ -134,6 +141,19 @@ export default function MeetingBoard() {
     grams: staff.who.find((w) => w.id === p.id)?.m.grams ?? 0, rec: p.with_both, cards: p.cards, customers: p.customers, returners: p.returners,
     onTime: p.entry, evalFinal: evalOf.get(p.id) ?? null,
   }));
+  // يوم الجمعة: كل جمعة فتح فيها فرع، ومرشّحين فريقه (اللي باع فيها معلّم من الأول).
+  const fridayDays: FridayDay[] = useMemo(() => {
+    const fr = q.data?.fridays ?? [];
+    const keys = [...new Set(fr.map((f) => `${f.day}|${f.branch_code}`))].sort();
+    return keys.map((k) => {
+      const [day, code] = k.split("|");
+      const sold = new Set(fr.filter((f) => f.day === day && f.branch_code === code && !f.shared).map((f) => `${f.branch_code}|${f.sman}`));
+      return {
+        day, code, branch: branchName(code).replace(/^\d+\s*-\s*/, ""),
+        candidates: people.filter((p) => p.branch_code === code && !isShared(p)).map((p) => ({ id: p.id, name: p.salesman_name, sold: sold.has(p.id) })),
+      };
+    });
+  }, [q.data, people.map((p) => p.id + p.salesman_name).join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const loading = q.isLoading || staff.q.isLoading || br.q.isLoading;
   const oldLabel = OLD_CHOICES.find(([d]) => d === oldDays)?.[1] ?? `${oldDays} يوم`;
 
@@ -197,7 +217,7 @@ export default function MeetingBoard() {
       {loading ? <div className="flex justify-center py-10"><Loader2 className="size-6 animate-spin text-primary" /></div>
         : !people.length ? <Card className="p-4 text-sm">ما فيش بائعين في فواتير الفترة هذي — اسم البائع بدا يتسجّل من نوفمبر 2026. اختار نوفمبر ولا بعده.</Card>
         : (<>
-          <AwardsCard branches={awardBranches} people={awardPeople} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} />
+          <AwardsCard key={from} branches={awardBranches} people={awardPeople} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} fridays={fridayDays} monthKey={from.slice(0, 7)} />
           <Card className="min-w-0 space-y-2 p-3">
             <h3 className="font-bold">الفروع</h3>
             <SortTable rows={branches} rowKey={(b) => b.code} initial="grams" cols={branchCols} />
@@ -226,52 +246,160 @@ export default function MeetingBoard() {
   );
 }
 
-const BUDGET_KEY = "meeting.awards.budget";
-const readBudget = () => { try { return Number(localStorage.getItem(BUDGET_KEY) ?? 0) || 0; } catch { return 0; } };
+// ===== جوايز الشهر =====
+type FridayDay = { day: string; code: string; branch: string; candidates: { id: string; name: string; sold: boolean }[] };
+const load = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } };
+const save = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
+/** جايزة الجمعة استثنائية: فتحوا يوم الجمعة مرة وحدة (27 نوفمبر 2026) — تطلع وحدها في الشهر هذا بس، وفي غيره بالزر. */
+const FRIDAY_ONCE_MONTH = "2026-11";
+const AWARD_LABEL: Record<AwardKey, string> = {
+  branch: "أحسن فرع", improved: "أكثر فرع تطوّر", manager: "أحسن مشرف", employee: "أحسن موظف", invoices: "أحسن فواتير", sales: "أحسن موظف مبيعات", friday: "فتح يوم الجمعة",
+};
+const fmt = (v: number) => Math.round(v).toLocaleString("en-US");
+const dayTxt = (d: string) => `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`;
 
-/** جوايز الشهر: الفائز في كل جايزة وليش، والثاني، وفلوس كل جايزة من الميزانية. */
-function AwardsCard({ branches, people, label, open, noWa }: { branches: AwardBranch[]; people: AwardPerson[]; label: string; open: boolean; noWa: boolean }) {
-  const [budget, setBudget] = useState(readBudget);
-  const awards = awardMoney(computeAwards(branches, people), budget);
-  const fmt = (v: number) => v.toLocaleString("en-US");
+/** جوايز الشهر: الفايزين وليش، ويستحقوا الشكر (قربوا)، جايزة الجمعة (مرة وحدة)، والفلوس وكشف الصرف. */
+function AwardsCard({ branches, people, label, open, noWa, fridays, monthKey }: {
+  branches: AwardBranch[]; people: AwardPerson[]; label: string; open: boolean; noWa: boolean; fridays: FridayDay[]; monthKey: string;
+}) {
+  const [budget, setBudgetS] = useState(() => load("meeting.awards.budget.v2", 10000));
+  const [shares, setSharesS] = useState<Record<AwardKey, number>>(() => ({ ...AWARD_SHARES, ...load("meeting.awards.shares", {}) }));
+  const friKey = `meeting.fri.${monthKey}`;
+  const [friOn, setFriOnS] = useState<boolean>(() => load(`${friKey}.on`, monthKey === FRIDAY_ONCE_MONTH));
+  const [friSel, setFriSelS] = useState<Record<string, boolean>>(() => load(`${friKey}.sel`, {}));
+  const setBudget = (v: number) => { setBudgetS(v); save("meeting.awards.budget.v2", v); };
+  const setShare = (k: AwardKey, v: number) => { const n = { ...shares, [k]: v }; setSharesS(n); save("meeting.awards.shares", n); };
+  const setFriOn = (v: boolean) => { setFriOnS(v); save(`${friKey}.on`, v); };
+  const isOn = (d: FridayDay, c: { id: string; sold: boolean }) => friSel[`${d.day}|${c.id}`] ?? c.sold;
+  const toggleFri = (d: FridayDay, c: { id: string; sold: boolean }) => { const n = { ...friSel, [`${d.day}|${c.id}`]: !isOn(d, c) }; setFriSelS(n); save(`${friKey}.sel`, n); };
+
+  const hasFriday = fridays.length > 0;
+  const shifts: FridayShift[] = [];
+  if (friOn) for (const d of fridays) for (const c of d.candidates) if (isOn(d, c)) {
+    const e = shifts.find((x) => x.name === c.name);
+    if (e) e.days++; else shifts.push({ name: c.name, branch: d.branch, days: 1 });
+  }
+  const awards = computeAwards(branches, people, shifts).filter((a) => a.key !== "friday" || (friOn && hasFriday));
+  const money = awardMoney(awards, budget, shares);
+  const thanks = thanksList(awards);
+  // كشف الصرف: كل واحد كم ياخذ في المجموع، ومن أنهي جوايز.
+  const payout = new Map<string, { total: number; from: string[] }>();
+  for (const a of money) for (const p of a.pay) {
+    if (!p.amount) continue;
+    const e = payout.get(p.name) ?? { total: 0, from: [] };
+    e.total += p.amount; e.from.push(`${a.title} ${fmt(p.amount)}`);
+    payout.set(p.name, e);
+  }
+  const payRows = [...payout.entries()].sort((a, b) => b[1].total - a[1].total);
+  const paidTotal = payRows.reduce((a, [, e]) => a + e.total, 0);
+  const activeKeys = money.filter((a) => a.amount > 0).map((a) => a.key);
+  const shareSum = activeKeys.reduce((a, k) => a + (shares[k] ?? 0), 0) || 1;
+
   return (
     <Card className="min-w-0 space-y-3 border-primary/40 bg-gold-soft p-3">
       <h3 className="text-lg font-bold">🏅 جوايز {label}</h3>
       {open && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">الشهر هذا لسه ما كملش — الجوايز تتبدّل لين آخر يوم. أعلنها بعد ما يكمل.</p>}
       {noWa && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">ما فيش ملف واتساب للشهر هذا — «أحسن فرع» انحسب بلا سرعة الرد. ارفعه من «المحلات ← سرعة الرد».</p>}
-      <p className="rounded-lg bg-card/60 p-2 text-xs">قبل ما تعلن: تأكد إن كل الموظفين والمشرفين اتقيّموا الشهر هذا (لوحة التقييم ← «مين اتقيّم ومين لا») — تقييم المشرف لموظفه ولموظفينه ليه داخل في «أحسن موظف» و«أحسن مشرف».</p>
+      <p className="rounded-lg bg-card/60 p-2 text-xs">قبل ما تعلن: تأكد إن كل الموظفين والمشرفين اتقيّموا الشهر هذا (لوحة التقييم ← «مين اتقيّم ومين لا») — التقييم داخل في «أحسن موظف» و«أحسن مشرف».</p>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        تتحسب وحدها بقواعد ثابتة: الفرع ينقارن بنفسه (الشهر قدام متوسط الثلاث شهور اللي قبله، بلا بيعات الجملة على الحساب المشترك)؛
-        «أكثر فرع تطوّر» لازم يسجّل الزبون في {MIN_REC * 100}% من فواتيره على الأقل؛ المشرفين ينقارنوا ببعض بس؛ مبيعات الموظف بعدد الفواتير مش بالوزن؛
-        وكل موظف جايزة وحدة بس.
+        قواعد ثابتة: الفرع ينقارن بنفسه (الشهر قدام متوسط الثلاث شهور اللي قبله، بلا بيعات الجملة)؛ «أكثر فرع تطوّر» لازم يسجّل الزبون في {MIN_REC * 100}% من فواتيره؛
+        المشرفين ينقارنوا ببعض بس؛ مبيعات الموظف بعدد الفواتير مش بالوزن؛ وكل موظف جايزة وحدة بس.
       </p>
+
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
-        {awards.map((a) => (
+        {money.map((a) => (
           <div key={a.key} className="min-w-0 space-y-1 rounded-xl border bg-card p-3">
             <p className="text-xs font-semibold text-muted-foreground">{a.icon} {a.title}</p>
             <p className="text-lg font-black leading-tight">{a.winner ?? "—"}{a.branch && a.branch !== a.winner ? <span className="text-xs font-normal text-muted-foreground"> · {a.branch}</span> : null}</p>
             <p className="text-xs leading-relaxed">{a.why}</p>
             {a.runnerUp && <p className="text-[11px] text-muted-foreground">الثاني: {a.runnerUp}</p>}
-            {budget > 0 && a.winner && (
+            {a.amount > 0 && (
               <p className="border-t pt-1 text-sm font-bold text-emerald-700 dark:text-emerald-400">
-                {fmt(a.amount)} د.ل{a.members.length > 1 ? ` — ${fmt(a.each)} لكل واحد (${a.members.length}: ${a.members.join("، ")})` : ""}
+                {fmt(a.amount)} د.ل{a.pay.length > 1 ? ` — ${a.pay.length} أشخاص: ${a.pay.map((p) => `${p.name} ${fmt(p.amount)}`).join("، ")}` : ""}
               </p>
             )}
           </div>
         ))}
       </div>
-      <div className="space-y-1 rounded-xl border bg-card p-3">
-        <label className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-          ميزانية المكافآت (د.ل)
-          <Input type="number" inputMode="numeric" min={0} value={budget || ""} placeholder="مثلاً 3000" className="h-9 w-32"
-            onChange={(e) => { const v = Math.max(0, Number(e.target.value) || 0); setBudget(v); try { localStorage.setItem(BUDGET_KEY, String(v)); } catch { /* ignore */ } }} />
-        </label>
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          تتقسم: أحسن فرع {AWARD_SHARES.branch}% (بالتساوي على فريقه كامل — الشغل جماعي)، أكثر فرع تطوّر {AWARD_SHARES.improved}% (نفس الشي)،
-          أحسن مشرف {AWARD_SHARES.manager}%، أحسن موظف {AWARD_SHARES.employee}%، أحسن فواتير {AWARD_SHARES.invoices}%، أحسن موظف مبيعات {AWARD_SHARES.sales}%.
-          الرقم يتحفظ على هذا الجهاز بس.
-        </p>
+
+      {hasFriday && (
+        <div className="space-y-2 rounded-xl border bg-card p-3">
+          <label className="flex items-center gap-2 text-sm font-bold">
+            <input type="checkbox" className="size-5" checked={friOn} onChange={(e) => setFriOn(e.target.checked)} />
+            🕌 جايزة فتح يوم الجمعة (استثنائية — مرة وحدة)
+          </label>
+          <p className="text-xs text-muted-foreground">
+            الشهر هذا فتحوا يوم جمعة. تتقسم بالتساوي على كل اللي خدموا. المعلّمين هم اللي باعوا فيها — <b>علّم اللي جا وما باعش</b>، ولا شيل اللي ما جاش.
+          </p>
+          {friOn && fridays.map((d) => (
+            <div key={`${d.day}|${d.code}`} className="flex flex-wrap items-center gap-1.5 text-sm">
+              <span className="w-28 shrink-0 font-semibold">الجمعة {dayTxt(d.day)} · {d.branch}</span>
+              {d.candidates.map((c) => (
+                <label key={c.id} className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${isOn(d, c) ? "border-primary bg-primary/10 font-semibold" : "text-muted-foreground"}`}>
+                  <input type="checkbox" className="size-3.5" checked={isOn(d, c)} onChange={() => toggleFri(d, c)} />{c.name}
+                </label>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {thanks.length > 0 && (
+        <div className="space-y-1.5 rounded-xl border bg-card p-3">
+          <h4 className="font-bold">🙏 يستحقوا الشكر — قربوا من الجايزة</h4>
+          <p className="text-xs text-muted-foreground">رقمهم {Math.round(0.7 * 100)}% من رقم الفايز على الأقل — قولهم قدام الكل إنهم قريبين، وشن ناقصهم للشهر الجاي.</p>
+          {thanks.map((t) => (
+            <div key={t.name} className="border-t pt-1.5 text-sm">
+              <p className="font-semibold">{t.name}{t.branch && t.branch !== t.name ? <span className="text-xs font-normal text-muted-foreground"> · {t.branch}</span> : null}</p>
+              {t.notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="space-y-2 rounded-xl border bg-card p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-bold">ميزانية المكافآت</span>
+          <Input type="number" inputMode="numeric" min={0} value={budget || ""} className="h-9 w-32"
+            onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))} />
+          <span className="text-sm">د.ل</span>
+        </div>
+        <p className="text-[11px] text-muted-foreground">تتقسم على الجوايز اللي فيها فايز بالنسب هذي (لو جايزة ما فيهاش فايز، نصيبها يتوزّع على الباقيين). جايزة الفرع بالتساوي على فريقه كامل.</p>
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+          {AWARD_KEYS.filter((k) => k !== "friday" || (friOn && hasFriday)).map((k) => (
+            <label key={k} className="flex items-center justify-between gap-1 rounded-lg border px-2 py-1 text-xs">
+              <span className="min-w-0 truncate">{AWARD_LABEL[k]}</span>
+              <span className="flex items-center gap-0.5">
+                <input type="number" min={0} max={100} step={0.5} value={shares[k]} onChange={(e) => setShare(k, Math.max(0, Number(e.target.value) || 0))}
+                  className="h-7 w-12 rounded border bg-background px-1 text-center tabular-nums" />%
+              </span>
+            </label>
+          ))}
+        </div>
+        {Math.abs(shareSum - 100) > 0.01 && <p className="text-[11px] text-amber-700 dark:text-amber-400">مجموع النسب {shareSum}% — تتقسم على مجموعها (كأنها من {shareSum}).</p>}
       </div>
+
+      {payRows.length > 0 && (
+        <div className="space-y-1.5 rounded-xl border bg-card p-3">
+          <h4 className="font-bold">💵 كشف الصرف</h4>
+          <table className="w-full table-fixed text-sm">
+            <thead>
+              <tr className="text-[11px] text-muted-foreground"><th className="w-[30%] py-1 text-right font-semibold">الاسم</th><th className="text-right font-semibold">من أنهي جايزة</th><th className="w-[22%] font-semibold">المجموع</th></tr>
+            </thead>
+            <tbody>
+              {payRows.map(([name, e]) => (
+                <tr key={name} className="border-t">
+                  <td className="py-1.5 font-semibold">{name}</td>
+                  <td className="text-xs text-muted-foreground">{e.from.join(" · ")}</td>
+                  <td className="text-center font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{fmt(e.total)}</td>
+                </tr>
+              ))}
+              <tr className="border-t-2 font-bold"><td className="py-1.5">المجموع</td><td /><td className="text-center tabular-nums">{fmt(paidTotal)} د.ل</td></tr>
+            </tbody>
+          </table>
+          {Math.abs(paidTotal - budget) > 0 && Math.abs(paidTotal - budget) < 20 && <p className="text-[11px] text-muted-foreground">الفرق {fmt(Math.abs(paidTotal - budget))} د.ل من التقريب.</p>}
+        </div>
+      )}
     </Card>
   );
 }

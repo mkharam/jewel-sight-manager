@@ -1,6 +1,6 @@
 // جوايز نوفمبر 2026 بالأرقام الحقيقية — القواعد تطلّع نفس اللي يطلع بالعقل.
 import { describe, expect, it } from "vitest";
-import { awardMoney, computeAwards, type AwardBranch, type AwardPerson } from "@/lib/awards";
+import { awardMoney, computeAwards, thanksList, type AwardBranch, type AwardPerson, type FridayShift } from "@/lib/awards";
 
 const B = (code: string, name: string, grams: number, prevGrams: number, invoices: number, rec: number, onTime: number, waPct: number, team: string[]): AwardBranch =>
   ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team });
@@ -33,10 +33,41 @@ describe("جوايز الشهر", () => {
     expect(a.invoices.winner).toBe("احمد");
     expect(a.employee.winner).toBe("مهيمن");
   });
-  it("الفلوس: جايزة الفرع تتقسم على فريقه بالتساوي", () => {
-    const m = Object.fromEntries(awardMoney(computeAwards(branches, people), 3000).map((x) => [x.key, x]));
-    expect(m.branch.amount).toBe(900);
-    expect(m.branch.each).toBe(300);
-    expect(m.sales.amount).toBe(375);
+  // جمعة 27 نوفمبر: اللي باعوا فيها.
+  const fri: FridayShift[] = [["احمد", "حي الأندلس"], ["مهيمن", "حي الأندلس"], ["معاد", "القادسية"], ["سراج", "القادسية"], ["امحمد الهمالي", "الجرابة"],
+    ["القمودي", "الجرابة"], ["علي عمورة", "الجرابة"], ["اشرف", "النوفليين"], ["امحمد", "النوفليين"], ["محمد", "النوفليين"]].map(([name, branch]) => ({ name, branch, days: 1 }));
+  const all = computeAwards(branches, people, fri);
+  const money = Object.fromEntries(awardMoney(all, 10000).map((x) => [x.key, x]));
+
+  it("الفلوس: 10,000 على الفايزين — الفرع بالتساوي على فريقه، والجمعة بعدد الجمعات", () => {
+    expect(money.branch.amount).toBe(2500);
+    expect(money.branch.pay.map((x) => x.amount)).toEqual([833, 833, 833]);
+    expect(money.sales.amount).toBe(1000);
+    expect(money.friday.amount).toBe(1500);
+    expect(money.friday.pay).toHaveLength(10);
+    expect(money.friday.pay[0].amount).toBe(150);
+    const total = Object.values(money).reduce((a, x) => a + x.amount, 0);
+    expect(total).toBe(10000);
+  });
+
+  it("كشف الصرف لنوفمبر", () => {
+    const by = new Map<string, number>();
+    for (const x of Object.values(money)) for (const p of x.pay) by.set(p.name, (by.get(p.name) ?? 0) + p.amount);
+    expect([...by.values()].reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(9995);
+  });
+
+  it("جايزة ما فيهاش فايز: فلوسها تتقسم على الباقيين (المجموع يبقى 10,000)", () => {
+    const m = awardMoney(computeAwards(branches, people, []), 10000);
+    expect(m.find((x) => x.key === "friday")!.amount).toBe(0);
+    expect(m.reduce((a, x) => a + x.amount, 0)).toBeGreaterThanOrEqual(9998);
+  });
+
+  it("يستحقوا الشكر: اللي قربوا — وما فيهمش حد ربح جايزة", () => {
+    const t = thanksList(all);
+    const names = t.map((x) => x.name);
+    expect(names).toEqual(expect.arrayContaining(["النوفليين", "الجرابة", "اشرف", "امحمد الهمالي"]));
+    expect(names).not.toContain("مهيمن");
+    expect(t.find((x) => x.name === "امحمد الهمالي")!.notes[0]).toContain("ناقصه فاتورتين");
+    expect(t.find((x) => x.name === "الجرابة")!.notes[0]).toContain("لو يسجّل");
   });
 });
