@@ -14,7 +14,7 @@ import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
-  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, EMP_WEIGHT_SHARE, MIN_REC, SALES_WEIGHT_SHARE, awardMoney, computeAwards, thanksList, type AwardBranch, type AwardKey, type AwardPerson,
+  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, EMP_WEIGHT_SHARE, MIN_REC, SALES_WEIGHT_SHARE, awardMoney, computeAwards, improvements, thanksList, type AwardBranch, type AwardKey, type AwardPerson,
 } from "@/lib/awards";
 
 /** أقل عدد فواتير باش يدخل الترتيب. */
@@ -251,6 +251,7 @@ function AwardsCard({ branches, people, label, open, noWa }: {
   const awards = computeAwards(branches, people);
   const money = awardMoney(awards, budget, shares);
   const { thanks, winners: winnerNotes } = thanksList(awards);
+  const imp = improvements(branches, people, awards);
   // كشف الصرف: كل واحد كم ياخذ في المجموع، ومن أنهي جوايز.
   const payout = new Map<string, { awards: number; from: string[] }>();
   const row = (name: string) => payout.get(name) ?? { awards: 0, from: [] };
@@ -321,6 +322,39 @@ function AwardsCard({ branches, people, label, open, noWa }: {
               {t.notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
             </div>
           ))}
+        </div>
+      )}
+
+      {imp.length > 0 && (
+        <div className="space-y-2 rounded-xl border bg-card p-3">
+          <h4 className="font-bold">📋 شن ناقص اللي ما ربحوش</h4>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            لكل فرع ومشرف وموظف ما خذاش جايزته: <span className="font-semibold text-red-700 dark:text-red-400">✗ نقاط الضعف بالأرقام</span>
+            (⚠️ = عنده 2 وفوق — يحتاج يتحسّن)، و<span className="font-semibold text-emerald-800 dark:text-emerald-300">→ باش يربح</span>: الهدف اللي كان يخلّيه ياخذ الجايزة الشهر هذا، بنفس الحسبة بالضبط.
+          </p>
+          {(["branch", "manager", "employee"] as const).map((kind) => {
+            const xs = imp.filter((x) => x.kind === kind);
+            if (!xs.length) return null;
+            return (
+              <div key={kind} className="space-y-1.5">
+                <p className="text-sm font-bold text-muted-foreground">{{ branch: "الفروع", manager: "المشرفين", employee: "الموظفين" }[kind]}</p>
+                <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+                  {xs.map((x) => (
+                    <div key={`${x.kind}|${x.name}|${x.branch}`} className={`min-w-0 space-y-1 rounded-lg border p-2 ${x.weak ? "border-red-300 bg-red-50/60 dark:border-red-900 dark:bg-red-950/20" : ""}`}>
+                      <p className="flex flex-wrap items-center gap-1 text-sm font-semibold">
+                        {x.weak ? "⚠️ " : ""}{x.name}{x.branch ? <span className="text-xs font-normal text-muted-foreground">· {x.branch}</span> : null}
+                        {x.weak && <span className="rounded-full bg-red-500/15 px-1.5 text-[10px] font-bold text-red-700 dark:text-red-300">يحتاج يتحسّن</span>}
+                        {x.got.length > 0 && <span className="rounded-full bg-emerald-500/15 px-1.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">خذا: {x.got.join("، ")}</span>}
+                      </p>
+                      {x.problems.map((pr) => <p key={pr} className="text-xs text-red-700 dark:text-red-400">✗ {pr}</p>)}
+                      {!x.problems.length && <p className="text-xs text-muted-foreground">ما فيش نقاط ضعف واضحة — قريب.</p>}
+                      {x.toWin.map((t) => <p key={t} className="text-xs text-emerald-800 dark:text-emerald-300">→ باش يربح {t}</p>)}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 

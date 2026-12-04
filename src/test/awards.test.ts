@@ -1,6 +1,6 @@
 // جوايز نوفمبر 2026 بالأرقام الحقيقية — القواعد تطلّع نفس اللي يطلع بالعقل.
 import { describe, expect, it } from "vitest";
-import { awardMoney, computeAwards, thanksList, type AwardBranch, type AwardPerson } from "@/lib/awards";
+import { awardMoney, computeAwards, improvements, thanksList, type AwardBranch, type AwardPerson } from "@/lib/awards";
 
 const B = (code: string, name: string, grams: number, prevGrams: number, invoices: number, rec: number, onTime: number, waPct: number, team: string[]): AwardBranch =>
   ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team });
@@ -74,5 +74,19 @@ describe("جوايز الشهر", () => {
     expect(w["اشرف"].won).toEqual(["أكثر فرع تطوّر"]);
     expect(w["اشرف"].notes[0]).toContain("أحسن مشرف");
     expect(w["مهيمن"].won).toEqual(["أحسن فرع", "أحسن فواتير"]);
+  });
+
+  it("شن ناقص اللي ما ربحوش: الضعاف بالأرقام، والهدف اللي كان يخلّيهم يربحوا", () => {
+    const im = Object.fromEntries(improvements(branches, people, all).map((x) => [x.name, x]));
+    // الفايزين بجوايزهم ما يطلعوش (حي الأندلس، عبدالله، احمد، مهيمن، محمد).
+    for (const n of ["حي الأندلس", "عبدالله", "احمد", "مهيمن", "محمد"]) expect(im[n]).toBeUndefined();
+    expect(im["القادسية"].weak).toBe(true);
+    expect(im["القادسية"].problems.join(" ")).toContain("نزل −53%");
+    expect(im["الجرابة"].toWin.join(" ")).toContain("يسجّل الزبون في 17 من 84");
+    expect(im["علي عمورة"].problems.join(" ")).toContain("ما قيّموهش");
+    expect(im["امحمد الهمالي"].toWin.join(" ")).toContain("7 فواتير زيادة");
+    expect(im["اشرف"].got).toEqual(["أكثر فرع تطوّر"]);
+    // الهدف فعلاً يربّح: مالك لو سجّل وقتها زي ما مكتوب يعدّي احمد في «أحسن موظف».
+    expect(im["مالك"].toWin[0]).toMatch(/يسجّل الزبون في 19 من 21 و90%/);
   });
 });
