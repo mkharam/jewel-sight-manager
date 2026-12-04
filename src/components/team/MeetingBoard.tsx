@@ -1,202 +1,201 @@
-// «للاجتماع»: صفحة تتعرض قدام الموظفين — بلا فلوس وبلا أوزان لكل موظف. لكل فرع: وزنه وفواتيره وبائعينه
-// الناشطين وزباينه (ذهبي/فضي/برونزي). لكل موظف: نسب بس — يسجّل الزبون، يستعمل الولاء، عنده زباين راجعين،
-// يسجّل الفاتورة في وقتها، ونوع اللي يبيعه (قطع قديمة، خفيفة ولا تقيلة) للمعلومة.
+// «للاجتماع»: صفحة تتعرض قدام الموظفين — بلا فلوس وبلا أوزان لكل موظف، والأرقام أعداد واضحة (مش نسب):
+// كم فاتورة، كم فيها الزبون مسجّل، كم لزبون عنده بطاقة المستويات ولا بطاقة الخمس شريات، كم زبون رجع،
+// ونوع اللي يبيعه (قطع قديمة/جديدة، خفيفة/متوسطة/تقيلة). كل جدول يترتّب بأي عمود.
 // العدل: النقاط من النسب (مش من الوزن ولا الفلوس)، فالفاتورة الكبيرة ما تزيدش ولا تنقّص حد. والمشرفين في
-// جدول لحالهم — ياخذوا البيعات الكبيرة، فما يتقارنوش بالموظفين.
+// جدول لحالهم — ياخذوا البيعات الكبيرة، فما يتقارنوش بالموظفين. الحسابات المشتركة («بيعة مشتركة») في الفرع بس.
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import MonthPicker from "@/components/MonthPicker";
-import { periodDays, periodLabel, prevMonth, sb, tripoliToday, type Period } from "@/lib/amarsoft";
-import { loadWeights, useStaffNumbers, type M, type Who } from "@/pages/StaffEval";
+import SortTable, { type Col } from "@/components/SortTable";
+import { daysToRange, periodDays, periodLabel, prevMonth, sb, tripoliToday, type Period } from "@/lib/amarsoft";
+import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 
-/** أقل عدد فواتير باش يدخل الترتيب (أقل من هكي النسب ما تعنيش حاجة). */
+/** أقل عدد فواتير باش يدخل الترتيب. */
 const MIN_INV = 5;
-const r0 = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? null : Math.round(v));
-const pctTxt = (v: number | null | undefined) => (r0(v) == null ? "—" : `${r0(v)}%`);
-const returningPct = (m: M) => (m.newCust + m.repeatCust ? (m.repeatCust / (m.newCust + m.repeatCust)) * 100 : null);
-const oldPct = (m: M) => (m.pieces ? (m.oldPieces / m.pieces) * 100 : null);
-const midPct = (m: M) => (m.invoices ? (m.mid / m.invoices) * 100 : null);
+const OLD_CHOICES: [number, string][] = [[180, "6 شهور"], [365, "سنة"], [540, "سنة ونص"]];
 
-/** النقاط من 100: متوسط النسب اللي تبيّن شغل الموظف نفسه (بلا وزن ولا فلوس). */
-function fairScore(m: M) {
-  const parts = [m.custPct, m.cardPct, returningPct(m), m.entryPct].filter((x): x is number => x != null && Number.isFinite(x));
-  return parts.length ? Math.round(parts.reduce((a, b) => a + b, 0) / parts.length) : null;
-}
-const cls = (v: number | null, good: number, bad: number) => (v == null ? "text-muted-foreground" : v >= good ? "text-emerald-600 font-bold" : v < bad ? "text-red-600 font-bold" : "text-amber-600");
+type Row = {
+  branch_code: string; sman: string; salesman_name: string; invoices: number; with_name: number; with_phone: number; with_both: number;
+  level_card: number; stamp_card: number; customers: number; returners: number; pieces: number; old_pieces: number; new_pieces: number;
+  aged_pieces: number; light: number; mid: number; heavy: number;
+};
+type Stamps = { branch_code: string; holders: number; in_progress: number; rewards_unused: number; rewards_received: number };
+type Tier = { gold: number; silver: number; bronze: number; goldCard: number; silverCard: number; bronzeCard: number };
+type Person = Row & { id: string; entry: number | null; score: number | null; cards: number };
 
-type Tier = { code: string | null; gold: number; silver: number; bronze: number; goldCard: number; silverCard: number; bronzeCard: number };
-function useTiers() {
-  return useQuery({
-    queryKey: ["meeting-tiers"],
-    queryFn: async () => {
-      const { data } = await sb.rpc("loyalty_levels");
-      const m = new Map<string, Tier>();
-      for (const r of (data ?? []) as { branch_code: string | null; deserved: string; has_card: boolean }[]) {
-        if (!r.branch_code) continue;
-        const t = m.get(r.branch_code) ?? { code: r.branch_code, gold: 0, silver: 0, bronze: 0, goldCard: 0, silverCard: 0, bronzeCard: 0 };
-        if (r.deserved === "gold" || r.deserved === "silver" || r.deserved === "bronze") {
-          t[r.deserved]++;
-          if (r.has_card) t[`${r.deserved}Card` as "goldCard"]++;
-        }
-        m.set(r.branch_code, t);
-      }
-      return m;
-    },
-  });
+const N = (v: unknown) => Number(v ?? 0);
+const ratio = (a: number, b: number) => (b > 0 ? a / b : null);
+/** النقاط من 100: متوسط 4 حاجات تبيّن شغل الموظف نفسه — مش وزن ولا فلوس. «زباين رجعوله» تدخل لو عنده 5 زباين
+ *  على الأقل (زبون رجع من 2 = 50% — رقم يكبّر بلا سبب). */
+function scoreOf(r: Row, entry: number | null) {
+  const parts = [ratio(r.with_both, r.invoices), ratio(r.level_card + r.stamp_card, r.invoices), r.customers >= MIN_INV ? ratio(r.returners, r.customers) : null,
+    entry == null ? null : entry / 100].filter((x): x is number => x != null);
+  return r.invoices >= MIN_INV && parts.length ? Math.round((parts.reduce((a, b) => a + b, 0) / parts.length) * 100) : null;
 }
+/** «15 من 27» — العدد كبير، والمجموع صغير تحته. */
+const of = (a: number, b: number, good?: boolean) => (
+  <span className={b && a === 0 ? "font-bold text-red-600" : good && b && a / b >= 0.7 ? "font-bold text-emerald-600" : "font-bold"}>
+    {a}<span className="block text-[10px] font-normal text-muted-foreground">من {b}</span>
+  </span>
+);
+const scoreCls = (s: number | null) => (s == null ? "text-muted-foreground" : s >= 60 ? "text-emerald-600" : s < 35 ? "text-red-600" : "text-amber-600");
 
 export default function MeetingBoard() {
-  // الشهر اللي فات في أول الشهر (البائعين في الفواتير من نوفمبر 2026).
   const [period, setPeriod] = useState<Period>(() => { const t = tripoliToday(); return Number(t.slice(8, 10)) <= 10 ? `m:${prevMonth(t.slice(0, 7))}` : "month"; });
+  const [oldDays, setOldDays] = useState(365);
+  const { from, to } = periodDays(period);
   const weights = useMemo(loadWeights, []);
+  // الوزن والفواتير لكل فرع، والتسجيل في وقته، والمشرفين (من ربط البائع بالموظف) — من نفس حسبة «أرقام البائعين».
   const staff = useStaffNumbers(period, "staff", "all", weights);
   const br = useStaffNumbers(period, "branches", "all", weights);
-  const tiers = useTiers();
-  const { from, to } = periodDays(period);
 
-  // المشرفين: من ربط البائع بالموظف في التطبيق.
+  const q = useQuery({
+    queryKey: ["meeting-staff", from, to, oldDays],
+    queryFn: async () => {
+      const r = daysToRange(from, to);
+      const [rows, stamps, levels, shared] = await Promise.all([
+        sb.rpc("meeting_staff", { p_start: r.start, p_end: r.end, p_old_days: oldDays }),
+        sb.rpc("meeting_stamps"),
+        sb.rpc("loyalty_levels"),
+        sb.from("amarsoft_salesmen").select("branch_code, sman").eq("shared", true),
+      ]);
+      if (rows.error) throw rows.error;
+      const tiers = new Map<string, Tier>();
+      for (const x of (levels.data ?? []) as { branch_code: string | null; deserved: string; has_card: boolean }[]) {
+        if (!x.branch_code || !["gold", "silver", "bronze"].includes(x.deserved)) continue;
+        const t = tiers.get(x.branch_code) ?? { gold: 0, silver: 0, bronze: 0, goldCard: 0, silverCard: 0, bronzeCard: 0 };
+        t[x.deserved as "gold"]++;
+        if (x.has_card) t[`${x.deserved}Card` as "goldCard"]++;
+        tiers.set(x.branch_code, t);
+      }
+      return {
+        rows: ((rows.data ?? []) as Row[]).map((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, typeof v === "string" && !["branch_code", "sman", "salesman_name"].includes(k) ? N(v) : v])) as Row),
+        stamps: new Map(((stamps.data ?? []) as Stamps[]).map((s) => [s.branch_code, s])),
+        tiers,
+        shared: new Set(((shared.data ?? []) as { branch_code: string; sman: string }[]).map((s) => `${s.branch_code}|${s.sman}`)),
+      };
+    },
+  });
+
   const managers = useMemo(() => {
     const s = new Set<string>();
     for (const b of staff.team.blocks) for (const l of b.lines) if (l.role === "manager" && l.seller) s.add(l.seller);
     return s;
   }, [staff.team.blocks]);
-  const codeOf = (w: Who) => w.id.split("|")[0];
-  const people = staff.who.filter((w) => w.m.invoices > 0);
-  const emps = people.filter((w) => !managers.has(w.id)).map((w) => ({ w, s: w.m.invoices >= MIN_INV ? fairScore(w.m) : null }))
-    .sort((a, b) => (b.s ?? -1) - (a.s ?? -1) || b.w.m.invoices - a.w.m.invoices);
-  const mgrs = people.filter((w) => managers.has(w.id)).map((w) => ({ w, s: fairScore(w.m) }));
-  const branches = [...br.who].sort((a, b) => a.id.localeCompare(b.id));
-  const loading = staff.q.isLoading || br.q.isLoading;
-  const noSellers = !loading && branches.length > 0 && !people.length;
+  const nameOf = useMemo(() => new Map(staff.who.map((w) => [w.id, w.name])), [staff.who]);
+  const entryOf = useMemo(() => new Map(staff.who.map((w) => [w.id, w.m.entryPct])), [staff.who]);
+  const branchName = (c: string) => br.who.find((b) => b.id === c)?.name ?? c;
+
+  const people: Person[] = (q.data?.rows ?? []).map((r) => {
+    const id = `${r.branch_code}|${r.sman}`;
+    const entry = entryOf.get(id) ?? null;
+    return { ...r, id, salesman_name: nameOf.get(id) ?? r.salesman_name, entry, cards: r.level_card + r.stamp_card, score: scoreOf(r, entry) };
+  });
+  const isShared = (p: Person) => q.data?.shared.has(p.id) ?? false;
+  const emps = people.filter((p) => !isShared(p) && !managers.has(p.id));
+  const mgrs = people.filter((p) => !isShared(p) && managers.has(p.id));
+  const codes = [...new Set(people.map((p) => p.branch_code))].sort();
+  const branches = codes.map((code) => {
+    const ps = people.filter((p) => p.branch_code === code);
+    const sum = (k: keyof Row) => ps.reduce((a, p) => a + N(p[k]), 0);
+    const b = br.who.find((x) => x.id === code);
+    return {
+      code, name: branchName(code), grams: b?.m.grams ?? 0, invoices: sum("invoices"), active: ps.filter((p) => !isShared(p) && p.invoices >= MIN_INV).length,
+      with_both: sum("with_both"), level_card: sum("level_card"), stamp_card: sum("stamp_card"), customers: sum("customers"), returners: sum("returners"),
+      pieces: sum("pieces"), old_pieces: sum("old_pieces"), new_pieces: sum("new_pieces"), light: sum("light"), mid: sum("mid"), heavy: sum("heavy"),
+      tier: q.data?.tiers.get(code), stamps: q.data?.stamps.get(code),
+    };
+  });
+  type B = (typeof branches)[number];
+  const loading = q.isLoading || staff.q.isLoading || br.q.isLoading;
+  const oldLabel = OLD_CHOICES.find(([d]) => d === oldDays)?.[1] ?? `${oldDays} يوم`;
+
+  const personCols = (ranked: boolean): Col<Person>[] => [
+    { key: "name", label: ranked ? "الموظف" : "المشرف", name: true, sort: (p) => p.salesman_name,
+      render: (p) => <><span className="font-semibold">{p.salesman_name}</span><span className="block text-[10px] text-muted-foreground">{branchName(p.branch_code)}{p.invoices < MIN_INV ? " · فواتير قليلة" : ""}</span></> },
+    { key: "score", label: "النقاط", sort: (p) => p.score, render: (p) => <span className={`text-base font-black ${scoreCls(p.score)}`}>{p.score ?? "—"}</span> },
+    { wide: true, key: "inv", label: "فواتير", sort: (p) => p.invoices, render: (p) => <span className="font-bold">{p.invoices}</span> },
+    { key: "rec", label: "سجّل الزبون", sort: (p) => ratio(p.with_both, p.invoices), render: (p) => of(p.with_both, p.invoices, true) },
+    { key: "lvl", label: "بطاقة المستويات", sort: (p) => p.level_card, render: (p) => of(p.level_card, p.invoices) },
+    { key: "stamp", label: "بطاقة الخمس شريات", sort: (p) => p.stamp_card, render: (p) => of(p.stamp_card, p.invoices) },
+    { key: "ret", label: "زباين رجعوله", sort: (p) => p.returners, render: (p) => of(p.returners, p.customers) },
+    { wide: true, key: "entry", label: "سجّلها في وقتها", sort: (p) => p.entry, render: (p) => (p.entry == null ? "—" : `${Math.round(p.entry)}%`) },
+    { wide: true, key: "old", label: `قطع قديمة (+${oldLabel})`, sort: (p) => p.old_pieces, render: (p) => of(p.old_pieces, p.pieces) },
+    { wide: true, key: "size", label: "خفيف · متوسط · تقيل", sort: (p) => p.light, render: (p) => <span className="text-[10px] sm:text-xs">{p.light} · {p.mid} · {p.heavy}</span> },
+  ];
+  const branchCols: Col<B>[] = [
+    { key: "name", label: "الفرع", name: true, sort: (b) => b.code, render: (b) => <span className="font-semibold">{b.name}</span> },
+    { key: "grams", label: "الوزن (جم)", sort: (b) => b.grams, render: (b) => <span className="font-bold">{Math.round(b.grams).toLocaleString("en-US")}</span> },
+    { key: "inv", label: "فواتير", sort: (b) => b.invoices, render: (b) => <span className="font-bold">{b.invoices}</span> },
+    { wide: true, key: "active", label: "بائعين ناشطين", sort: (b) => b.active, render: (b) => b.active },
+    { key: "rec", label: "سجّلوا الزبون", sort: (b) => ratio(b.with_both, b.invoices), render: (b) => of(b.with_both, b.invoices, true) },
+    { key: "cards", label: "بطاقة المستويات · الخمس شريات", sort: (b) => b.level_card + b.stamp_card, render: (b) => <span className="font-bold">{b.level_card} · {b.stamp_card}<span className="block text-[10px] font-normal text-muted-foreground">من {b.invoices}</span></span> },
+    { key: "ret", label: "زباين رجعوا", sort: (b) => b.returners, render: (b) => of(b.returners, b.customers) },
+    { wide: true, key: "old", label: `قطع قديمة (+${oldLabel})`, sort: (b) => b.old_pieces, render: (b) => of(b.old_pieces, b.pieces) },
+    { wide: true, key: "size", label: "خفيف · متوسط · تقيل", sort: (b) => b.light, render: (b) => <span className="text-[10px] sm:text-xs">{b.light} · {b.mid} · {b.heavy}</span> },
+  ];
+  const custCols: Col<B>[] = [
+    { key: "name", label: "الفرع", name: true, sort: (b) => b.code, render: (b) => <span className="font-semibold">{b.name}</span> },
+    ...(["gold", "silver", "bronze"] as const).map((k): Col<B> => ({
+      key: k, label: { gold: "🥇 ذهبي", silver: "🥈 فضي", bronze: "🥉 برونزي" }[k], sort: (b) => b.tier?.[k] ?? null,
+      render: (b) => (b.tier ? <span className="font-bold">{b.tier[k]}<span className="block text-[10px] font-normal text-muted-foreground">عندهم بطاقة {b.tier[`${k}Card`]}</span></span> : "—"),
+    })),
+    { key: "stamp", label: "بطاقة الخمس شريات", sort: (b) => b.stamps?.holders ?? null,
+      render: (b) => (b.stamps ? <span className="font-bold">{b.stamps.holders}<span className="block text-[10px] font-normal text-muted-foreground">بدوا يجمّعوا {b.stamps.in_progress}{b.stamps.rewards_unused ? ` · هدية ما استعملوهاش ${b.stamps.rewards_unused}` : ""}</span></span> : "0") },
+  ];
 
   return (
     <div className="mx-auto max-w-6xl space-y-3">
       <Card className="min-w-0 space-y-2 p-3">
         <h2 className="text-lg font-bold">للاجتماع — {periodLabel(period)}</h2>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          صفحة تتعرض قدام الكل: <b>ما فيهاش فلوس ولا وزن لكل موظف</b> — نسب بس. النقاط من 4 حاجات تبيّن شغل الموظف نفسه:
-          يسجّل الزبون (الاسم والرقم)، يستعمل بطاقة الولاء، عنده زباين يرجعوله، ويسجّل الفاتورة في وقتها.
-          <b> الفاتورة الكبيرة ما تزيدش ولا تنقّص النقاط</b>، والمشرفين في جدول لحالهم (هم ياخذوا البيعات الكبيرة).
+          كل الأرقام أعداد: «15 من 27» يعني 15 فاتورة من 27. في التليفون تبان الأعمدة المهمة بس — كل التفاصيل على اللابتوب ولا التليفون بالعرض. <b>ما فيهاش فلوس ولا وزن لكل موظف</b>. الترتيب بالأحسن، واضغط على أي عمود ترتّب بيه.
+          <b> النقاط</b> من 100: متوسط 4 حاجات — سجّل الزبون (الاسم والرقم)، استعمل بطاقة (المستويات ولا الخمس شريات)، عنده زباين رجعوله، وسجّل الفاتورة في وقتها.
+          <b> الفاتورة الكبيرة ما تزيدش ولا تنقّص النقاط</b>، والمشرفين لحالهم (ياخذوا البيعات الكبيرة)، و«البيعة المشتركة» تنحسب للفرع بس.
         </p>
         <MonthPicker value={period} onChange={setPeriod} />
-        <p className="text-[11px] text-muted-foreground">{from} → {to}. اسم البائع في الفواتير بدا من نوفمبر 2026 — الشهور قبله ما فيهاش موظفين لين تتعاود المزامنة الكاملة.</p>
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground">القطعة «قديمة» لو قعدت في المحل أكثر من:</span>
+          {OLD_CHOICES.map(([d, l]) => (
+            <button key={d} type="button" onClick={() => setOldDays(d)} className={`rounded-full border px-2.5 py-1 font-semibold ${oldDays === d ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}>{l}</button>
+          ))}
+        </div>
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          عن القطع القديمة: أغلب البضاعة دخلت في صيف 2025 (يونيو لأكتوبر)، وبعدها دفعات صغيرة (مارس، يوليو، سبتمبر 2026) — فنص المخزون عمره أكثر من سنة.
+          بـ«6 شهور» تقريباً كل القطع تطلع قديمة وما تفرقش بين حد؛ «سنة» تفرّق بين اللي يبيع من البضاعة القديمة واللي يبيع الجديد بس.
+          اسم البائع في الفواتير بدا من نوفمبر 2026 — الشهور قبله فاضية لين تتعاود المزامنة الكاملة من أمارسوفت.
+        </p>
       </Card>
 
-      {loading ? <div className="flex justify-center py-10"><Loader2 className="size-6 animate-spin text-primary" /></div> : (<>
-        {/* الفروع */}
-        <Card className="min-w-0 space-y-2 p-3">
-          <h3 className="font-bold">الفروع</h3>
-          <table className="w-full table-fixed text-[11px] sm:text-sm">
-            <thead>
-              <tr className="text-[10px] text-muted-foreground sm:text-xs [&>th]:px-0.5 [&>th]:py-1 [&>th]:align-bottom [&>th]:font-semibold [&>th]:leading-tight">
-                <th className="w-[22%] text-right">الفرع</th><th>الوزن (جم)</th><th>فواتير</th><th>بائعين ناشطين</th>
-                <th>يسجّل الزبون</th><th>الولاء</th><th>زباين راجعين</th><th>قطع قديمة</th>
-              </tr>
-            </thead>
-            <tbody>
-              {branches.map((b) => {
-                const active = people.filter((w) => codeOf(w) === b.id && w.m.invoices >= MIN_INV).length;
-                return (
-                  <tr key={b.id} className="border-t text-center tabular-nums [&>td]:px-0.5 [&>td]:py-1.5">
-                    <td className="text-right font-semibold">{b.name}</td>
-                    <td>{Math.round(b.m.grams).toLocaleString("en-US")}</td>
-                    <td>{b.m.invoices}</td>
-                    <td>{active}</td>
-                    <td className={cls(b.m.custPct, 70, 40)}>{pctTxt(b.m.custPct)}</td>
-                    <td className={cls(b.m.cardPct, 30, 10)}>{pctTxt(b.m.cardPct)}</td>
-                    <td>{pctTxt(returningPct(b.m))}</td>
-                    <td>{pctTxt(oldPct(b.m))}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </Card>
-
-        {/* زباين الولاء في كل فرع */}
-        <Card className="min-w-0 space-y-2 p-3">
-          <h3 className="font-bold">زباين كل فرع حسب المستوى</h3>
-          <p className="text-xs text-muted-foreground">كم زبون يستاهل كل مستوى (من مشترياته)، وكم منهم عنده بطاقة فعلاً — الباقي فرصة: كلّموهم وعطوهم بطاقتهم.</p>
-          <table className="w-full table-fixed text-[11px] sm:text-sm">
-            <thead>
-              <tr className="text-[10px] text-muted-foreground sm:text-xs [&>th]:px-0.5 [&>th]:py-1 [&>th]:font-semibold">
-                <th className="w-[22%] text-right">الفرع</th><th>🥇 ذهبي</th><th>🥈 فضي</th><th>🥉 برونزي</th><th>عندهم بطاقة</th>
-              </tr>
-            </thead>
-            <tbody>
-              {branches.map((b) => {
-                const t = tiers.data?.get(b.id);
-                const all = t ? t.gold + t.silver + t.bronze : 0;
-                const cards = t ? t.goldCard + t.silverCard + t.bronzeCard : 0;
-                const cell = (n: number, c: number) => <>{n}<span className="block text-[10px] text-muted-foreground">بطاقة {c}</span></>;
-                return (
-                  <tr key={b.id} className="border-t text-center tabular-nums [&>td]:px-0.5 [&>td]:py-1.5">
-                    <td className="text-right font-semibold">{b.name}</td>
-                    <td>{t ? cell(t.gold, t.goldCard) : "—"}</td>
-                    <td>{t ? cell(t.silver, t.silverCard) : "—"}</td>
-                    <td>{t ? cell(t.bronze, t.bronzeCard) : "—"}</td>
-                    <td className={cls(all ? (cards / all) * 100 : null, 30, 10)}>{all ? `${cards} من ${all}` : "—"}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </Card>
-
-        {noSellers ? (
-          <Card className="p-4 text-sm">ما فيش بائعين في فواتير الشهر هذا — اسم البائع بدا يتسجّل من نوفمبر 2026. اختار نوفمبر ولا بعده.</Card>
-        ) : (<>
-          <StaffTable title="الموظفين — الترتيب بالنقاط" rows={emps} codeOf={codeOf} branchName={(c) => branches.find((b) => b.id === c)?.name ?? c} ranked
-            note={`اللي عنده أقل من ${MIN_INV} فواتير يبان تحت بلا ترتيب. «نوع البيع» للمعلومة بس وما يدخلش في النقاط: كم في المية من فواتيره خفيفة/متوسطة/تقيلة، وكم من قطعه قديمة (أكثر من 6 شهور في المحل).`} />
-          {mgrs.length > 0 && <StaffTable title="المشرفين — لحالهم" rows={mgrs} codeOf={codeOf} branchName={(c) => branches.find((b) => b.id === c)?.name ?? c}
-            note="المشرفين ياخذوا البيعات الكبيرة، فما يتقارنوش بالموظفين — نفس النسب لكل مشرف." />}
+      {loading ? <div className="flex justify-center py-10"><Loader2 className="size-6 animate-spin text-primary" /></div>
+        : !people.length ? <Card className="p-4 text-sm">ما فيش بائعين في فواتير الفترة هذي — اسم البائع بدا يتسجّل من نوفمبر 2026. اختار نوفمبر ولا بعده.</Card>
+        : (<>
+          <Card className="min-w-0 space-y-2 p-3">
+            <h3 className="font-bold">الفروع</h3>
+            <SortTable rows={branches} rowKey={(b) => b.code} initial="grams" cols={branchCols} />
+          </Card>
+          <Card className="min-w-0 space-y-2 p-3">
+            <h3 className="font-bold">زباين كل فرع</h3>
+            <p className="text-xs text-muted-foreground">
+              كم زبون يستاهل كل مستوى من مشترياته، وكم منهم عنده البطاقة فعلاً — والباقي فرصة. وبطاقة الخمس شريات لمخرّم: لكل الزباين، حتى اللي ما يوصلوش أرقام المستويات.
+            </p>
+            <SortTable rows={branches} rowKey={(b) => b.code} initial="gold" cols={custCols} />
+          </Card>
+          <Card className="min-w-0 space-y-2 p-3">
+            <h3 className="font-bold">الموظفين — الأحسن فوق</h3>
+            <p className="text-xs text-muted-foreground">اللي عنده أقل من {MIN_INV} فواتير ما عندهش نقاط (يبان تحت). «خفيف · متوسط · تقيل»: كم فاتورة تحت 5 جم، ومن 5 لـ 20، وفوق 20 — للمعلومة بس.</p>
+            <SortTable rows={emps} rowKey={(p) => p.id} initial="score" numbered cols={personCols(true)} />
+          </Card>
+          {mgrs.length > 0 && (
+            <Card className="min-w-0 space-y-2 p-3">
+              <h3 className="font-bold">المشرفين — لحالهم</h3>
+              <p className="text-xs text-muted-foreground">المشرفين ياخذوا البيعات الكبيرة، فما يتقارنوش بالموظفين.</p>
+              <SortTable rows={mgrs} rowKey={(p) => p.id} initial="score" cols={personCols(false)} />
+            </Card>
+          )}
         </>)}
-      </>)}
     </div>
-  );
-}
-
-function StaffTable({ title, note, rows, codeOf, branchName, ranked }: {
-  title: string; note: string; rows: { w: Who; s: number | null }[]; codeOf: (w: Who) => string; branchName: (c: string) => string; ranked?: boolean;
-}) {
-  let rank = 0;
-  return (
-    <Card className="min-w-0 space-y-2 p-3">
-      <h3 className="font-bold">{title}</h3>
-      <p className="text-xs leading-relaxed text-muted-foreground">{note}</p>
-      <table className="w-full table-fixed text-[11px] sm:text-sm">
-        <thead>
-          <tr className="text-[10px] text-muted-foreground sm:text-xs [&>th]:px-0.5 [&>th]:py-1 [&>th]:align-bottom [&>th]:font-semibold [&>th]:leading-tight">
-            <th className="w-[24%] text-right">الموظف</th><th>النقاط</th><th>يسجّل الزبون</th><th>الولاء</th><th>زباين راجعين</th><th>في وقتها</th>
-            <th className="w-[17%]">نوع البيع<span className="block font-normal">خفيف · متوسط · تقيل</span></th><th>قطع قديمة</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(({ w, s }) => {
-            const m = w.m;
-            const few = m.invoices < MIN_INV;
-            if (ranked && !few) rank++;
-            return (
-              <tr key={w.id} className={`border-t text-center tabular-nums [&>td]:px-0.5 [&>td]:py-1.5 ${few ? "opacity-60" : ""}`}>
-                <td className="break-words text-right">
-                  {ranked && !few && <span className="text-[10px] text-muted-foreground">{rank}. </span>}
-                  <span className="font-semibold">{w.name}</span>
-                  <span className="block text-[10px] text-muted-foreground">{branchName(codeOf(w))} · {m.invoices} فاتورة{few ? " (قليل)" : ""}</span>
-                </td>
-                <td className={`text-base ${cls(s, 60, 35)}`}>{s ?? "—"}</td>
-                <td className={cls(m.custPct, 70, 40)}>{pctTxt(m.custPct)}</td>
-                <td className={cls(m.cardPct, 30, 10)}>{pctTxt(m.cardPct)}</td>
-                <td>{pctTxt(returningPct(m))}<span className="block text-[10px] text-muted-foreground">{m.repeatCust} زبون</span></td>
-                <td className={cls(m.entryPct, 80, 50)}>{pctTxt(m.entryPct)}</td>
-                <td className="text-[10px] sm:text-xs">{pctTxt(m.lightPct)} · {pctTxt(midPct(m))} · {pctTxt(m.heavyPct)}</td>
-                <td>{pctTxt(oldPct(m))}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </Card>
   );
 }
