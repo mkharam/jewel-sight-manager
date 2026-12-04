@@ -8,8 +8,7 @@
 //    أحسن موظف مبيعات = أكثر فواتير (عدد الزباين، مش الوزن — البيعات الكبيرة ياخذها المشرف)، والتعادل بالوزن.
 //    أحسن فواتير = متوسط: سجّل الزبون، سجّلها في وقتها، بطاقة (المستويات ولا الخمس شريات).
 //    أحسن موظف = متوسط: نقاط الاجتماع (التسجيل، البطاقة، الزباين الراجعين، في وقتها) وتقييم مشرفه.
-//  * جايزة الجمعة (استثنائية — فتحوا يوم الجمعة مرة وحدة، 27 نوفمبر 2026): لكل اللي خدموا فيها بالتساوي (بعدد الجمعات لو
-//    تكررت). الصفحة تطلّعها وحدها في نوفمبر 2026 بس، وفي غيره بالزر — وفروع ما ربحتش حاجة تاخذ منها ما تحسّش روحها انحرمت.
+//  * مكافأة الجمعة مش هنا: خاصة وبرّا الميزانية (الصفحة تحسبها لحالها — مبلغ واحد لكل اللي خدموا).
 //  * «يستحقوا الشكر»: اللي قربوا من الجايزة (70% من رقم الفايز على الأقل) — باش يتحفّزوا الشهر الجاي.
 //  * الفلوس: ميزانية وحدة تتقسم على الجوايز بنسب (تتبدّل)؛ جايزة الفرع تتقسم بالتساوي على فريقه.
 
@@ -21,23 +20,18 @@ export type AwardPerson = {
   id: string; name: string; code: string; manager: boolean; invoices: number; grams: number;
   rec: number; cards: number; customers: number; returners: number; onTime: number | null; evalFinal: number | null;
 };
-export type AwardKey = "branch" | "improved" | "manager" | "sales" | "invoices" | "employee" | "friday";
+export type AwardKey = "branch" | "improved" | "manager" | "sales" | "invoices" | "employee";
 /** قريب من الجايزة: مين، وفرعه، وقداش قرب. */
 export type Close = { name: string; branch: string | null; award: string; note: string };
 export type Award = {
   key: AwardKey; title: string; icon: string; winner: string | null; branch: string | null; why: string; runnerUp: string | null;
-  /** اللي ياخذوا الفلوس (للفرع: كل فريقه؛ للجمعة: كل اللي خدموا). */
+  /** اللي ياخذوا الفلوس (للفرع: كل فريقه). */
   members: string[];
-  /** وزن كل واحد في القسمة (الجمعة: عدد الجمعات) — بلاه بالتساوي. */
-  weights?: number[];
   close: Close[];
 };
-/** يوم جمعة خدمه موظف: كم جمعة في الشهر. */
-export type FridayShift = { name: string; branch: string; days: number };
-
 /** النسب الافتراضية (من 100) — تتبدّل من الصفحة. */
-export const AWARD_SHARES: Record<AwardKey, number> = { branch: 25, improved: 12.5, manager: 12.5, employee: 12.5, invoices: 12.5, sales: 10, friday: 15 };
-export const AWARD_KEYS: AwardKey[] = ["branch", "improved", "manager", "employee", "invoices", "sales", "friday"];
+export const AWARD_SHARES: Record<AwardKey, number> = { branch: 30, improved: 15, manager: 15, employee: 15, invoices: 12.5, sales: 12.5 };
+export const AWARD_KEYS: AwardKey[] = ["branch", "improved", "manager", "employee", "invoices", "sales"];
 /** «قريب من الجايزة»: رقمه 70% من رقم الفايز على الأقل. */
 export const CLOSE_RATIO = 0.7;
 export const MIN_INV = 5;
@@ -74,7 +68,7 @@ function nearOf<T>(xs: T[], score: (x: T) => number | null, winner: T | null, ti
   return ranked(xs, score, tie).filter((x) => x !== winner && w > 0 && (score(x) ?? 0) >= w * CLOSE_RATIO).slice(0, 2);
 }
 
-export function computeAwards(branches: AwardBranch[], people: AwardPerson[], fridays: FridayShift[] = []): Award[] {
+export function computeAwards(branches: AwardBranch[], people: AwardPerson[]): Award[] {
   const out: Award[] = [];
   const bName = (code: string) => branches.find((b) => b.code === code)?.name ?? code;
 
@@ -167,16 +161,6 @@ export function computeAwards(branches: AwardBranch[], people: AwardPerson[], fr
       + `تقييم مشرفه ${be.evalFinal == null ? "—" : be.evalFinal.toFixed(1)} من 5.` : "—",
   });
 
-  // جايزة الجمعة: كل اللي خدموا يوم جمعة، بعدد الجمعات.
-  const fr = fridays.filter((f) => f.days > 0);
-  const frDays = fr.reduce((a, f) => a + f.days, 0);
-  const frBranches = [...new Set(fr.map((f) => f.branch))];
-  out.push({
-    key: "friday", title: "جايزة فتح يوم الجمعة", icon: "🕌", winner: fr.length ? `${fr.length} موظف` : null, branch: null,
-    members: fr.map((f) => f.name), weights: fr.map((f) => f.days), runnerUp: null, close: [],
-    why: fr.length ? `شكراً على فتح المحل يوم الجمعة — ${frBranches.join("، ")}. تتقسم على كل اللي خدموا بعدد الجمعات (${frDays} يوم خدمة).` : "ما فيش حد خدم يوم جمعة في الشهر هذا.",
-  });
-
   // «يستحقوا الشكر»: ما يطلعش فيها اللي ربح جايزة فردية.
   const winners = new Set(out.filter((a) => ["manager", "sales", "invoices", "employee"].includes(a.key)).map((a) => a.winner));
   for (const a of out) a.close = a.close.filter((c) => !winners.has(c.name));
@@ -201,9 +185,8 @@ export function awardMoney(awards: Award[], budget: number, shares: Record<Award
   return awards.map((a) => {
     const on = active.includes(a);
     const amount = on ? Math.round((budget * (shares[a.key] ?? 0)) / sum) : 0;
-    const w = a.weights ?? a.members.map(() => 1);
-    const tw = w.reduce((x, y) => x + y, 0) || 1;
-    const pay = a.members.map((name, i) => ({ name, amount: Math.round((amount * w[i]) / tw) }));
+    const n = Math.max(a.members.length, 1);
+    const pay = a.members.map((name) => ({ name, amount: Math.round(amount / n) }));
     return { ...a, amount, each: pay[0]?.amount ?? 0, pay };
   });
 }

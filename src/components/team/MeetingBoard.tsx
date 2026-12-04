@@ -14,7 +14,7 @@ import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
-  AWARD_KEYS, AWARD_SHARES, MIN_REC, awardMoney, computeAwards, thanksList, type AwardBranch, type AwardKey, type AwardPerson, type FridayShift,
+  AWARD_KEYS, AWARD_SHARES, MIN_REC, awardMoney, computeAwards, thanksList, type AwardBranch, type AwardKey, type AwardPerson,
 } from "@/lib/awards";
 
 /** أقل عدد فواتير باش يدخل الترتيب. */
@@ -250,10 +250,11 @@ export default function MeetingBoard() {
 type FridayDay = { day: string; code: string; branch: string; candidates: { id: string; name: string; sold: boolean }[] };
 const load = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } };
 const save = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
-/** جايزة الجمعة استثنائية: فتحوا يوم الجمعة مرة وحدة (27 نوفمبر 2026) — تطلع وحدها في الشهر هذا بس، وفي غيره بالزر. */
+/** مكافأة الجمعة خاصة وبرّا ميزانية الجوايز: فتحوا يوم الجمعة مرة وحدة (27 نوفمبر 2026) — تطلع وحدها في الشهر هذا بس،
+ *  وفي غيره بالزر. مبلغ واحد لكل اللي خدموا (كلهم ضحّوا بنفس اليوم). */
 const FRIDAY_ONCE_MONTH = "2026-11";
 const AWARD_LABEL: Record<AwardKey, string> = {
-  branch: "أحسن فرع", improved: "أكثر فرع تطوّر", manager: "أحسن مشرف", employee: "أحسن موظف", invoices: "أحسن فواتير", sales: "أحسن موظف مبيعات", friday: "فتح يوم الجمعة",
+  branch: "أحسن فرع", improved: "أكثر فرع تطوّر", manager: "أحسن مشرف", employee: "أحسن موظف", invoices: "أحسن فواتير", sales: "أحسن موظف مبيعات",
 };
 const fmt = (v: number) => Math.round(v).toLocaleString("en-US");
 const dayTxt = (d: string) => `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`;
@@ -263,35 +264,38 @@ function AwardsCard({ branches, people, label, open, noWa, fridays, monthKey }: 
   branches: AwardBranch[]; people: AwardPerson[]; label: string; open: boolean; noWa: boolean; fridays: FridayDay[]; monthKey: string;
 }) {
   const [budget, setBudgetS] = useState(() => load("meeting.awards.budget.v2", 10000));
-  const [shares, setSharesS] = useState<Record<AwardKey, number>>(() => ({ ...AWARD_SHARES, ...load("meeting.awards.shares", {}) }));
+  const [shares, setSharesS] = useState<Record<AwardKey, number>>(() => ({ ...AWARD_SHARES, ...load("meeting.awards.shares.v2", {}) }));
   const friKey = `meeting.fri.${monthKey}`;
   const [friOn, setFriOnS] = useState<boolean>(() => load(`${friKey}.on`, monthKey === FRIDAY_ONCE_MONTH));
   const [friSel, setFriSelS] = useState<Record<string, boolean>>(() => load(`${friKey}.sel`, {}));
   const setBudget = (v: number) => { setBudgetS(v); save("meeting.awards.budget.v2", v); };
-  const setShare = (k: AwardKey, v: number) => { const n = { ...shares, [k]: v }; setSharesS(n); save("meeting.awards.shares", n); };
+  const setShare = (k: AwardKey, v: number) => { const n = { ...shares, [k]: v }; setSharesS(n); save("meeting.awards.shares.v2", n); };
   const setFriOn = (v: boolean) => { setFriOnS(v); save(`${friKey}.on`, v); };
+  const [friAmount, setFriAmountS] = useState<number>(() => load(`${friKey}.amount`, 0));
+  const setFriAmount = (v: number) => { setFriAmountS(v); save(`${friKey}.amount`, v); };
   const isOn = (d: FridayDay, c: { id: string; sold: boolean }) => friSel[`${d.day}|${c.id}`] ?? c.sold;
   const toggleFri = (d: FridayDay, c: { id: string; sold: boolean }) => { const n = { ...friSel, [`${d.day}|${c.id}`]: !isOn(d, c) }; setFriSelS(n); save(`${friKey}.sel`, n); };
 
   const hasFriday = fridays.length > 0;
-  const shifts: FridayShift[] = [];
-  if (friOn) for (const d of fridays) for (const c of d.candidates) if (isOn(d, c)) {
-    const e = shifts.find((x) => x.name === c.name);
-    if (e) e.days++; else shifts.push({ name: c.name, branch: d.branch, days: 1 });
-  }
-  const awards = computeAwards(branches, people, shifts).filter((a) => a.key !== "friday" || (friOn && hasFriday));
+  // مكافأة الجمعة: كم جمعة خدم كل واحد (المرة هذي وحدة) × المبلغ — برّا الميزانية.
+  const friDays = new Map<string, number>();
+  if (friOn) for (const d of fridays) for (const c of d.candidates) if (isOn(d, c)) friDays.set(c.name, (friDays.get(c.name) ?? 0) + 1);
+  const friTotal = [...friDays.values()].reduce((a, n) => a + n * friAmount, 0);
+  const awards = computeAwards(branches, people);
   const money = awardMoney(awards, budget, shares);
   const thanks = thanksList(awards);
-  // كشف الصرف: كل واحد كم ياخذ في المجموع، ومن أنهي جوايز.
-  const payout = new Map<string, { total: number; from: string[] }>();
+  // كشف الصرف: كل واحد كم ياخذ من الجوايز، ومن الجمعة لحالها، والمجموع.
+  const payout = new Map<string, { awards: number; friday: number; from: string[] }>();
+  const row = (name: string) => payout.get(name) ?? { awards: 0, friday: 0, from: [] };
   for (const a of money) for (const p of a.pay) {
     if (!p.amount) continue;
-    const e = payout.get(p.name) ?? { total: 0, from: [] };
-    e.total += p.amount; e.from.push(`${a.title} ${fmt(p.amount)}`);
+    const e = row(p.name);
+    e.awards += p.amount; e.from.push(`${a.title} ${fmt(p.amount)}`);
     payout.set(p.name, e);
   }
-  const payRows = [...payout.entries()].sort((a, b) => b[1].total - a[1].total);
-  const paidTotal = payRows.reduce((a, [, e]) => a + e.total, 0);
+  if (friAmount > 0) for (const [name, n] of friDays) { const e = row(name); e.friday += n * friAmount; payout.set(name, e); }
+  const payRows = [...payout.entries()].sort((a, b) => (b[1].awards + b[1].friday) - (a[1].awards + a[1].friday));
+  const paidAwards = payRows.reduce((a, [, e]) => a + e.awards, 0);
   const activeKeys = money.filter((a) => a.amount > 0).map((a) => a.key);
   const shareSum = activeKeys.reduce((a, k) => a + (shares[k] ?? 0), 0) || 1;
 
@@ -326,11 +330,23 @@ function AwardsCard({ branches, people, label, open, noWa, fridays, monthKey }: 
         <div className="space-y-2 rounded-xl border bg-card p-3">
           <label className="flex items-center gap-2 text-sm font-bold">
             <input type="checkbox" className="size-5" checked={friOn} onChange={(e) => setFriOn(e.target.checked)} />
-            🕌 جايزة فتح يوم الجمعة (استثنائية — مرة وحدة)
+            🕌 مكافأة فتح يوم الجمعة — خاصة، برّا ميزانية الجوايز
           </label>
           <p className="text-xs text-muted-foreground">
-            الشهر هذا فتحوا يوم جمعة. تتقسم بالتساوي على كل اللي خدموا. المعلّمين هم اللي باعوا فيها — <b>علّم اللي جا وما باعش</b>، ولا شيل اللي ما جاش.
+            فتحوا يوم جمعة (يوم عطلتهم) — <b>مبلغ واحد لكل اللي خدموا</b>، بلا فرق في البيع ولا الفرع، لأن الكل ضحّى بنفس اليوم.
+            المعلّمين هم اللي باعوا فيها — <b>علّم اللي جا وما باعش</b>، ولا شيل اللي ما جاش.
           </p>
+          {friOn && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-semibold">لكل واحد</span>
+              <Input type="number" inputMode="numeric" min={0} value={friAmount || ""} placeholder="مثلاً 200" className="h-9 w-28"
+                onChange={(e) => setFriAmount(Math.max(0, Number(e.target.value) || 0))} />
+              <span>د.ل</span>
+              <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                {friDays.size} موظف{friAmount ? ` × ${fmt(friAmount)} = ${fmt(friTotal)} د.ل` : ""}
+              </span>
+            </div>
+          )}
           {friOn && fridays.map((d) => (
             <div key={`${d.day}|${d.code}`} className="flex flex-wrap items-center gap-1.5 text-sm">
               <span className="w-28 shrink-0 font-semibold">الجمعة {dayTxt(d.day)} · {d.branch}</span>
@@ -366,7 +382,7 @@ function AwardsCard({ branches, people, label, open, noWa, fridays, monthKey }: 
         </div>
         <p className="text-[11px] text-muted-foreground">تتقسم على الجوايز اللي فيها فايز بالنسب هذي (لو جايزة ما فيهاش فايز، نصيبها يتوزّع على الباقيين). جايزة الفرع بالتساوي على فريقه كامل.</p>
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-          {AWARD_KEYS.filter((k) => k !== "friday" || (friOn && hasFriday)).map((k) => (
+          {AWARD_KEYS.map((k) => (
             <label key={k} className="flex items-center justify-between gap-1 rounded-lg border px-2 py-1 text-xs">
               <span className="min-w-0 truncate">{AWARD_LABEL[k]}</span>
               <span className="flex items-center gap-0.5">
@@ -384,20 +400,28 @@ function AwardsCard({ branches, people, label, open, noWa, fridays, monthKey }: 
           <h4 className="font-bold">💵 كشف الصرف</h4>
           <table className="w-full table-fixed text-sm">
             <thead>
-              <tr className="text-[11px] text-muted-foreground"><th className="w-[30%] py-1 text-right font-semibold">الاسم</th><th className="text-right font-semibold">من أنهي جايزة</th><th className="w-[22%] font-semibold">المجموع</th></tr>
+              <tr className="text-[11px] text-muted-foreground">
+                <th className="w-[26%] py-1 text-right font-semibold">الاسم</th><th className="text-right font-semibold">من أنهي جايزة</th>
+                {friTotal > 0 && <th className="w-[15%] font-semibold">الجمعة</th>}<th className="w-[18%] font-semibold">المجموع</th>
+              </tr>
             </thead>
             <tbody>
               {payRows.map(([name, e]) => (
                 <tr key={name} className="border-t">
                   <td className="py-1.5 font-semibold">{name}</td>
-                  <td className="text-xs text-muted-foreground">{e.from.join(" · ")}</td>
-                  <td className="text-center font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{fmt(e.total)}</td>
+                  <td className="text-xs text-muted-foreground">{e.from.join(" · ") || "—"}</td>
+                  {friTotal > 0 && <td className="text-center tabular-nums">{e.friday ? fmt(e.friday) : "—"}</td>}
+                  <td className="text-center font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{fmt(e.awards + e.friday)}</td>
                 </tr>
               ))}
-              <tr className="border-t-2 font-bold"><td className="py-1.5">المجموع</td><td /><td className="text-center tabular-nums">{fmt(paidTotal)} د.ل</td></tr>
+              <tr className="border-t-2 font-bold">
+                <td className="py-1.5">المجموع</td><td className="text-xs">الجوايز {fmt(paidAwards)}</td>
+                {friTotal > 0 && <td className="text-center tabular-nums">{fmt(friTotal)}</td>}
+                <td className="text-center tabular-nums">{fmt(paidAwards + friTotal)} د.ل</td>
+              </tr>
             </tbody>
           </table>
-          {Math.abs(paidTotal - budget) > 0 && Math.abs(paidTotal - budget) < 20 && <p className="text-[11px] text-muted-foreground">الفرق {fmt(Math.abs(paidTotal - budget))} د.ل من التقريب.</p>}
+          {Math.abs(paidAwards - budget) > 0 && Math.abs(paidAwards - budget) < 20 && <p className="text-[11px] text-muted-foreground">فرق {fmt(Math.abs(paidAwards - budget))} د.ل في الجوايز من التقريب.</p>}
         </div>
       )}
     </Card>

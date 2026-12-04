@@ -1,6 +1,6 @@
 // جوايز نوفمبر 2026 بالأرقام الحقيقية — القواعد تطلّع نفس اللي يطلع بالعقل.
 import { describe, expect, it } from "vitest";
-import { awardMoney, computeAwards, thanksList, type AwardBranch, type AwardPerson, type FridayShift } from "@/lib/awards";
+import { awardMoney, computeAwards, thanksList, type AwardBranch, type AwardPerson } from "@/lib/awards";
 
 const B = (code: string, name: string, grams: number, prevGrams: number, invoices: number, rec: number, onTime: number, waPct: number, team: string[]): AwardBranch =>
   ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team });
@@ -33,32 +33,23 @@ describe("جوايز الشهر", () => {
     expect(a.invoices.winner).toBe("احمد");
     expect(a.employee.winner).toBe("مهيمن");
   });
-  // جمعة 27 نوفمبر: اللي باعوا فيها.
-  const fri: FridayShift[] = [["احمد", "حي الأندلس"], ["مهيمن", "حي الأندلس"], ["معاد", "القادسية"], ["سراج", "القادسية"], ["امحمد الهمالي", "الجرابة"],
-    ["القمودي", "الجرابة"], ["علي عمورة", "الجرابة"], ["اشرف", "النوفليين"], ["امحمد", "النوفليين"], ["محمد", "النوفليين"]].map(([name, branch]) => ({ name, branch, days: 1 }));
-  const all = computeAwards(branches, people, fri);
+  const all = computeAwards(branches, people);
   const money = Object.fromEntries(awardMoney(all, 10000).map((x) => [x.key, x]));
 
-  it("الفلوس: 10,000 على الفايزين — الفرع بالتساوي على فريقه، والجمعة بعدد الجمعات", () => {
-    expect(money.branch.amount).toBe(2500);
-    expect(money.branch.pay.map((x) => x.amount)).toEqual([833, 833, 833]);
-    expect(money.sales.amount).toBe(1000);
-    expect(money.friday.amount).toBe(1500);
-    expect(money.friday.pay).toHaveLength(10);
-    expect(money.friday.pay[0].amount).toBe(150);
-    const total = Object.values(money).reduce((a, x) => a + x.amount, 0);
-    expect(total).toBe(10000);
-  });
-
-  it("كشف الصرف لنوفمبر", () => {
+  it("الفلوس: 10,000 على الفايزين — الفرع بالتساوي على فريقه (الجمعة برّا الميزانية)", () => {
+    expect(money.branch.amount).toBe(3000);
+    expect(money.branch.pay.map((x) => x.amount)).toEqual([1000, 1000, 1000]);
+    expect(money.sales.amount).toBe(1250);
+    expect("friday" in money).toBe(false);
     const by = new Map<string, number>();
     for (const x of Object.values(money)) for (const p of x.pay) by.set(p.name, (by.get(p.name) ?? 0) + p.amount);
-    expect([...by.values()].reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(9995);
+    expect(Object.fromEntries(by)).toEqual({ "مهيمن": 2500, "احمد": 2250, "عبدالله": 2500, "محمد": 1750, "امحمد": 500, "اشرف": 500 });
+    expect([...by.values()].reduce((a, b) => a + b, 0)).toBe(10000);
   });
 
   it("جايزة ما فيهاش فايز: فلوسها تتقسم على الباقيين (المجموع يبقى 10,000)", () => {
-    const m = awardMoney(computeAwards(branches, people, []), 10000);
-    expect(m.find((x) => x.key === "friday")!.amount).toBe(0);
+    const m = awardMoney(computeAwards(branches, people.filter((p) => !p.manager)), 10000);
+    expect(m.find((x) => x.key === "manager")!.amount).toBe(0);
     expect(m.reduce((a, x) => a + x.amount, 0)).toBeGreaterThanOrEqual(9998);
   });
 
