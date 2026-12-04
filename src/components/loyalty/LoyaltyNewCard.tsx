@@ -1,9 +1,9 @@
 // «بطاقة جديدة»: الزبون الجديد يختار أي بطاقة يبيها (ولاء، أختام، هدايا) ويمسح الـ QR من شاشة الموظف.
 // كل QR فيه الفرع (utm_source=b05)، فالبطاقة تتسجّل على الفرع اللي ركّبها فيه بلا ما حد يكتب حاجة.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
-import { Copy } from "lucide-react";
+import { Copy, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,10 +11,133 @@ import { sb } from "@/lib/amarsoft";
 import { WALLET_CARDS, cardInstallUrl } from "@/lib/loyalty";
 
 type Branch = { code: string; name: string; mine: boolean };
-type Issued = { serial: string | null; existed: boolean; via_manager: boolean; url: string | null };
+type Issued = { serial: string | null; existed: boolean; via_manager: boolean; url: string | null; phone9: string };
+type Recent = {
+  customer_id: string | null; full_name: string | null; phone9: string; at: string; branch_code: string | null; via_app: boolean;
+  cards: { template_id: number; status: string | null; level: string | null }[];
+};
+
+const LOYALTY_TPL = WALLET_CARDS.find((c) => c.key === "loyalty")!.template;
+const SHORT: Record<number, string> = Object.fromEntries(WALLET_CARDS.map((c) => [c.template, c.label.replace(/^بطاقة\s+/, "")]));
+const FAST_MS = 10 * 60_000;
+
+// البطاقات الجديدة وقتها: كل شوية نسألو MSTRMND (mstrmnd-link?action=live يحدّث النسخة باللي تبدّل بس) ونقراو آخر البطاقات.
+// كل 6 ثواني عشر دقايق بعد ما تطلع بطاقة ولا تبان بطاقة جديدة، وغير هكي كل 45 ثانية. الشاشة مطفية ولا الخانة مسكّرة: ما يسألش.
+function useLiveCards() {
+  const fastUntil = useRef(Date.now() + FAST_MS);
+  const seen = useRef<Map<string, string> | null>(null);
+  const q = useQuery({
+    queryKey: ["loyalty-recent-cards"],
+    queryFn: async () => {
+      await sb.functions.invoke("mstrmnd-link?action=live").catch(() => undefined);
+      const { data, error } = await sb.rpc("loyalty_recent_cards", { p_hours: 6 });
+      if (error) throw error;
+      return (data ?? []) as Recent[];
+    },
+    refetchInterval: () => (Date.now() < fastUntil.current ? 6_000 : 45_000),
+  });
+
+  // تنبيه لما تبان بطاقة جديدة، ولما الزبون يضيفها لتليفونه.
+  useEffect(() => {
+    if (!q.data) return;
+    const now = new Map<string, string>();
+    for (const r of q.data) for (const c of r.cards) now.set(`${r.phone9}:${c.template_id}`, c.status ?? "");
+    const prev = seen.current;
+    seen.current = now;
+    if (!prev) return;
+    let fresh = false;
+    for (const r of q.data) {
+      for (const c of r.cards) {
+        const was = prev.get(`${r.phone9}:${c.template_id}`);
+        const who = r.full_name ?? `0${r.phone9}`, card = `بطاقة ${SHORT[c.template_id] ?? ""}`.trim();
+        if (was === undefined) fresh = true;
+        if (c.status === "installed" && was !== "installed") toast.success(`${who} ضاف ${card} لتليفونه ✅`);
+        else if (was === undefined) toast(`بطاقة جديدة: ${who} (${card}) — لسه ما ضافهاش لتليفونه`);
+      }
+    }
+    if (fresh) fastUntil.current = Date.now() + FAST_MS;
+  }, [q.data]);
+
+  const { refetch } = q;
+  return {
+    recent: q.data ?? [],
+    loaded: q.isFetched,
+    fast: () => { fastUntil.current = Date.now() + FAST_MS; void refetch(); },
+  };
+}
+
+function statusOf(status: string | null | undefined) {
+  if (status === "installed") return { text: "✅ في تليفونه", cls: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" };
+  if (status === "deleted") return { text: "🗑 انمسحت", cls: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300" };
+  return { text: "⏳ لسه ما ضافهاش", cls: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" };
+}
+
+// حالة بطاقة الولاء اللي طلعت توا: تتحدّث وحدها لين الزبون يضيفها لتليفونه.
+function IssuedStatus({ status }: { status: string | null | undefined }) {
+  if (status === "installed") {
+    return <p className="w-full rounded-lg bg-emerald-100 px-3 py-2 text-sm font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">✅ انضافت في تليفون الزبون</p>;
+  }
+  if (status === "deleted") {
+    return <p className="w-full rounded-lg bg-red-100 px-3 py-2 text-sm font-bold text-red-800 dark:bg-red-950 dark:text-red-300">🗑 البطاقة انمسحت من تليفونه — خليه يمسح الـ QR من جديد</p>;
+  }
+  return (
+    <p className="flex w-full items-center justify-center gap-2 rounded-lg bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+      <Loader2 className="size-4 animate-spin" />مستني الزبون يضيفها لـ Wallet… (تتحدّث وحدها)
+    </p>
+  );
+}
+
+// آخر البطاقات (آخر 6 ساعات): مين طلّع بطاقة، من البرنامج ولا بالـ QR، وهل ضافها لتليفونه.
+function RecentCards({ recent, loaded, branches }: { recent: Recent[]; loaded: boolean; branches: Branch[] }) {
+  const [all, setAll] = useState(false);
+  if (!loaded) return null;
+  const shown = all ? recent : recent.slice(0, 5);
+  const branchName = (code: string | null) => branches.find((b) => b.code === code)?.name ?? "";
+  return (
+    <Card className="p-4 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="font-bold text-sm">آخر البطاقات <span className="text-xs font-normal text-muted-foreground">(آخر 6 ساعات)</span></p>
+        <span className="flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-400"><span className="size-2 rounded-full bg-emerald-500 animate-pulse" />مباشر</span>
+      </div>
+      {!recent.length ? (
+        <p className="text-xs text-muted-foreground">ما طلعتش بطاقات جديدة. أول ما زبون يطلّع بطاقة تبان هنا وقتها، ومتى يضيفها لتليفونه.</p>
+      ) : (
+        <ul className="divide-y text-sm">
+          {shown.map((r) => (
+            <li key={r.customer_id ?? r.phone9} className="py-2 space-y-1">
+              <div className="flex items-start justify-between gap-2">
+                <span className="min-w-0 truncate font-semibold">{r.full_name ?? "—"} <span dir="ltr" className="text-xs font-normal text-muted-foreground">0{r.phone9}</span></span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {new Date(r.at).toLocaleTimeString("ar-LY", { hour: "2-digit", minute: "2-digit" })}
+                  {branches.length > 1 && r.branch_code ? ` · ${branchName(r.branch_code)}` : ""}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {r.via_app && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">من البرنامج</span>}
+                {!r.cards.length ? (
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] ${statusOf(null).cls}`}>⏳ لسه ما وصلتش من MSTRMND</span>
+                ) : r.cards.map((c) => {
+                  const st = statusOf(c.status);
+                  return (
+                    <span key={c.template_id} className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${st.cls}`}>
+                      {SHORT[c.template_id] ?? "بطاقة"}{c.level ? ` (${c.level.trim()})` : ""}: {st.text}
+                    </span>
+                  );
+                })}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {recent.length > 5 && (
+        <Button variant="ghost" size="sm" className="w-full" onClick={() => setAll(!all)}>{all ? "أقل" : `شوف الكل (${recent.length})`}</Button>
+      )}
+    </Card>
+  );
+}
 
 // الموظف يكتب اسم الزبون ورقمه، والبطاقة تطلع في MSTRMND بحساب مدير الفرع (تتسجّل بفرعه)، ويطلع QR خاص بيها.
-function IssueCard({ branch }: { branch: string }) {
+function IssueCard({ branch, recent, onIssued }: { branch: string; recent: Recent[]; onIssued: () => void }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
@@ -25,15 +148,18 @@ function IssueCard({ branch }: { branch: string }) {
     const { data, error } = await sb.functions.invoke("mstrmnd-link?action=issue", { body: { branch, name, phone } });
     setBusy(false);
     if (error || !data?.ok) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const msg = (await (error as any)?.context?.json?.().catch(() => null))?.error ?? data?.error ?? "ما قدرتش نطلّع البطاقة";
       toast.error(msg);
       return;
     }
-    setDone(data as Issued);
+    setDone({ ...(data as Issued), phone9: phone.replace(/\D/g, "").slice(-9) });
+    onIssued();
     if (!data.via_manager) toast.warning("طلعت بالحساب الرئيسي (حساب مدير الفرع مش مربوط)، فما تنحسبش على الفرع في MSTRMND");
   };
 
   if (done) {
+    const status = recent.find((r) => r.phone9 === done.phone9)?.cards.find((c) => c.template_id === LOYALTY_TPL)?.status;
     return (
       <Card className="p-5 flex flex-col items-center gap-3 text-center">
         <p className="font-bold">{done.existed ? "الزبون عنده بطاقة من قبل" : "طلعت البطاقة"} {done.serial && <span dir="ltr" className="text-xs text-muted-foreground">{done.serial}</span>}</p>
@@ -41,6 +167,7 @@ function IssueCard({ branch }: { branch: string }) {
           <>
             <div className="bg-white p-3 rounded-xl"><QRCodeSVG value={done.url} size={220} /></div>
             <p className="text-sm">خلي الزبون يمسح الـ QR ويضيف البطاقة لـ Wallet. ما يحتاجش يكتب حاجة.</p>
+            <IssuedStatus status={status} />
           </>
         ) : (
           <p className="text-sm text-muted-foreground">البطاقة طلعت، لكن رابطها مازال ما بانش. جرّب بعد شوية من «بطاقات Wallet».</p>
@@ -100,6 +227,7 @@ export default function LoyaltyNewCard() {
     },
   });
   const [picked, setPicked] = useState<string | null>(null);
+  const live = useLiveCards();
   const branch = picked ?? branches?.find((b) => b.mine)?.code ?? (branches?.length === 1 ? branches[0].code : null);
   const [card, setCard] = useState<(typeof WALLET_CARDS)[number]["key"]>("loyalty");
   const c = WALLET_CARDS.find((x) => x.key === card)!;
@@ -142,7 +270,8 @@ export default function LoyaltyNewCard() {
         ))}
       </div>
 
-      {card === "loyalty" && branch && <IssueCard branch={branch} />}
+      {card === "loyalty" && branch && <IssueCard branch={branch} recent={live.recent} onIssued={live.fast} />}
+      <RecentCards recent={live.recent} loaded={live.loaded} branches={branches ?? []} />
       <NoInvoiceCards />
 
       <Card className="p-5 flex flex-col items-center gap-3 text-center">
