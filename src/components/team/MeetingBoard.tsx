@@ -1,4 +1,4 @@
-// «للاجتماع»: صفحة تتعرض قدام الموظفين — بلا فلوس وبلا أوزان لكل موظف، والأرقام أعداد واضحة (مش نسب):
+// «للاجتماع»: صفحة تتعرض قدام الموظفين — الجداول أعداد واضحة (مش نسب)، والجوايز فوقها (بفلوسها ووزن كل واحد):
 // كم فاتورة، كم فيها الزبون مسجّل، كم لزبون عنده بطاقة المستويات ولا بطاقة الخمس شريات، كم زبون رجع،
 // ونوع اللي يبيعه (قطع قديمة/جديدة، خفيفة/متوسطة/تقيلة). كل جدول يترتّب بأي عمود.
 // العدل: النقاط من النسب (مش من الوزن ولا الفلوس)، فالفاتورة الكبيرة ما تزيدش ولا تنقّص حد. والمشرفين في
@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
   AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CUSTOMER_POINTS, CUSTOMER_SHARE, EMP_WEIGHT_SHARE, MIN_REC, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE,
-  awardMoney, computeAwards, improvements, thanksList,
+  awardMoney, computeAwards, everyone, improvements, jointShares, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson,
 } from "@/lib/awards";
 
@@ -25,7 +25,10 @@ const OLD_CHOICES: [number, string][] = [[180, "6 شهور"], [365, "سنة"], [
 
 type Row = {
   branch_code: string; sman: string; salesman_name: string; invoices: number; with_name: number; with_phone: number; with_both: number;
-  level_card: number; stamp_card: number; customers: number; returners: number; pieces: number; old_pieces: number; new_pieces: number;
+  level_card: number; stamp_card: number;
+  /** فواتير لزبون عنده بطاقة ولاء (وحدة منهم ولا الاثنين) — مرة وحدة. ما يجيش لين يتطبّق meeting_staff_any_card. */
+  any_card?: number;
+  customers: number; returners: number; pieces: number; old_pieces: number; new_pieces: number;
   aged_pieces: number; light: number; mid: number; heavy: number;
 };
 type Stamps = { branch_code: string; holders: number; in_progress: number; rewards_unused: number; rewards_received: number };
@@ -36,8 +39,8 @@ const N = (v: unknown) => Number(v ?? 0);
 const ratio = (a: number, b: number) => (b > 0 ? a / b : null);
 /** النقاط من 100: متوسط 4 حاجات تبيّن شغل الموظف نفسه — مش وزن ولا فلوس. «زباين رجعوله» تدخل لو عنده 5 زباين
  *  على الأقل (زبون رجع من 2 = 50% — رقم يكبّر بلا سبب). */
-function scoreOf(r: Row, entry: number | null) {
-  const parts = [ratio(r.with_both, r.invoices), ratio(r.level_card + r.stamp_card, r.invoices), r.customers >= MIN_INV ? ratio(r.returners, r.customers) : null,
+function scoreOf(r: Row, cards: number, entry: number | null) {
+  const parts = [ratio(r.with_both, r.invoices), ratio(cards, r.invoices), r.customers >= MIN_INV ? ratio(r.returners, r.customers) : null,
     entry == null ? null : entry / 100].filter((x): x is number => x != null);
   return r.invoices >= MIN_INV && parts.length ? Math.round((parts.reduce((a, b) => a + b, 0) / parts.length) * 100) : null;
 }
@@ -100,7 +103,9 @@ export default function MeetingBoard() {
   const people0: Person[] = (q.data?.rows ?? []).map((r) => {
     const id = `${r.branch_code}|${r.sman}`;
     const entry = entryOf.get(id) ?? null;
-    return { ...r, id, salesman_name: nameOf.get(id) ?? r.salesman_name, entry, cards: r.level_card + r.stamp_card, score: scoreOf(r, entry) };
+    // الزبون اللي عنده البطاقتين: فاتورته تنحسب مرة وحدة (any_card). لين يتطبّق التحديث: الأكبر منهم (أقل تقدير، ما يحسبش مرتين).
+    const cards = r.any_card ?? Math.max(r.level_card, r.stamp_card);
+    return { ...r, id, salesman_name: nameOf.get(id) ?? r.salesman_name, entry, cards, score: scoreOf(r, cards, entry) };
   });
   // نفس الاسم في فرعين («امحمد»): نزيدوا الفرع باش الجوايز والفلوس ما يتلخبطوش.
   const people: Person[] = people0.map((p) => (people0.some((o) => o.id !== p.id && o.salesman_name === p.salesman_name)
@@ -115,7 +120,8 @@ export default function MeetingBoard() {
     const b = br.who.find((x) => x.id === code);
     return {
       code, name: branchName(code), grams: b?.m.grams ?? 0, invoices: sum("invoices"), active: ps.filter((p) => !isShared(p) && p.invoices >= MIN_INV).length,
-      with_both: sum("with_both"), level_card: sum("level_card"), stamp_card: sum("stamp_card"), customers: sum("customers"), returners: sum("returners"),
+      with_both: sum("with_both"), level_card: sum("level_card"), stamp_card: sum("stamp_card"), cards: ps.reduce((a, p) => a + p.cards, 0),
+      customers: sum("customers"), returners: sum("returners"),
       pieces: sum("pieces"), old_pieces: sum("old_pieces"), new_pieces: sum("new_pieces"), light: sum("light"), mid: sum("mid"), heavy: sum("heavy"),
       tier: q.data?.tiers.get(code), stamps: q.data?.stamps.get(code),
     };
@@ -139,18 +145,27 @@ export default function MeetingBoard() {
     customers: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.customers, 0),
     returners: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.returners, 0),
   }));
-  const awardPeople: AwardPerson[] = people.filter((p) => !isShared(p)).map((p) => ({
-    id: p.id, name: p.salesman_name, code: p.branch_code, manager: managers.has(p.id), invoices: p.invoices,
-    grams: staff.who.find((w) => w.id === p.id)?.m.grams ?? 0, rec: p.with_both, cards: p.cards, customers: p.customers, returners: p.returners,
-    onTime: p.entry, evalFinal: evalOf.get(p.id) ?? null,
-  }));
+  const gramsOf = (id: string) => staff.who.find((w) => w.id === id)?.m.grams ?? 0;
+  // «اشرف و محمد»: وزن البيعة المشتركة اللي فيها أسماء يتقسم على أصحابها (بالأسماء قبل ما يتزاد الفرع).
+  const joint = jointShares(
+    people0.filter((p) => isShared(p)).map((p) => ({ code: p.branch_code, name: p.salesman_name, grams: gramsOf(p.id) })),
+    people0.filter((p) => !isShared(p)).map((p) => ({ id: p.id, code: p.branch_code, name: p.salesman_name })),
+  );
+  const awardPeople: AwardPerson[] = people.filter((p) => !isShared(p)).map((p) => {
+    const j = joint.get(p.id)?.grams ?? 0;
+    return {
+      id: p.id, name: p.salesman_name, code: p.branch_code, manager: managers.has(p.id), invoices: p.invoices,
+      grams: gramsOf(p.id) + j, joint: j || undefined, rec: p.with_both, cards: p.cards, customers: p.customers, returners: p.returners,
+      onTime: p.entry, evalFinal: evalOf.get(p.id) ?? null, old: p.old_pieces, pieces: p.pieces,
+    };
+  });
   const loading = q.isLoading || staff.q.isLoading || br.q.isLoading;
   const oldLabel = OLD_CHOICES.find(([d]) => d === oldDays)?.[1] ?? `${oldDays} يوم`;
 
   const personCols = (ranked: boolean): Col<Person>[] => [
     { key: "name", label: ranked ? "الموظف" : "المشرف", name: true, sort: (p) => p.salesman_name,
       render: (p) => <><span className="font-semibold">{p.salesman_name}</span><span className="block text-[10px] text-muted-foreground">{branchName(p.branch_code)}{p.invoices < MIN_INV ? " · فواتير قليلة" : ""}</span></> },
-    { key: "score", label: "النقاط", sort: (p) => p.score, render: (p) => <span className={`text-base font-black ${scoreCls(p.score)}`}>{p.score ?? "—"}</span> },
+    { key: "score", label: "الجودة", sort: (p) => p.score, render: (p) => <span className={`text-base font-black ${scoreCls(p.score)}`}>{p.score ?? "—"}</span> },
     { wide: true, key: "inv", label: "فواتير", sort: (p) => p.invoices, render: (p) => <span className="font-bold">{p.invoices}</span> },
     { key: "rec", label: "سجّل الزبون", sort: (p) => ratio(p.with_both, p.invoices), render: (p) => of(p.with_both, p.invoices, true) },
     { key: "lvl", label: "بطاقة المستويات", sort: (p) => p.level_card, render: (p) => of(p.level_card, p.invoices) },
@@ -167,7 +182,7 @@ export default function MeetingBoard() {
     { key: "inv", label: "فواتير", sort: (b) => b.invoices, render: (b) => <span className="font-bold">{b.invoices}</span> },
     { wide: true, key: "active", label: "بائعين ناشطين", sort: (b) => b.active, render: (b) => b.active },
     { key: "rec", label: "سجّلوا الزبون", sort: (b) => ratio(b.with_both, b.invoices), render: (b) => of(b.with_both, b.invoices, true) },
-    { key: "cards", label: "بطاقة المستويات · الخمس شريات", sort: (b) => b.level_card + b.stamp_card, render: (b) => <span className="font-bold">{b.level_card} · {b.stamp_card}<span className="block text-[10px] font-normal text-muted-foreground">من {b.invoices}</span></span> },
+    { key: "cards", label: "بطاقة المستويات · الخمس شريات", sort: (b) => b.cards, render: (b) => <span className="font-bold">{b.level_card} · {b.stamp_card}<span className="block text-[10px] font-normal text-muted-foreground">من {b.invoices}</span></span> },
     { key: "ret", label: "زباين رجعوا", sort: (b) => b.returners, render: (b) => of(b.returners, b.customers) },
     { wide: true, key: "new", label: "زباين جدد", sort: (b) => b.customers - b.returners, render: (b) => of(b.customers - b.returners, b.customers) },
     { wide: true, key: "old", label: `قطع قديمة (+${oldLabel})`, sort: (b) => b.old_pieces, render: (b) => of(b.old_pieces, b.pieces) },
@@ -188,8 +203,9 @@ export default function MeetingBoard() {
       <Card className="min-w-0 space-y-2 p-3">
         <h2 className="text-lg font-bold">للاجتماع — {periodLabel(period)}</h2>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          كل الأرقام أعداد: «15 من 27» يعني 15 فاتورة من 27. في التليفون تبان الأعمدة المهمة بس — كل التفاصيل على اللابتوب ولا التليفون بالعرض. <b>ما فيهاش فلوس ولا وزن لكل موظف</b>. الترتيب بالأحسن، واضغط على أي عمود ترتّب بيه.
-          <b> النقاط</b> من 100: متوسط 4 حاجات — سجّل الزبون (الاسم والرقم)، بطاقة الولاء (المستويات ولا الخمس شريات)، عنده زباين رجعوله، وسجّل الفاتورة في وقتها.
+          كل الأرقام أعداد: «15 من 27» يعني 15 فاتورة من 27. في التليفون تبان الأعمدة المهمة بس — كل التفاصيل على اللابتوب ولا التليفون بالعرض.
+          الجوايز (فوق) فيها الفلوس ووزن كل واحد بنسبة صغيرة؛ الجداول تحت أعداد بس بلا فلوس ولا وزن لكل موظف. الترتيب بالأحسن، واضغط على أي عمود ترتّب بيه.
+          <b> الجودة</b> من 100 (في الجداول): متوسط 4 حاجات — سجّل الزبون (الاسم والرقم)، بطاقة الولاء (المستويات ولا الخمس شريات)، عنده زباين رجعوله، وسجّل الفاتورة في وقتها. الترتيب العام بالجوايز في «كل واحد وشن دار».
           <b> الفاتورة الكبيرة ما تزيدش ولا تنقّص النقاط</b>، والمشرفين لحالهم (ياخذوا البيعات الكبيرة)، و«البيعة المشتركة» تنحسب للفرع بس.
         </p>
         <MonthPicker value={period} onChange={setPeriod} />
@@ -210,6 +226,7 @@ export default function MeetingBoard() {
         : !people.length ? <Card className="p-4 text-sm">ما فيش بائعين في فواتير الفترة هذي — اسم البائع بدا يتسجّل من نوفمبر 2026. اختار نوفمبر ولا بعده.</Card>
         : (<>
           <AwardsCard key={from} branches={awardBranches} people={awardPeople} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} />
+          <EveryoneCard branches={awardBranches} people={awardPeople} />
           <Card className="min-w-0 space-y-2 p-3">
             <h3 className="font-bold">الفروع</h3>
             <SortTable rows={branches} rowKey={(b) => b.code} initial="grams" cols={branchCols} />
@@ -223,7 +240,7 @@ export default function MeetingBoard() {
           </Card>
           <Card className="min-w-0 space-y-2 p-3">
             <h3 className="font-bold">الموظفين — الأحسن فوق</h3>
-            <p className="text-xs text-muted-foreground">اللي عنده أقل من {MIN_INV} فواتير ما عندهش نقاط (يبان تحت). «خفيف · متوسط · تقيل»: كم فاتورة تحت 5 جم، ومن 5 لـ 20، وفوق 20 — للمعلومة بس.</p>
+            <p className="text-xs text-muted-foreground">اللي عنده أقل من {MIN_INV} فواتير ما عندهش «جودة» (يبان تحت). «خفيف · متوسط · تقيل»: كم فاتورة تحت 5 جم، ومن 5 لـ 20، وفوق 20 — للمعلومة بس.</p>
             <SortTable rows={emps} rowKey={(p) => p.id} initial="score" numbered cols={personCols(true)} />
           </Card>
           {mgrs.length > 0 && (
@@ -257,6 +274,8 @@ function AwardsCard({ branches, people, label, open, noWa }: {
 
   const awards = computeAwards(branches, people);
   const money = awardMoney(awards, budget, shares);
+  const noEvalM = people.filter((p) => p.manager && p.evalFinal == null);
+  const noEvalE = people.filter((p) => !p.manager && p.invoices >= MIN_INV && p.evalFinal == null);
   const imp = improvements(branches, people, awards);
   const { thanks, winners: winnerNotes } = thanksList(awards, { people, branches, imp });
   // اللي في «يستحقوا الشكر» ملاحظاتهم مكتوبة معاهم — ما يتعاودوش في «شن ناقص».
@@ -281,7 +300,14 @@ function AwardsCard({ branches, people, label, open, noWa }: {
       <h3 className="text-lg font-bold">🏅 جوايز {label}</h3>
       {open && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">الشهر هذا لسه ما كملش — الجوايز تتبدّل لين آخر يوم. أعلنها بعد ما يكمل.</p>}
       {noWa && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">ما فيش ملف واتساب للشهر هذا — «أحسن فرع» انحسب بلا سرعة الرد. ارفعه من «المحلات ← سرعة الرد».</p>}
-      <p className="rounded-lg bg-card/60 p-2 text-xs">قبل ما تعلن: تأكد إن كل الموظفين والمشرفين اتقيّموا الشهر هذا (لوحة التقييم ← «مين اتقيّم ومين لا») — التقييم داخل في «أحسن موظف» و«أحسن مشرف».</p>
+      {noEvalM.length + noEvalE.length > 0 ? (
+        <div className="space-y-0.5 rounded-lg bg-red-500/10 p-2 text-xs text-red-800 dark:text-red-300">
+          <p className="font-bold">⚠️ قبل ما تعلن — ناقصهم تقييم الشهر هذا (التقييم داخل في «أحسن موظف» و«أحسن مشرف»):</p>
+          {noEvalM.length > 0 && <p>• المشرفين: <b>{noEvalM.map((p) => p.name).join("، ")}</b> — موظفينهم ما قيّموهمش، فياخذوا صفر في نقطة التقييم.</p>}
+          {noEvalE.length > 0 && <p>• الموظفين: <b>{noEvalE.map((p) => p.name).join("، ")}</b> — مشرفهم ما قيّمهمش، فالتقييم مش داخل في حسبتهم.</p>}
+          <p>كمّلوهم من لوحة التقييم ← «مين اتقيّم ومين لا»، والجوايز تتحسب من جديد وحدها.</p>
+        </div>
+      ) : <p className="rounded-lg bg-card/60 p-2 text-xs">✓ كل الموظفين والمشرفين اتقيّموا الشهر هذا.</p>}
       <p className="text-xs leading-relaxed text-muted-foreground">
         قواعد ثابتة: الفرع ينقارن بنفسه (الشهر قدام متوسط الثلاث شهور اللي قبله، بلا بيعات الجملة)؛ «أكثر فرع تطوّر» لازم يسجّل الزبون في {MIN_REC * 100}% من فواتيره؛
         المشرفين ينقارنوا ببعض بس؛ وكل موظف جايزة وحدة بس، والتوزيع من الأكبر للأصغر (أحسن موظف، بعدها الفواتير، بعدها المبيعات) باش الأعلى نتيجة ياخذ الأكبر.
@@ -432,6 +458,50 @@ function AwardsCard({ branches, people, label, open, noWa }: {
           {Math.abs(paidAwards - budget) > 0 && Math.abs(paidAwards - budget) < 20 && <p className="text-[11px] text-muted-foreground">فرق {fmt(Math.abs(paidAwards - budget))} د.ل من التقريب.</p>}
         </div>
       )}
+    </Card>
+  );
+}
+
+/** «كل واحد وشن دار»: كل فرع ومشرف وموظف — حتى اللي ما ربحوش ولا فواتيرهم قليلة — بترتيبه وأحسن حاجة دارها. */
+function EveryoneCard({ branches, people }: { branches: AwardBranch[]; people: AwardPerson[] }) {
+  const list = everyone(branches, people, computeAwards(branches, people));
+  const groups = [
+    { kind: "branch", title: "الفروع", how: "بنقاط «أحسن فرع»." },
+    { kind: "manager", title: "المشرفين", how: "بنقاط «أحسن مشرف» (فريقهم) — وميدالياتهم على شغلهم هم وعلى فريقهم." },
+    { kind: "employee", title: "الموظفين",
+      how: "الترتيب العام = متوسط الجوايز الثلاثة (أحسن موظف، أحسن فواتير، أحسن مبيعات)، كل وحدة قدام الأحسن فيها — الجودة والكمية مع بعض." },
+  ] as const;
+  return (
+    <Card className="min-w-0 space-y-3 p-3">
+      <h3 className="text-lg font-bold">🌟 كل واحد وشن دار — الترتيب الكامل</h3>
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        ما فيش حد يتنسى: كل واحد بترتيبه بنفس حسبة الجوايز، و🥇🥈🥉 في كل حاجة كان فيها من الأوائل (الموظفين: الثلاثة الأوائل؛ الفروع والمشرفين: الأول بس)،
+        وتحتها أرقامه كلها. القطع القديمة هنا للشكر بس — مش داخلة في حسبة الجوايز.
+      </p>
+      {groups.map((g) => {
+        const xs = list.filter((x) => x.kind === g.kind);
+        if (!xs.length) return null;
+        return (
+          <div key={g.kind} className="space-y-1.5">
+            <p className="text-sm font-bold">{g.title} <span className="text-xs font-normal text-muted-foreground">— {g.how}</span></p>
+            <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+              {xs.map((x) => (
+                <div key={`${x.kind}|${x.name}`} className="min-w-0 space-y-1 rounded-lg border p-2">
+                  <p className="flex flex-wrap items-center gap-1 text-sm font-semibold">
+                    <span className="rounded-full bg-primary/15 px-1.5 text-xs font-black tabular-nums">{x.rank ?? "—"}</span>
+                    {x.name}{x.branch ? <span className="text-xs font-normal text-muted-foreground">· {x.branch}</span> : null}
+                    {x.won.length > 0 && <span className="rounded-full bg-emerald-500/15 px-1.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">خذا: {x.won.join("، ")}</span>}
+                  </p>
+                  {x.rank != null && <p className="text-xs font-semibold">{x.score}</p>}
+                  {x.note && <p className="text-xs text-amber-700 dark:text-amber-400">{x.note}</p>}
+                  {x.medals.length > 0 && <p className="flex flex-wrap gap-1">{x.medals.map((m) => <span key={m} className="rounded-md bg-gold-soft px-1.5 py-0.5 text-[11px]">{m}</span>)}</p>}
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">{x.line}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
     </Card>
   );
 }

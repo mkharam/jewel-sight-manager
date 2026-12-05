@@ -34,7 +34,31 @@ export type AwardBranch = {
 export type AwardPerson = {
   id: string; name: string; code: string; manager: boolean; invoices: number; grams: number;
   rec: number; cards: number; customers: number; returners: number; onTime: number | null; evalFinal: number | null;
+  /** من grams: نصيبه من بيعة مشتركة باسمه («اشرف و محمد») — داخل في الوزن. */
+  joint?: number;
+  /** قطع قديمة باعها، من كم قطعة — للشكر والترتيب الكامل بس (مش في حسبة الجوايز). */
+  old?: number; pieces?: number;
 };
+
+/**
+ * البيعة المشتركة اللي فيها أسماء («اشرف و محمد»): وزنها يتقسم بالتساوي على الأسماء اللي فيها، لكل واحد اسمه
+ * بالضبط في نفس الفرع (مش «امحمد» بدل «محمد»). اسم ما لقيناهوش نصيبه ما يمشيش لحد. «بيعة مشتركة» بلا أسماء تبقى للفرع.
+ */
+export function jointShares(joint: { code: string; name: string; grams: number }[], people: { id: string; code: string; name: string }[]) {
+  const out = new Map<string, { grams: number; from: string[] }>();
+  for (const j of joint) {
+    const names = j.name.split(/\s+و\s*|\s*[،,+&]\s*/).map((s) => s.trim()).filter(Boolean);
+    if (names.length < 2 || j.grams <= 0) continue;
+    for (const n of names) {
+      const p = people.find((x) => x.code === j.code && x.name.trim() === n);
+      if (!p) continue;
+      const e = out.get(p.id) ?? { grams: 0, from: [] };
+      e.grams += j.grams / names.length; e.from.push(j.name);
+      out.set(p.id, e);
+    }
+  }
+  return out;
+}
 export type AwardKey = "branch" | "improved" | "manager" | "sales" | "invoices" | "employee";
 /** قريب من الجايزة: مين، وفرعه، وقداش قرب. */
 export type Close = { name: string; branch: string | null; award: string; note: string };
@@ -209,8 +233,13 @@ function scoring(branches: AwardBranch[], people: AwardPerson[]) {
     const b = loyal ? `${plain ? " — ولا " : ""}${invTxt(loyal.n)}${plain ? " بس" : " زيادة"} لو يبيع لزباين عندهم بطاقة الولاء في ${loyal.cards} من ${p.invoices + loyal.n} (زي الفايز)` : "";
     return a + b;
   };
+  // الترتيب العام للموظفين: متوسط الجوايز الثلاثة، كل وحدة قدام الأحسن فيها — الجودة والكمية مع بعض.
+  const topOf = (f: (p: AwardPerson) => number | null) => Math.max(0, ...pool.map((p) => f(p) ?? 0)) || 1;
+  const [topE, topV, topS] = [topOf(empScore), topOf(invScore), topOf(salesScore)];
+  const overall = (p: AwardPerson) => (p.manager || p.invoices < MIN_INV ? null
+    : avg([(empScore(p) ?? 0) / topE, (invScore(p) ?? 0) / topV, salesScore(p) / topS]));
   return { branchCrits, branchTotal, mgrs, team, teamRec, teamCardsN, teamRetN, teamNewN, teamInv, teamOn, brGrowth, managerCrits, managerTotal, pool, maxG, maxI,
-    empScore, invScore, salesScore, salesNeedTxt };
+    empScore, invScore, salesScore, salesNeedTxt, overall, topE, topV, topS };
 }
 
 /**
@@ -363,7 +392,8 @@ export function thanksList(awards: Award[], extra: { people?: AwardPerson[]; bra
   if (byG[0]) {
     const [top, next] = byG;
     const e = entry(top.name, bName(top.code));
-    e.notes.push(`🏋️ أكثر وزن الشهر هذا: ${fmtG(top.grams)} جم في ${invTxt(top.invoices)}${next ? ` (بعده ${next.name} ${fmtG(next.grams)} جم)` : ""}`);
+    const jt = (p: AwardPerson) => (p.joint ? `، منها ${fmtG(p.joint)} جم نصيبه من بيعة مشتركة` : "");
+    e.notes.push(`🏋️ أكثر وزن الشهر هذا: ${fmtG(top.grams)} جم في ${invTxt(top.invoices)}${jt(top)}${next ? ` (بعده ${next.name} ${fmtG(next.grams)} جم${jt(next)})` : ""}`);
     m.set(top.name, e);
   }
   for (const a of awards) for (const c of a.close) {
@@ -518,4 +548,109 @@ export function improvements(branches: AwardBranch[], people: AwardPerson[], awa
   // الضعاف أول، وداخل كل نوع الأكثر ملاحظات.
   const order = { branch: 0, manager: 1, employee: 2 };
   return out.sort((a, b) => order[a.kind] - order[b.kind] || Number(b.weak) - Number(a.weak) || b.problems.length - a.problems.length);
+}
+
+// ===== «كل واحد وشن دار» — الترتيب الكامل =====
+export type Everyone = {
+  kind: "branch" | "manager" | "employee"; name: string; branch: string | null;
+  /** ترتيبه في مجموعته (null = ما دخلش الترتيب، وليش في note). */
+  rank: number | null; score: string; note: string | null;
+  /** الجوايز: هو خذاها، ولا فرعه. */
+  won: string[];
+  /** 🥇🥈🥉: كل حاجة كان فيها من الأوائل في مجموعته (المتعادلين نفس الميدالية، والصفر ما ياخذش). */
+  medals: string[];
+  /** أرقامه كلها. */
+  line: string;
+};
+const MEDALS = ["🥇", "🥈", "🥉"];
+type Metric<T> = { label: string; val: (x: T) => number | null; txt: (x: T) => string; /** أقل رقم ياخذ ميدالية (زبون واحد رجع مش إنجاز). */ min?: number };
+/** ميداليات x: ترتيبه = كم واحد عنده أكثر منه + 1. top = كم ميدالية (3 للمجموعة الكبيرة، 1 للصغيرة). */
+function medalsOf<T>(xs: T[], x: T, metrics: Metric<T>[], top: number): string[] {
+  const got: [number, string][] = [];
+  for (const m of metrics) {
+    const v = m.val(x);
+    if (v == null || v <= 0 || v < (m.min ?? 0)) continue;
+    const rank = xs.filter((o) => (m.val(o) ?? -Infinity) > v).length + 1;
+    if (rank <= top) got.push([rank, `${MEDALS[rank - 1]} ${m.label}: ${m.txt(x)}`]);
+  }
+  return got.sort((a, b) => a[0] - b[0]).map(([, t]) => t);
+}
+/** المجموعة الصغيرة (4 فروع، 4 مشرفين) ذهبية بس — الثاني من 4 مش إنجاز. */
+const medalTop = (n: number) => (n >= 6 ? 3 : 1);
+
+/**
+ * كل فرع ومشرف وموظف — حتى اللي فواتيره قليلة — بترتيبه وشن دار بالأرقام. الترتيب بنفس حسبة الجوايز:
+ * الفروع بنقاط «أحسن فرع»، المشرفين بنقاط «أحسن مشرف»، والموظفين بمتوسط الجوايز الثلاثة (كل وحدة قدام الأحسن فيها).
+ */
+export function everyone(branches: AwardBranch[], people: AwardPerson[], awards: Award[]): Everyone[] {
+  const S = scoring(branches, people);
+  const bName = (code: string) => branches.find((b) => b.code === code)?.name ?? code;
+  const wonOf = (name: string) => awards.flatMap((a) => (a.winner === name ? [a.title] : a.members.includes(name) ? [`${a.title} (فرعه)`] : []));
+  const out: Everyone[] = [];
+
+  // الفروع
+  const bMetrics: Metric<AwardBranch>[] = [
+    { label: "أكثر وزن", val: (b) => b.grams, txt: (b) => `${fmtG(b.grams)} جم` },
+    { label: "أكثر فواتير", val: (b) => b.invoices, txt: (b) => invTxt(b.invoices) },
+    ...S.branchCrits.map((c): Metric<AwardBranch> => ({ label: c.label, val: c.val, txt: (b) => c.fmt(c.val(b)) })),
+  ];
+  const bRank = ranked(branches, S.branchTotal, (b) => rate(b.rec, b.invoices) ?? 0);
+  for (const b of branches) {
+    const i = bRank.indexOf(b);
+    out.push({
+      kind: "branch", name: b.name, branch: null, rank: i < 0 ? null : i + 1, note: null,
+      score: `${ptsTxt(S.branchTotal(b))} من ${maxPts(branches.length, S.branchCrits)}`,
+      won: awards.filter((a) => a.winner === b.name).map((a) => a.title),
+      medals: medalsOf(branches, b, bMetrics, medalTop(branches.length)),
+      line: `${fmtG(b.grams)} جم (${sg(growthOf(b))} على متوسطه) · ${invTxt(b.invoices)} · سجّل الزبون في ${b.rec} منها · بطاقة الولاء ${b.cards} · `
+        + `زباين رجعوا ${b.returners} وجدد ${newOf(b)} · في وقتها ${pc(b.onTime)} · الرد في الواتساب ${pc(b.waPct)}`,
+    });
+  }
+
+  // أرقام الشخص نفسه — نفسها للمشرف والموظف.
+  const pLine = (p: AwardPerson) => `${invTxt(p.invoices)} · ${fmtG(p.grams)} جم${p.joint ? ` (منها ${fmtG(p.joint)} من بيعة مشتركة)` : ""} · `
+    + `سجّل الزبون في ${p.rec} منها · بطاقة الولاء ${p.cards} · زباين رجعوله ${p.returners} وجدد ${newOf(p)} · في وقتها ${pc(p.onTime)}`
+    + `${p.old != null ? ` · قطع قديمة ${p.old}${p.pieces ? ` من ${p.pieces}` : ""}` : ""} · تقييمه ${p.evalFinal == null ? "ما اتقيّمش" : `${p.evalFinal.toFixed(1)} من 5`}`;
+  const own: Metric<AwardPerson>[] = [
+    { label: "عدد الفواتير", val: (p) => p.invoices, txt: (p) => invTxt(p.invoices) },
+    { label: "الوزن", val: (p) => p.grams, txt: (p) => `${fmtG(p.grams)} جم${p.joint ? ` (منها ${fmtG(p.joint)} من بيعة مشتركة)` : ""}` },
+    { label: "تسجيل الزبون", val: (p) => (p.invoices >= MIN_INV ? pctOf(p.rec, p.invoices) : null), txt: (p) => `${p.rec} من ${p.invoices}` },
+    { label: "بطاقة الولاء", val: (p) => p.cards, txt: (p) => `${invTxt(p.cards)} لزباين عندهم البطاقة` },
+    { label: "زباين رجعوله", val: (p) => p.returners, txt: (p) => custTxt(p.returners), min: 2 },
+    { label: "زباين جدد", val: newOf, txt: (p) => custTxt(newOf(p)), min: 3 },
+    { label: "الفواتير في وقتها", val: (p) => (p.invoices >= MIN_INV ? p.onTime : null), txt: (p) => pc(p.onTime) },
+    { label: "باع من البضاعة القديمة", val: (p) => p.old ?? null, txt: (p) => `${p.old} قطعة${p.pieces ? ` من ${p.pieces}` : ""}` },
+  ];
+
+  // المشرفين: نقاط «أحسن مشرف» (فريقهم)، والميداليات على شغلهم هم وعلى فريقهم.
+  const mMetrics: Metric<AwardPerson>[] = [
+    ...own, ...S.managerCrits.map((c): Metric<AwardPerson> => ({ label: c.label, val: c.val, txt: (p) => c.fmt(c.val(p)) })),
+  ];
+  const mRank = ranked(S.mgrs, S.managerTotal, (p) => S.teamRec(p) ?? 0);
+  for (const p of S.mgrs) {
+    const i = mRank.indexOf(p);
+    out.push({
+      kind: "manager", name: p.name, branch: bName(p.code), rank: i < 0 ? null : i + 1, note: null,
+      score: `${ptsTxt(S.managerTotal(p))} من ${maxPts(S.mgrs.length, S.managerCrits)}`, won: wonOf(p.name),
+      medals: medalsOf(S.mgrs, p, mMetrics, medalTop(S.mgrs.length)), line: pLine(p),
+    });
+  }
+
+  // الموظفين: كلهم (حتى اللي فواتيره قليلة) في الميداليات، والترتيب للي عنده 5 فواتير وفوق.
+  const emps = people.filter((p) => !p.manager && p.invoices > 0);
+  const eMetrics: Metric<AwardPerson>[] = [...own, { label: "تقييمه", val: (p) => p.evalFinal, txt: (p) => `${p.evalFinal!.toFixed(1)} من 5` }];
+  const eRank = ranked(S.pool, S.overall, (p) => p.invoices);
+  for (const p of emps) {
+    const i = eRank.indexOf(p);
+    const o = S.overall(p);
+    out.push({
+      kind: "employee", name: p.name, branch: bName(p.code), rank: i < 0 ? null : i + 1,
+      note: p.invoices < MIN_INV ? `فواتيره قليلة (${invTxt(p.invoices)}) — يدخل الترتيب من ${MIN_INV} فواتير` : null,
+      score: o == null ? "—" : `${r0(o * 100)} من 100`
+        + ` (موظف ${r0(((S.empScore(p) ?? 0) / S.topE) * 100)} · فواتير ${r0(((S.invScore(p) ?? 0) / S.topV) * 100)} · مبيعات ${r0((S.salesScore(p) / S.topS) * 100)})`,
+      won: wonOf(p.name), medals: medalsOf(emps, p, eMetrics, medalTop(emps.length)), line: pLine(p),
+    });
+  }
+  const order = { branch: 0, manager: 1, employee: 2 };
+  return out.sort((a, b) => order[a.kind] - order[b.kind] || (a.rank ?? 1e9) - (b.rank ?? 1e9));
 }
