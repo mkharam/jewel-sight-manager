@@ -116,7 +116,7 @@ const attrs = (x: any) => x?.attributes ?? x;
 const phone9 = (p: unknown) => String(p ?? "").replace(/\D/g, "").slice(-9);
 
 type Candidate = { id: number; branch_code: string; kind: string; invoice_no: string; net_dirhams: number; sold_at: string; phone9: string };
-type Settings = { mode: "dry" | "live"; template_id: number; stamp_template_id: number | null; mirror_at: string | null };
+type Settings = { mode: "dry" | "live"; template_id: number; stamp_template_id: number | null; mirror_at: string | null; align_currency?: boolean };
 
 // عدّادات MSTRMND تجي أحياناً {prev, current}.
 const num = (v: any) => Number(v && typeof v === "object" ? v.current : v ?? 0) || 0;
@@ -386,6 +386,42 @@ async function sync(s: Settings) {
   return { mode, customers: customers.size, mirrored, ...counts };
 }
 
+// align_currency (طلب مرة وحدة من الإدارة، يتنفّذ في أول تشغيلة للربط): عملة الحساب الرئيسي ومدراء الفروع تولّي نفس عملة
+// قالب بطاقة الولاء. MSTRMND صار يكتب «للمستوى التالي» بعملة الحساب، والدينار فيه 3 أرقام بعد الفاصلة (70,000.000).
+// نبعتو نفس بيانات الحساب اللي تبعتها لوحة MSTRMND (PUT /users/me) ونبدّلو العملة بس، وبعدها نقراوها نتأكدو.
+const ALIGN_BRANCHES = ["01", "02", "03", "05"];
+async function alignCurrency(templateId: number) {
+  const main = (await accessToken()).token;
+  const tpl = await api(`/user_templates/${templateId}`, main);
+  const cur = Number(tpl.body?.currencyId);
+  if (tpl.status !== 200 || !cur) return { error: `template ${tpl.status}` };
+  const out: Record<string, unknown> = { currency: cur };
+  const accounts: [string, string | null][] = [["main", main]];
+  for (const b of ALIGN_BRANCHES) accounts.push([b, (await accessToken(b, true).catch(() => null))?.token ?? null]);
+  for (const [who, token] of accounts) {
+    if (!token) { out[who] = "no login"; continue; }
+    const me = await api("/users/me", token);
+    const u = me.body ?? {};
+    if (me.status !== 200) { out[who] = `me ${me.status}`; continue; }
+    if (Number(u.currencyId) === cur) { out[who] = "already"; continue; }
+    const st = u.settings ?? {};
+    const body = {
+      companyName: u.companyName ?? "", contacts: st.contacts ?? "", countryCode: st.countryCode ?? "", currencyId: cur,
+      dateFormat: st.dateFormat ?? "", email: u.email ?? "", isTaxCollection: u.isTaxCollection,
+      isTrialSubscriptionRequired: u.isTrialSubscriptionRequired, language: st.language ?? "", name: u.name ?? "",
+      phone: u.phone ? `+${String(u.phone).replace(/\D/g, "")}` : "", surname: u.surname ?? "", timezone: st.timezone ?? "",
+      ...(u.membershipStripeTaxRateId ? { membershipStripeTaxRateId: u.membershipStripeTaxRateId } : {}),
+    };
+    const r = await api("/users/me", token, { method: "PUT", body: JSON.stringify(body) });
+    const after = await api("/users/me", token);
+    out[who] = {
+      status: r.status, from: u.currencyId, now: after.body?.currencyId ?? null,
+      err: r.status >= 300 ? String(r.body?.detail ?? r.body?.title ?? r.body?.message ?? "").slice(0, 200) : null,
+    };
+  }
+  return out;
+}
+
 // ?action=issue (POST {branch, name, phone}، بدخول الموظف): يطلّع بطاقة الولاء بحساب مدير الفرع باش تتسجّل في MSTRMND بفرعه،
 // ويرجّع رابط التركيب (getpass) للـ QR. الرقم اللي عنده بطاقة: MSTRMND يرجّع نفس البطاقة بلا تكرار.
 // branch فاضي = «من الإدارة» (للي يشوف كل الفروع بس): بالحساب الرئيسي وبلا فرع، فما تنحسبش لحتى فرع في البطاقات اللي طلّعها.
@@ -503,6 +539,10 @@ Deno.serve(async (req) => {
       if (!got) return json({ queued: true });
       let result: Record<string, unknown> = {};
       try {
+        if (s.align_currency) {
+          const res = await alignCurrency(s.template_id).catch((e) => ({ error: String((e as Error).message) }));
+          await db.from("mstrmnd_sync_settings").update({ align_currency: false, align_result: { at: new Date().toISOString(), ...res } }).eq("id", 1);
+        }
         for (let round = 1; ; round++) {
           const { data: cur } = await db.from("mstrmnd_sync_settings").select("*").eq("id", 1).single();
           result = { ...(await sync(cur as Settings)), round };
