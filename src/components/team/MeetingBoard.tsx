@@ -14,13 +14,15 @@ import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
-  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CUSTOMER_POINTS, CUSTOMER_SHARE, EMP_WEIGHT_SHARE, MIN_REC, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE,
+  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CUSTOMER_POINTS, CUSTOMER_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE,
   awardMoney, computeAwards, everyone, improvements, jointShares, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson,
 } from "@/lib/awards";
 
 /** أقل عدد فواتير باش يدخل الترتيب. */
 const MIN_INV = 5;
+/** في الجوايز «قديمة» = أكثر من سنة في المحل، دايماً — أزرار «قديمة لو قعدت أكثر من» للجداول بس، ما تبدّلش الفايزين. */
+const AWARD_OLD_DAYS = 365;
 const OLD_CHOICES: [number, string][] = [[180, "6 شهور"], [365, "سنة"], [540, "سنة ونص"]];
 
 type Row = {
@@ -65,14 +67,16 @@ export default function MeetingBoard() {
     queryKey: ["meeting-staff", from, to, oldDays],
     queryFn: async () => {
       const r = daysToRange(from, to);
-      const [rows, stamps, levels, shared, trend] = await Promise.all([
+      const [rows, stamps, levels, shared, trend, rowsAward] = await Promise.all([
         sb.rpc("meeting_staff", { p_start: r.start, p_end: r.end, p_old_days: oldDays }),
         sb.rpc("meeting_stamps"),
         sb.rpc("loyalty_levels"),
         sb.from("amarsoft_salesmen").select("branch_code, sman").eq("shared", true),
         sb.rpc("meeting_branch_trend", { p_start: r.start, p_end: r.end }),
+        oldDays === AWARD_OLD_DAYS ? Promise.resolve(null) : sb.rpc("meeting_staff", { p_start: r.start, p_end: r.end, p_old_days: AWARD_OLD_DAYS }),
       ]);
       if (rows.error) throw rows.error;
+      if (rowsAward?.error) throw rowsAward.error;
       const tiers = new Map<string, Tier>();
       for (const x of (levels.data ?? []) as { branch_code: string | null; deserved: string; has_card: boolean }[]) {
         if (!x.branch_code || !["gold", "silver", "bronze"].includes(x.deserved)) continue;
@@ -87,6 +91,8 @@ export default function MeetingBoard() {
         tiers,
         trend: new Map(((trend.data ?? []) as { branch_code: string; grams: number; prev_grams: number }[]).map((t) => [t.branch_code, { grams: N(t.grams), prev: N(t.prev_grams) }])),
         shared: new Set(((shared.data ?? []) as { branch_code: string; sman: string }[]).map((s) => `${s.branch_code}|${s.sman}`)),
+        // القطع القديمة للجوايز (أكثر من سنة) — نفس الصفوف لو الزر على «سنة».
+        oldAward: new Map<string, number>((((rowsAward ? rowsAward.data : rows.data) ?? []) as Row[]).map((x) => [`${x.branch_code}|${x.sman}`, N(x.old_pieces)])),
       };
     },
   });
@@ -144,9 +150,11 @@ export default function MeetingBoard() {
     cards: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.cards, 0),
     customers: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.customers, 0),
     returners: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.returners, 0),
+    old: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + (q.data?.oldAward.get(p.id) ?? 0), 0),
   }));
   const gramsOf = (id: string) => staff.who.find((w) => w.id === id)?.m.grams ?? 0;
-  // «اشرف و محمد»: وزن البيعة المشتركة اللي فيها أسماء يتقسم على أصحابها (بالأسماء قبل ما يتزاد الفرع).
+  // «اشرف و محمد»: البيعة المشتركة اللي فيها أسماء — نصيب كل واحد يبان معاه لحاله (مش في وزنه ولا في الجوايز:
+  // لو تدخل تكبّر أعلى وزن وتنقّص نصيب الوزن لكل الموظفين).
   const joint = jointShares(
     people0.filter((p) => isShared(p)).map((p) => ({ code: p.branch_code, name: p.salesman_name, grams: gramsOf(p.id) })),
     people0.filter((p) => !isShared(p)).map((p) => ({ id: p.id, code: p.branch_code, name: p.salesman_name })),
@@ -155,8 +163,8 @@ export default function MeetingBoard() {
     const j = joint.get(p.id)?.grams ?? 0;
     return {
       id: p.id, name: p.salesman_name, code: p.branch_code, manager: managers.has(p.id), invoices: p.invoices,
-      grams: gramsOf(p.id) + j, joint: j || undefined, rec: p.with_both, cards: p.cards, customers: p.customers, returners: p.returners,
-      onTime: p.entry, evalFinal: evalOf.get(p.id) ?? null, old: p.old_pieces, pieces: p.pieces,
+      grams: gramsOf(p.id), joint: j || undefined, rec: p.with_both, cards: p.cards, customers: p.customers, returners: p.returners,
+      onTime: p.entry, evalFinal: evalOf.get(p.id) ?? null, old: q.data?.oldAward.get(p.id) ?? 0, pieces: p.pieces,
     };
   });
   const loading = q.isLoading || staff.q.isLoading || br.q.isLoading;
@@ -210,7 +218,7 @@ export default function MeetingBoard() {
         </p>
         <MonthPicker value={period} onChange={setPeriod} />
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-muted-foreground">القطعة «قديمة» لو قعدت في المحل أكثر من:</span>
+          <span className="text-muted-foreground">في الجداول، القطعة «قديمة» لو قعدت في المحل أكثر من (الجوايز دايماً سنة):</span>
           {OLD_CHOICES.map(([d, l]) => (
             <button key={d} type="button" onClick={() => setOldDays(d)} className={`rounded-full border px-2.5 py-1 font-semibold ${oldDays === d ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}>{l}</button>
           ))}
@@ -322,6 +330,11 @@ function AwardsCard({ branches, people, label, open, noWa }: {
       <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
         👥 <b>كم زبون رجع وكم زبون جديد</b> داخلين بنسبة صغيرة: {CUSTOMER_POINTS === 0.5 ? "نص نقطة" : `${CUSTOMER_POINTS} نقطة`} لكل واحد في «أحسن فرع» و«أحسن مشرف»،
         و{Math.round(CUSTOMER_SHARE * 100)}% لكل واحد في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). الزبون يتحسب لو رقمه مسجّل في الفاتورة.
+      </p>
+      <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
+        📦 <b>البضاعة القديمة داخلة في الجوايز</b> (كم قطعة باع قعدت في المحل أكثر من سنة): {OLD_POINTS === 0.5 ? "نص نقطة" : `${OLD_POINTS} نقطة`} في «أحسن فرع» و«أحسن مشرف»،
+        و{Math.round(OLD_SHARE * 100)}% في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). في الجوايز «قديمة» = أكثر من سنة دايماً، مهما كان الزر فوق.
+        <br />🤝 <b>البيعة المشتركة</b> («اشرف و محمد») لحالها: مش في وزن حد ولا في الجوايز — تبان مع أصحابها في «كل واحد وشن دار».
       </p>
 
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
@@ -476,7 +489,7 @@ function EveryoneCard({ branches, people }: { branches: AwardBranch[]; people: A
       <h3 className="text-lg font-bold">🌟 كل واحد وشن دار — الترتيب الكامل</h3>
       <p className="text-xs leading-relaxed text-muted-foreground">
         ما فيش حد يتنسى: كل واحد بترتيبه بنفس حسبة الجوايز، و🥇🥈🥉 في كل حاجة كان فيها من الأوائل (الموظفين: الثلاثة الأوائل؛ الفروع والمشرفين: الأول بس)،
-        وتحتها أرقامه كلها. القطع القديمة هنا للشكر بس — مش داخلة في حسبة الجوايز.
+        وتحتها أرقامه كلها. «قطع قديمة» هنا = أكثر من سنة (نفس الجوايز)، و🤝 البيعة المشتركة مكتوبة لحالها.
       </p>
       {groups.map((g) => {
         const xs = list.filter((x) => x.kind === g.kind);
