@@ -388,6 +388,7 @@ async function sync(s: Settings) {
 
 // ?action=issue (POST {branch, name, phone}، بدخول الموظف): يطلّع بطاقة الولاء بحساب مدير الفرع باش تتسجّل في MSTRMND بفرعه،
 // ويرجّع رابط التركيب (getpass) للـ QR. الرقم اللي عنده بطاقة: MSTRMND يرجّع نفس البطاقة بلا تكرار.
+// branch فاضي = «من الإدارة» (للي يشوف كل الفروع بس): بالحساب الرئيسي وبلا فرع، فما تنحسبش لحتى فرع في البطاقات اللي طلّعها.
 const LOYALTY = { templateId: 908119, nameField: 4027964, phoneField: 4027965 };
 async function issue(req: Request): Promise<[unknown, number?]> {
   if (req.method !== "POST") return [{ error: "POST only" }, 405];
@@ -398,11 +399,15 @@ async function issue(req: Request): Promise<[unknown, number?]> {
   const b = await req.json().catch(() => ({}));
   const name = String(b.name ?? "").trim(), p9 = phone9(b.phone), branch = String(b.branch ?? "");
   if (!name || p9.length !== 9) return [{ error: "الاسم والرقم (9 أرقام) لازمين" }, 400];
+  const office = !branch;
   const { data: allowed } = await asUser.rpc("loyalty_counter_branches");
-  if (!(allowed ?? []).some((x: any) => x.code === branch)) return [{ error: "الفرع مش متاحلك" }, 403];
+  const mine: any[] = allowed ?? [];
+  if (office ? mine.length < 2 : !mine.some((x: any) => x.code === branch)) {
+    return [{ error: office ? "«من الإدارة» للمشرفين والإدارة بس" : "الفرع مش متاحلك" }, 403];
+  }
 
   const { data: before } = await db.from("mstrmnd_customers").select("id").eq("phone9", p9).limit(1);
-  const mgr = await accessToken(branch, true).catch(() => null);
+  const mgr = office ? null : await accessToken(branch, true).catch(() => null);
   const token = mgr?.token ?? (await accessToken()).token;
   const r = await api("/cards/issue", token, {
     method: "POST",
@@ -411,7 +416,7 @@ async function issue(req: Request): Promise<[unknown, number?]> {
   if (r.status >= 300) return [{ error: `MSTRMND ${r.status}`, detail: r.body?.detail ?? r.body?.message ?? null }, 502];
   const serial = r.body?.serialNumber ?? null;
   await db.from("mstrmnd_issued_cards").insert({
-    branch_code: branch, phone9: p9, full_name: name, serial, existed: !!before?.length, issued_by: u.user.id, via_manager: !!mgr,
+    branch_code: office ? null : branch, phone9: p9, full_name: name, serial, existed: !!before?.length, issued_by: u.user.id, via_manager: !!mgr,
   });
 
   // رابط التركيب: نلقاو الزبون برقمه ونجيبو cardholderHash لبطاقة الولاء.
@@ -432,7 +437,7 @@ async function issue(req: Request): Promise<[unknown, number?]> {
     // البطاقة تبان في البرنامج وقتها (بطاقات Wallet، الزبائن...) بدل ما تستنى نسخة النص ساعة.
     if (r.status === 200) await mirrorOne(customerId, main, ks).catch(() => undefined);
   }
-  return [{ ok: true, serial, existed: !!before?.length, via_manager: !!mgr, url, customer_id: customerId }];
+  return [{ ok: true, serial, existed: !!before?.length, via_manager: !!mgr, office, url, customer_id: customerId }];
 }
 
 // ?action=live (بدخول الموظف): «بطاقة جديدة» تناديه كل كم ثانية. يجيب قائمة زبائن MSTRMND (فيها حالة كل بطاقة)

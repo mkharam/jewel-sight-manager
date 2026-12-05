@@ -105,9 +105,14 @@ function Customers() {
       if (b.error) throw b.error;
       const nm = new Map<string, string>(((names.data ?? []) as { code: string; branches: { name: string } | null }[])
         .map((r) => [r.code, String(r.branches?.name ?? r.code).replace(/^\d+\s*-\s*/, "")]));
-      return new Map<string, { code: string | null; name: string; how: string }>(
-        ((b.data ?? []) as { customer_id: string; branch_code: string | null; how: string }[])
-          .map((r) => [r.customer_id, { code: r.branch_code, name: r.branch_code ? nm.get(r.branch_code) ?? r.branch_code : "غير معروف", how: r.how }]),
+      type Raw = { customer_id: string; branch_code: string | null; how: string; office: boolean; used: { code: string; invoices: number }[] };
+      return new Map<string, { code: string | null; name: string; how: string; used: string }>(
+        ((b.data ?? []) as Raw[]).map((r) => [r.customer_id, {
+          code: r.branch_code ?? (r.office ? "office" : null), how: r.how,
+          name: r.branch_code ? nm.get(r.branch_code) ?? r.branch_code : r.office ? "الإدارة" : "غير معروف",
+          // وين يستعمل البطاقة: فواتيره بعد ما طلّعها لكل فرع، الأكثر أول.
+          used: (r.used ?? []).map((u) => `${nm.get(u.code) ?? u.code} ${u.invoices}`).join(" · "),
+        }]),
       );
     },
   });
@@ -201,6 +206,9 @@ function Customers() {
               <div className="space-y-2 text-sm">
                 <p className="text-xs text-muted-foreground">
                   فرع البطاقة: {br?.name ?? "—"}{br && br.how !== "غير معروف" ? ` (${br.how})` : ""} · طلّعها {day(c.created_at)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  وين يستعملها (فواتير بعد البطاقة): {br?.used || "لسه ما شراش برقمه من بعدها"}
                 </p>
                 {loyal && (
                   <Detail title="بطاقة الولاء" status={loyal.status} rows={[

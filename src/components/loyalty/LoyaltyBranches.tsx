@@ -41,6 +41,18 @@ export default function LoyaltyBranches() {
     },
   });
 
+  // كم زبون يستعمل بطاقته في كل فرع أكثر (فواتيره بعد البطاقة) — منفصل عن الفرع اللي طلّعها.
+  const { data: usedHere } = useQuery({
+    queryKey: ["loyalty-used-here"],
+    queryFn: async () => {
+      const { data, error } = await sb.rpc("mstrmnd_customer_branches");
+      if (error) throw error;
+      const n: Record<string, number> = {};
+      for (const r of (data ?? []) as { used_code: string | null }[]) if (r.used_code) n[r.used_code] = (n[r.used_code] ?? 0) + 1;
+      return n;
+    },
+  });
+
   const { branches, unknown } = useMemo(() => {
     const all = data ?? [];
     return { branches: all.filter((r) => r.branch_code !== "—"), unknown: all.find((r) => r.branch_code === "—") };
@@ -57,9 +69,14 @@ export default function LoyaltyBranches() {
         const used = [...branches].filter((r) => r.sales).sort((a, b) => b.member_sales / b.sales - a.member_sales / a.sales)[0];
         return used?.member_sales ? `أكثر فرع يستعمل البطاقة في البيع: ${name(used)} (${pct(used.member_sales, used.sales)}% من فواتيره لأعضاء).` : "";
       })(),
+      (() => {
+        const top = [...branches].sort((a, b) => (usedHere?.[b.branch_code] ?? 0) - (usedHere?.[a.branch_code] ?? 0))[0];
+        const n = top ? usedHere?.[top.branch_code] ?? 0 : 0;
+        return n ? `أكثر فرع الزبائن يستعملو فيه بطاقاتهم: ${name(top)} (${n} زبون).` : "";
+      })(),
       stopped.length ? `فروع ما طلّعتش حتى بطاقة: ${stopped.join("، ")}.` : "",
     ].filter(Boolean).join(" ");
-  }, [branches]);
+  }, [branches, usedHere]);
 
   return (
     <div className="space-y-3">
@@ -70,8 +87,9 @@ export default function LoyaltyBranches() {
       </div>
       <MonthPicker value={typeof days === "number" ? "" : days} onChange={(m) => setDays(m as MonthPeriod)} />
       <p className="text-xs text-muted-foreground">
-        فرع البطاقة: الفرع اللي شرى منه الزبون يوم ما طلّعها، ولا أول فرع مسح بطاقته، ولا الفرع اللي يشري منه أكثر. الأعضاء والمستويات
-        والأختام هي الوضع توا؛ الباقي في الفترة اللي اخترتها.
+        فرع البطاقة: الفرع اللي طلّعها (شرى منه الزبون يوم ما طلّعها، ولا أول فرع مسح بطاقته، ولا الفرع اللي يشري منه أكثر).
+        «يستعملوها هنا أكثر»: زبائن أغلب فواتيرهم بعد البطاقة في الفرع هذا، حتى لو طلّعها فرع ثاني.
+        الأعضاء والمستويات والأختام هي الوضع توا؛ الباقي في الفترة اللي اخترتها.
       </p>
       {isLoading ? <div className="flex justify-center py-12"><Loader2 className="size-6 animate-spin text-primary" /></div> : (
         <>
@@ -96,6 +114,7 @@ export default function LoyaltyBranches() {
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1 text-sm">
                   <Line k="بطاقات جديدة" v={r.new_cards} />
+                  <Line k="يستعملوها هنا أكثر" v={usedHere?.[r.branch_code] ?? 0} />
                   <Line k="مسح بالماسح" v={r.scans} />
                   <Line k="فواتير بعتها الربط" v={r.link_sent} />
                   <Line k="أختام في الطريق" v={r.stamps_in_progress} />
@@ -117,7 +136,7 @@ export default function LoyaltyBranches() {
           <StaffUsage days={days} names={Object.fromEntries(branches.map((r) => [r.branch_code, name(r)]))} />
           {unknown && unknown.members > 0 && (
             <Card className="p-3 text-sm text-muted-foreground">
-              {unknown.members} زبون عندهم بطاقة لكن ما نعرفوش فرعهم: ما شروش برقمهم في أمارسوفت وعمر بطاقتهم ما تمسحت.
+              {unknown.members} زبون بطاقتهم مش على فرع: طلّعتها الإدارة، ولا ما شروش برقمهم في أمارسوفت وعمر بطاقتهم ما تمسحت.
             </Card>
           )}
         </>

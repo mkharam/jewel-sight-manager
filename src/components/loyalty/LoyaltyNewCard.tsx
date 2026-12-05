@@ -11,11 +11,14 @@ import { sb } from "@/lib/amarsoft";
 import { WALLET_CARDS, cardInstallUrl } from "@/lib/loyalty";
 
 type Branch = { code: string; name: string; mine: boolean };
-type Issued = { serial: string | null; existed: boolean; via_manager: boolean; url: string | null; phone9: string };
+type Issued = { serial: string | null; existed: boolean; via_manager: boolean; office?: boolean; url: string | null; phone9: string };
 type Recent = {
   customer_id: string | null; full_name: string | null; phone9: string; at: string; branch_code: string | null; via_app: boolean;
   cards: { template_id: number; status: string | null; level: string | null }[];
+  office: boolean; used_code: string | null;
 };
+// «من الإدارة»: بطاقة بلا فرع (الإدارة طلّعتها من برّا الفروع)، فما تنحسبش لحتى فرع في البطاقات اللي طلّعها.
+const OFFICE = "office";
 
 const LOYALTY_TPL = WALLET_CARDS.find((c) => c.key === "loyalty")!.template;
 const SHORT: Record<number, string> = Object.fromEntries(WALLET_CARDS.map((c) => [c.template, c.label.replace(/^بطاقة\s+/, "")]));
@@ -109,11 +112,12 @@ function RecentCards({ recent, loaded, branches }: { recent: Recent[]; loaded: b
                 <span className="min-w-0 truncate font-semibold">{r.full_name ?? "—"} <span dir="ltr" className="text-xs font-normal text-muted-foreground">0{r.phone9}</span></span>
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {new Date(r.at).toLocaleTimeString("ar-LY", { hour: "2-digit", minute: "2-digit" })}
-                  {branches.length > 1 && r.branch_code ? ` · ${branchName(r.branch_code)}` : ""}
+                  {branches.length > 1 ? (r.office ? " · الإدارة" : r.branch_code ? ` · ${branchName(r.branch_code)}` : "") : ""}
                 </span>
               </div>
               <div className="flex flex-wrap gap-1">
                 {r.via_app && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">من البرنامج</span>}
+                {r.used_code && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">يستعملها أكثر في {branchName(r.used_code) || r.used_code}</span>}
                 {!r.cards.length ? (
                   <span className={`rounded-full px-2 py-0.5 text-[11px] ${statusOf(null).cls}`}>⏳ لسه ما وصلتش من MSTRMND</span>
                 ) : r.cards.map((c) => {
@@ -155,7 +159,7 @@ function IssueCard({ branch, recent, onIssued }: { branch: string; recent: Recen
     }
     setDone({ ...(data as Issued), phone9: phone.replace(/\D/g, "").slice(-9) });
     onIssued();
-    if (!data.via_manager) toast.warning("طلعت بالحساب الرئيسي (حساب مدير الفرع مش مربوط)، فما تنحسبش على الفرع في MSTRMND");
+    if (!data.via_manager && !data.office) toast.warning("طلعت بالحساب الرئيسي (حساب مدير الفرع مش مربوط)، فما تنحسبش على الفرع في MSTRMND");
   };
 
   if (done) {
@@ -228,7 +232,9 @@ export default function LoyaltyNewCard() {
   });
   const [picked, setPicked] = useState<string | null>(null);
   const live = useLiveCards();
-  const branch = picked ?? branches?.find((b) => b.mine)?.code ?? (branches?.length === 1 ? branches[0].code : null);
+  const office = picked === OFFICE;
+  const branch = office ? null : picked ?? branches?.find((b) => b.mine)?.code ?? (branches?.length === 1 ? branches[0].code : null);
+  const ready = office || !!branch;
   const [card, setCard] = useState<(typeof WALLET_CARDS)[number]["key"]>("loyalty");
   const c = WALLET_CARDS.find((x) => x.key === card)!;
   const url = cardInstallUrl(c.hash, branch);
@@ -250,7 +256,7 @@ export default function LoyaltyNewCard() {
     <div className="space-y-3">
       {(branches?.length ?? 0) > 1 && (
         <div className="space-y-1.5">
-          <p className="text-xs text-muted-foreground">الفرع اللي الزبون فيه توا (البطاقة تتسجّل عليه):</p>
+          <p className="text-xs text-muted-foreground">الفرع اللي الزبون فيه توا (البطاقة تنحسب عليه في البطاقات اللي طلّعها):</p>
           <div className="flex flex-wrap gap-1.5">
             {branches!.map((b) => (
               <button key={b.code} onClick={() => setPicked(b.code)}
@@ -258,7 +264,16 @@ export default function LoyaltyNewCard() {
                 {b.name}
               </button>
             ))}
+            <button onClick={() => setPicked(OFFICE)}
+              className={`text-xs rounded-full border border-dashed px-2.5 py-1 ${office ? "bg-primary text-primary-foreground border-primary" : ""}`}>
+              من الإدارة (مش فرع)
+            </button>
           </div>
+          {office && (
+            <p className="text-xs text-muted-foreground">
+              البطاقة تخدم في كل الفروع عادي، لكن ما تنحسبش لحتى فرع في البطاقات اللي طلّعها. وين يستعملها الزبون يبان بعدين في «بطاقات Wallet» و«الفروع».
+            </p>
+          )}
         </div>
       )}
 
@@ -270,19 +285,19 @@ export default function LoyaltyNewCard() {
         ))}
       </div>
 
-      {card === "loyalty" && branch && <IssueCard branch={branch} recent={live.recent} onIssued={live.fast} />}
+      {card === "loyalty" && ready && <IssueCard key={branch ?? OFFICE} branch={branch ?? ""} recent={live.recent} onIssued={live.fast} />}
       <RecentCards recent={live.recent} loaded={live.loaded} branches={branches ?? []} />
       <NoInvoiceCards />
 
       <Card className="p-5 flex flex-col items-center gap-3 text-center">
         <p className="text-lg font-bold">{c.label}</p>
         <p className="text-sm text-muted-foreground">{c.desc}</p>
-        {branch ? (
+        {ready ? (
           <>
             <div className="bg-white p-3 rounded-xl"><QRCodeSVG value={url} size={220} /></div>
             <p className="text-sm">خلي الزبون يمسح الـ QR بكاميرا موبايله، ويسجّل باسمه ورقم موبايله، ويضيفها لـ Wallet.</p>
             <p className="text-xs text-muted-foreground">
-              البطاقة تتسجّل على فرع {branches?.find((b) => b.code === branch)?.name}. واكتب نفس رقمه في فاتورة أمارسوفت باش شرياته تنحسبله.
+              {office ? "البطاقة ما تتسجّلش على حتى فرع (من الإدارة)." : `البطاقة تتسجّل على فرع ${branches?.find((b) => b.code === branch)?.name ?? ""}.`} واكتب نفس رقمه في فاتورة أمارسوفت باش شرياته تنحسبله.
             </p>
             <Button variant="outline" size="sm" onClick={copy}><Copy className="size-4 me-1" /> انسخ الرابط (للواتساب)</Button>
           </>
