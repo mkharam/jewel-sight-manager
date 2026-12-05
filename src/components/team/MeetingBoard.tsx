@@ -14,7 +14,9 @@ import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
-  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, EMP_WEIGHT_SHARE, MIN_REC, SALES_WEIGHT_SHARE, awardMoney, computeAwards, improvements, thanksList, type AwardBranch, type AwardKey, type AwardPerson,
+  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CUSTOMER_POINTS, CUSTOMER_SHARE, EMP_WEIGHT_SHARE, MIN_REC, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE,
+  awardMoney, computeAwards, improvements, thanksList,
+  type AwardBranch, type AwardKey, type AwardPerson,
 } from "@/lib/awards";
 
 /** أقل عدد فواتير باش يدخل الترتيب. */
@@ -133,6 +135,9 @@ export default function MeetingBoard() {
     onTime: br.who.find((x) => x.id === b.code)?.m.entryPct ?? null,
     waPct: wa?.branches.find((x) => x.code === b.code)?.pct ?? null,
     team: people.filter((p) => p.branch_code === b.code && !isShared(p)).map((p) => p.salesman_name),
+    cards: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.cards, 0),
+    customers: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.customers, 0),
+    returners: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.returners, 0),
   }));
   const awardPeople: AwardPerson[] = people.filter((p) => !isShared(p)).map((p) => ({
     id: p.id, name: p.salesman_name, code: p.branch_code, manager: managers.has(p.id), invoices: p.invoices,
@@ -151,6 +156,7 @@ export default function MeetingBoard() {
     { key: "lvl", label: "بطاقة المستويات", sort: (p) => p.level_card, render: (p) => of(p.level_card, p.invoices) },
     { key: "stamp", label: "بطاقة الخمس شريات", sort: (p) => p.stamp_card, render: (p) => of(p.stamp_card, p.invoices) },
     { key: "ret", label: "زباين رجعوله", sort: (p) => p.returners, render: (p) => of(p.returners, p.customers) },
+    { wide: true, key: "new", label: "زباين جدد", sort: (p) => p.customers - p.returners, render: (p) => of(p.customers - p.returners, p.customers) },
     { wide: true, key: "entry", label: "سجّلها في وقتها", sort: (p) => p.entry, render: (p) => (p.entry == null ? "—" : `${Math.round(p.entry)}%`) },
     { wide: true, key: "old", label: `قطع قديمة (+${oldLabel})`, sort: (p) => p.old_pieces, render: (p) => of(p.old_pieces, p.pieces) },
     { wide: true, key: "size", label: "خفيف · متوسط · تقيل", sort: (p) => p.light, render: (p) => <span className="text-[10px] sm:text-xs">{p.light} · {p.mid} · {p.heavy}</span> },
@@ -163,6 +169,7 @@ export default function MeetingBoard() {
     { key: "rec", label: "سجّلوا الزبون", sort: (b) => ratio(b.with_both, b.invoices), render: (b) => of(b.with_both, b.invoices, true) },
     { key: "cards", label: "بطاقة المستويات · الخمس شريات", sort: (b) => b.level_card + b.stamp_card, render: (b) => <span className="font-bold">{b.level_card} · {b.stamp_card}<span className="block text-[10px] font-normal text-muted-foreground">من {b.invoices}</span></span> },
     { key: "ret", label: "زباين رجعوا", sort: (b) => b.returners, render: (b) => of(b.returners, b.customers) },
+    { wide: true, key: "new", label: "زباين جدد", sort: (b) => b.customers - b.returners, render: (b) => of(b.customers - b.returners, b.customers) },
     { wide: true, key: "old", label: `قطع قديمة (+${oldLabel})`, sort: (b) => b.old_pieces, render: (b) => of(b.old_pieces, b.pieces) },
     { wide: true, key: "size", label: "خفيف · متوسط · تقيل", sort: (b) => b.light, render: (b) => <span className="text-[10px] sm:text-xs">{b.light} · {b.mid} · {b.heavy}</span> },
   ];
@@ -182,7 +189,7 @@ export default function MeetingBoard() {
         <h2 className="text-lg font-bold">للاجتماع — {periodLabel(period)}</h2>
         <p className="text-xs leading-relaxed text-muted-foreground">
           كل الأرقام أعداد: «15 من 27» يعني 15 فاتورة من 27. في التليفون تبان الأعمدة المهمة بس — كل التفاصيل على اللابتوب ولا التليفون بالعرض. <b>ما فيهاش فلوس ولا وزن لكل موظف</b>. الترتيب بالأحسن، واضغط على أي عمود ترتّب بيه.
-          <b> النقاط</b> من 100: متوسط 4 حاجات — سجّل الزبون (الاسم والرقم)، استعمل بطاقة (المستويات ولا الخمس شريات)، عنده زباين رجعوله، وسجّل الفاتورة في وقتها.
+          <b> النقاط</b> من 100: متوسط 4 حاجات — سجّل الزبون (الاسم والرقم)، بطاقة الولاء (المستويات ولا الخمس شريات)، عنده زباين رجعوله، وسجّل الفاتورة في وقتها.
           <b> الفاتورة الكبيرة ما تزيدش ولا تنقّص النقاط</b>، والمشرفين لحالهم (ياخذوا البيعات الكبيرة)، و«البيعة المشتركة» تنحسب للفرع بس.
         </p>
         <MonthPicker value={period} onChange={setPeriod} />
@@ -250,8 +257,11 @@ function AwardsCard({ branches, people, label, open, noWa }: {
 
   const awards = computeAwards(branches, people);
   const money = awardMoney(awards, budget, shares);
-  const { thanks, winners: winnerNotes } = thanksList(awards);
   const imp = improvements(branches, people, awards);
+  const { thanks, winners: winnerNotes } = thanksList(awards, { people, branches, imp });
+  // اللي في «يستحقوا الشكر» ملاحظاتهم مكتوبة معاهم — ما يتعاودوش في «شن ناقص».
+  const thanked = new Set(thanks.map((t) => t.name));
+  const impRest = imp.filter((x) => !thanked.has(x.name));
   // كشف الصرف: كل واحد كم ياخذ في المجموع، ومن أنهي جوايز.
   const payout = new Map<string, { awards: number; from: string[] }>();
   const row = (name: string) => payout.get(name) ?? { awards: 0, from: [] };
@@ -275,8 +285,17 @@ function AwardsCard({ branches, people, label, open, noWa }: {
       <p className="text-xs leading-relaxed text-muted-foreground">
         قواعد ثابتة: الفرع ينقارن بنفسه (الشهر قدام متوسط الثلاث شهور اللي قبله، بلا بيعات الجملة)؛ «أكثر فرع تطوّر» لازم يسجّل الزبون في {MIN_REC * 100}% من فواتيره؛
         المشرفين ينقارنوا ببعض بس؛ وكل موظف جايزة وحدة بس، والتوزيع من الأكبر للأصغر (أحسن موظف، بعدها الفواتير، بعدها المبيعات) باش الأعلى نتيجة ياخذ الأكبر.
-        الوزن داخل بنسبة صغيرة باش جهد البيعات الكبيرة ينحسب: {Math.round(EMP_WEIGHT_SHARE * 100)}% في «أحسن موظف» و{Math.round(SALES_WEIGHT_SHARE * 100)}% في «أحسن موظف مبيعات» (والباقي عدد الفواتير) —
+        الوزن داخل بنسبة صغيرة باش جهد البيعات الكبيرة ينحسب: {Math.round(EMP_WEIGHT_SHARE * 100)}% في «أحسن موظف» و{Math.round(SALES_WEIGHT_SHARE * 100)}% في «أحسن موظف مبيعات» —
         صغيرة لأن البيعات الكبيرة غالباً ياخذها المشرف.
+      </p>
+      <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
+        💳 <b>بطاقة الولاء داخلة في كل الجوايز</b> (فاتورة لزبون عنده بطاقة المستويات ولا الخمس شريات): نقطة من نقاط «أحسن فرع» و«أحسن مشرف»،
+        جزء من «أحسن موظف» و«أحسن فواتير»، و{Math.round(SALES_LOYALTY_SHARE * 100)}% من «أحسن موظف مبيعات»
+        ({Math.round(SALES_INV_SHARE * 100)}% عدد الفواتير، {Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن). اللي ما يبيعش ببطاقة الولاء يخسر نقاط في كل جايزة.
+      </p>
+      <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
+        👥 <b>كم زبون رجع وكم زبون جديد</b> داخلين بنسبة صغيرة: {CUSTOMER_POINTS === 0.5 ? "نص نقطة" : `${CUSTOMER_POINTS} نقطة`} لكل واحد في «أحسن فرع» و«أحسن مشرف»،
+        و{Math.round(CUSTOMER_SHARE * 100)}% لكل واحد في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). الزبون يتحسب لو رقمه مسجّل في الفاتورة.
       </p>
 
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
@@ -298,12 +317,17 @@ function AwardsCard({ branches, people, label, open, noWa }: {
 
       {thanks.length > 0 && (
         <div className="space-y-1.5 rounded-xl border bg-card p-3">
-          <h4 className="font-bold">🙏 يستحقوا الشكر — ما خذوش جايزة لكن قربوا</h4>
-          <p className="text-xs text-muted-foreground">رقمهم {Math.round(CLOSE_RATIO * 100)}% من رقم الفايز على الأقل — قولهم قدام الكل إنهم قريبين، وشن ناقصهم للشهر الجاي.</p>
+          <h4 className="font-bold">🙏 يستحقوا الشكر — ما خذوش جايزة لكن قربوا ولا تعبوا</h4>
+          <p className="text-xs text-muted-foreground">
+            رقمهم {Math.round(CLOSE_RATIO * 100)}% من رقم الفايز على الأقل، ولا باعوا أكثر وزن — اشكرهم قدام الكل، وقولهم ملاحظاتهم:
+            <span className="font-semibold text-red-700 dark:text-red-400"> ✗ شن ناقص</span> و<span className="font-semibold text-emerald-800 dark:text-emerald-300">→ شن كان يخلّيهم يربحوا</span>.
+          </p>
           {thanks.map((t) => (
-            <div key={t.name} className="border-t pt-1.5 text-sm">
+            <div key={t.name} className="space-y-0.5 border-t pt-1.5 text-sm">
               <p className="font-semibold">{t.name}{t.branch && t.branch !== t.name ? <span className="text-xs font-normal text-muted-foreground"> · {t.branch}</span> : null}</p>
-              {t.notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
+              {t.notes.map((n) => <p key={n} className={`text-xs ${n.startsWith("🏋️") ? "font-semibold text-emerald-800 dark:text-emerald-300" : "text-muted-foreground"}`}>{n}</p>)}
+              {t.problems.map((pr) => <p key={pr} className="text-xs text-red-700 dark:text-red-400">✗ {pr}</p>)}
+              {t.toWin.map((w) => <p key={w} className="text-xs text-emerald-800 dark:text-emerald-300">→ باش يربح {w}</p>)}
             </div>
           ))}
         </div>
@@ -325,15 +349,16 @@ function AwardsCard({ branches, people, label, open, noWa }: {
         </div>
       )}
 
-      {imp.length > 0 && (
+      {impRest.length > 0 && (
         <div className="space-y-2 rounded-xl border bg-card p-3">
           <h4 className="font-bold">📋 شن ناقص اللي ما ربحوش</h4>
           <p className="text-xs leading-relaxed text-muted-foreground">
             لكل فرع ومشرف وموظف ما خذاش جايزته: <span className="font-semibold text-red-700 dark:text-red-400">✗ نقاط الضعف بالأرقام</span>
             (⚠️ = عنده 2 وفوق — يحتاج يتحسّن)، و<span className="font-semibold text-emerald-800 dark:text-emerald-300">→ باش يربح</span>: الهدف اللي كان يخلّيه ياخذ الجايزة الشهر هذا، بنفس الحسبة بالضبط.
+            {thanked.size > 0 && " اللي في «يستحقوا الشكر» ملاحظاتهم فوق معاهم."}
           </p>
           {(["branch", "manager", "employee"] as const).map((kind) => {
-            const xs = imp.filter((x) => x.kind === kind);
+            const xs = impRest.filter((x) => x.kind === kind);
             if (!xs.length) return null;
             return (
               <div key={kind} className="space-y-1.5">
