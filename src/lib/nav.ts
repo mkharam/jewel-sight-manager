@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
   AlertTriangle,
   NotebookPen,
+  Smartphone,
 } from "lucide-react";
 import { normalizeAr } from "@/lib/arabic-search";
 
@@ -93,6 +94,7 @@ export const NAV: NavSection[] = [
     tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
     items: [
       { to: "/", label: "البحث عن قطعة", hint: "ابحث بالكلام أو بالصورة أو بالكود", icon: Search, end: true, roles: ALL, keywords: "كتالوج صورة باركود" },
+      { to: "/phone-sale", label: "بيع من التلفون", hint: "صوّر القطعة والباركود، ودخّل الفاتورة في أمارسوفت من التلفون", icon: Smartphone, roles: ALL, keywords: "فاتورة تلفون موبايل سطح المكتب البعيد امارسوفت صورة باركود زحمة توثيق بيعة" },
       { to: "/inquiries", label: "الاستفسارات والحجوزات", hint: "زبون سأل على قطعة، والقطع المحجوزة", icon: MessageCircle, roles: ALL, keywords: "طلبات الزبائن استفسار" },
       { to: "/inquiries?tab=reservations", label: "الحجوزات", hint: "قطع محجوزة لزبائن", icon: BookmarkCheck, roles: ALL, searchOnly: true, keywords: "عربون حجز" },
       { to: "/customers", label: "العملاء", hint: "بيانات الزبائن ومشترياتهم", icon: Users, roles: ALL, keywords: "زبائن زبون عميل" },
