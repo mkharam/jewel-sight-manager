@@ -25,7 +25,9 @@ const people: WaPerson[] = [
   { wa_name: "Uncle Mohamed", branch_code: null, role: "asker", mgmt: true },
   { wa_name: "مهيمن", branch_code: "01", role: "staff" },
   { wa_name: "مالك دومه", branch_code: "02", role: "staff" },
+  // عمي احمد: إدارة قاعد في الجرابة — ردوده ما تنحسبش للفرع ولا للموظفين.
   { wa_name: "Ahme Unkel", branch_code: "03", role: "staff", mgmt: true },
+  { wa_name: "علي عمورة", branch_code: "03", role: "staff" },
   { wa_name: "Emhamed", branch_code: "05", role: "staff" },
 ];
 
@@ -54,7 +56,9 @@ describe("قروب الواتساب", () => {
   it("كل فرع: رد ولا لا، وبعد كم دقيقة من آخر صورة", () => {
     expect(r.requests[0].answers["01"]).toMatchObject({ min: 5, by: "مهيمن", verdict: "no" });
     expect(r.requests[0].answers["02"].min).toBe(12);
-    expect(r.requests[0].answers["03"].min).toBe(40);
+    // عمي احمد رد للجرابة: رده لوحده (إدارة)، مش رد الفرع.
+    expect(r.requests[0].answers["03"]).toBeUndefined();
+    expect(r.requests[0].bossAnswers?.["03"]).toMatchObject({ min: 40, by: "Ahme Unkel" });
     // النوفليين ما ردش على الأول، ورد على الثاني (عمي احمد — طلب إدارة برضو).
     expect(b("05").mgmt).toMatchObject({ asked: 2, replied: 1, pct: 50 });
     expect(r.requests[0].answers["05"]).toBeUndefined();
@@ -74,7 +78,18 @@ describe("قروب الواتساب", () => {
     expect(r.requests[2].closedMin).toBe(10);
     // حي الأندلس: الطلب الثالث ما ينحسبش عليه.
     expect(b("01").asked).toBe(2);
-    expect(b("03").replied).toBe(2);
+  });
+
+  it("عمي احمد من الإدارة: ارقامه ما تأثرش على الجرابة ولا على موظفينها", () => {
+    // رد هو بس على الطلبين: الجرابة ما تتحاسبش عليهم لا لها ولا عليها.
+    expect(b("03")).toMatchObject({ asked: 0, replied: 0, missed: 0 });
+    expect(r.people.map((p) => p.name)).not.toContain("Ahme Unkel");
+    expect(r.bosses).toEqual([expect.objectContaining({ name: "Ahme Unkel", code: "03", replies: 2 })]);
+    // الموظف لو رد بعده، الرد ينحسبله هو.
+    const later = computeReplies([...msgs, { at: "2026-11-01T14:50:00", sender: "علي عمورة", kind: "txt", body: "الجرابة لا" }], people,
+      { day_start: 10, day_end: 22, window_min: 180 }, "2026-11-01", "2026-11-30");
+    expect(later.requests[0].answers["03"]).toMatchObject({ by: "علي عمورة", min: 50 });
+    expect(later.branches.find((x) => x.code === "03")).toMatchObject({ asked: 1, replied: 1 });
   });
 
   it("نوع الرد، واللي يطلبوا", () => {

@@ -13,7 +13,7 @@ import MonthPicker from "@/components/MonthPicker";
 import WaTeamTable, { type WaScope } from "@/components/team/WaTeamTable";
 import { addDays, periodDays, periodLabel, prevMonth, sb, tripoliToday, type Period } from "@/lib/amarsoft";
 import {
-  WA_BRANCHES, WA_DEFAULTS, computeReplies, fmtMin, guessPeople, parseChat, waAllTime, waBranchName, waKey, waMonths, waRows,
+  WA_BRANCHES, WA_DEFAULTS, allAnswers, computeReplies, fmtMin, guessPeople, parseChat, waAllTime, waBranchName, waKey, waMonths, waRows,
   VERDICT_LABEL, type WaKind, type WaMsg, type WaPerson, type WaRequest, type WaResult, type WaRole, type WaRow, type WaSettings, type WaVerdict,
 } from "@/lib/waReplies";
 
@@ -230,6 +230,7 @@ function PeopleCard({ people, settings }: { people: WaPerson[]; settings: WaSett
         <div className="mt-2 space-y-3">
           <p className="text-xs text-muted-foreground">
             <b>موظف فرع</b>: ردوده تنحسب لفرعه. <b>يسأل</b>: يبعت طلبات بس. علّم <b>طلبات إدارة</b> على اللي يوصلوه طلبات الزباين (عمي محمد، بوي، عمي احمد) — تنحسب لوحدها.
+            موظف فرع وعليه <b>طلبات إدارة</b> (زي عمي احمد في الجرابة) يتحسب من الإدارة: فرعه ما يتحاسبش على طلباته، وردوده ما تنحسبش لفرعه ولا تاخذ من الموظفين — ولو رد هو بس، الطلب ما ينحسبش على فرعه لا له ولا عليه.
           </p>
           <div className="divide-y">
             {[...people].sort((a, b) => order(a) - order(b) || (a.branch_code ?? "").localeCompare(b.branch_code ?? "")).map((p) => (
@@ -276,8 +277,8 @@ export function waSummary(r: WaResult, label: string, rows?: WaRow[]) {
     lines.push(slow.length ? `فروع بطيئة في الرد (أكثر من ربع ساعة): ${slow.map((b) => `${waBranchName(b.code)} ${fmtMin(b.median)}`).join("، ")}.`
       : "لما الفروع ترد، ترد بسرعة (أقل من ربع ساعة) — المشكلة في الطلبات اللي ما يردوش عليها أصلاً.");
   }
-  const foundN = r.requests.filter((x) => Object.values(x.answers).some((a) => a.verdict === "found")).length;
-  const noneN = r.requests.filter((x) => !Object.keys(x.answers).length).length;
+  const foundN = r.requests.filter((x) => allAnswers(x).some((a) => a.verdict === "found")).length;
+  const noneN = r.requests.filter((x) => !allAnswers(x).length).length;
   if (r.requests.length) lines.push(`القطعة لقوها في فرع في ${foundN} طلب (${Math.round((foundN / r.requests.length) * 100)}%)، و${noneN} طلب ما رد عليه حتى فرع.`);
   const mg = r.askers.filter((a) => a.mgmt);
   if (mg.length) lines.push(`الإدارة: ${mg.map((a) => `${a.name} ${a.requests} طلب (تقضى ${a.fullPct}%${a.none ? `، ${a.none} بلا رد` : ""})`).join("، ")}.`);
@@ -307,8 +308,8 @@ const VERDICT_CLS: Record<WaVerdict, string> = {
   other: "bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300",
 };
 /** أول رد على الطلب (بالدقايق) — null لو ما حد رد. */
-const firstMin = (r: WaRequest) => { const xs = Object.values(r.answers).map((x) => x.min); return xs.length ? Math.min(...xs) : null; };
-const unanswered = (r: WaRequest) => r.expected.filter((c) => !r.answers[c]).length;
+const firstMin = (r: WaRequest) => { const xs = allAnswers(r).map((x) => x.min); return xs.length ? Math.min(...xs) : null; };
+const unanswered = (r: WaRequest) => r.expected.filter((c) => !r.answers[c] && !r.bossAnswers?.[c]).length;
 const nullsLast = (x: number | null, y: number | null, dir: 1 | -1) => (x == null ? (y == null ? 0 : 1) : y == null ? -1 : (x - y) * dir);
 type ReqSort = "new" | "old" | "fast" | "slow" | "missing" | "answers";
 const REQ_SORTS: [ReqSort, string, (a: WaRequest, b: WaRequest) => number][] = [
@@ -317,7 +318,7 @@ const REQ_SORTS: [ReqSort, string, (a: WaRequest, b: WaRequest) => number][] = [
   ["fast", "أسرع رد", (a, b) => nullsLast(firstMin(a), firstMin(b), 1)],
   ["slow", "أبطأ رد", (a, b) => nullsLast(firstMin(a), firstMin(b), -1)],
   ["missing", "أكثر فروع ما ردتش", (a, b) => unanswered(b) - unanswered(a) || b.at.localeCompare(a.at)],
-  ["answers", "أكثر ردود", (a, b) => Object.keys(b.answers).length - Object.keys(a.answers).length || b.at.localeCompare(a.at)],
+  ["answers", "أكثر ردود", (a, b) => allAnswers(b).length - allAnswers(a).length || b.at.localeCompare(a.at)],
 ];
 
 type ReqFilter = "all" | "mgmt" | "open" | "found" | "none";
@@ -330,10 +331,10 @@ function RequestsCard({ result }: { result: WaResult }) {
   const [limit, setLimit] = useState(30);
   const [order, setOrder] = useState<ReqSort>("new");
   const [open, setOpen] = useState<string | null>(null);
-  const done = (r: WaRequest) => r.foundMin != null || r.closedMin != null || r.expected.every((c) => r.answers[c]);
+  const done = (r: WaRequest) => r.foundMin != null || r.closedMin != null || r.expected.every((c) => r.answers[c] || r.bossAnswers?.[c]);
   const list = useMemo(() => result.requests.filter((r) => (!asker || r.asker === asker) && (
     filter === "all" || (filter === "mgmt" && r.mgmt) || (filter === "open" && !done(r))
-    || (filter === "found" && Object.values(r.answers).some((a) => a.verdict === "found")) || (filter === "none" && !Object.keys(r.answers).length)
+    || (filter === "found" && allAnswers(r).some((a) => a.verdict === "found")) || (filter === "none" && !allAnswers(r).length)
   )).sort(REQ_SORTS.find(([k]) => k === order)![2]), [result, filter, asker, order]);
   const chip = (on: boolean) => `rounded-full border px-2.5 py-1 text-xs font-semibold ${on ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`;
   return (
@@ -353,9 +354,10 @@ function RequestsCard({ result }: { result: WaResult }) {
       {list.slice(0, limit).map((r) => {
         const key = `${r.at}|${r.asker}`;
         const isOpen = open === key;
-        const found = Object.values(r.answers).find((a) => a.verdict === "found");
-        const status = found ? `✅ موجود في ${waBranchName(Object.entries(r.answers).find(([, a]) => a === found)![0])}`
-          : r.closedMin != null ? "✔️ قفّله" : done(r) ? "☑️ الكل ردوا" : !Object.keys(r.answers).length ? "❌ ما حد رد" : "⏳ ما تقضاش";
+        const foundAt = Object.entries({ ...r.bossAnswers, ...r.answers }).find(([, a]) => a.verdict === "found");
+        const found = foundAt?.[1];
+        const status = foundAt ? `✅ موجود في ${waBranchName(foundAt[0])}`
+          : r.closedMin != null ? "✔️ قفّله" : done(r) ? "☑️ الكل ردوا" : !allAnswers(r).length ? "❌ ما حد رد" : "⏳ ما تقضاش";
         return (
           <div key={key} className="border-t">
             <button type="button" onClick={() => setOpen(isOpen ? null : key)} className="flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-right text-sm active:bg-muted/40">
@@ -368,13 +370,14 @@ function RequestsCard({ result }: { result: WaResult }) {
               <div className="mb-2 space-y-1 rounded-lg bg-muted/30 p-2">
                 {r.kind === "txt" && <p className="whitespace-pre-wrap text-xs">«{r.body}»</p>}
                 {r.expected.map((c) => {
-                  const a = r.answers[c];
+                  const a = r.answers[c] ?? r.bossAnswers?.[c];
+                  const boss = !r.answers[c] && !!a;
                   return (
                     <div key={c} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
                       <span className="w-24 shrink-0 font-semibold">{waBranchName(c)}</span>
                       {a ? (<>
                         <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${VERDICT_CLS[a.verdict]}`}>{VERDICT_LABEL[a.verdict]}</span>
-                        <span className="text-xs">{a.by} · بعد {fmtMin(a.min)}</span>
+                        <span className="text-xs">{boss ? "⭐ " : ""}{a.by} · بعد {fmtMin(a.min)}{boss ? " (إدارة — ما ينحسبش على الفرع)" : ""}</span>
                         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">«{a.text}»</span>
                       </>) : (
                         <span className={`text-xs font-semibold ${found || r.closedMin != null ? "text-muted-foreground" : "text-red-600"}`}>

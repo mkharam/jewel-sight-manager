@@ -85,15 +85,15 @@ export default function WaTeamTable({ cur, all, months, rowsNow, rowsAll, sel, l
     return { mon: m.mon, v: b?.pct ?? 0, off: !b?.asked };
   });
   const allBr = (code: string) => all.branches.find((b) => b.code === code);
-  const totalOf = (r: WaRow) => (r.staff ? r.months.reduce((a, m) => a + m.rep, 0) : r.months.reduce((a, m) => a + m.req, 0));
+  const totalOf = (r: WaRow) => (r.staff || r.boss ? r.months.reduce((a, m) => a + m.rep, 0) : r.months.reduce((a, m) => a + m.req, 0));
 
   const val = (r: WaRow, k: SortKey): number | null => {
     switch (k) {
-      case "rep": return r.staff ? r.now.rep : null;
+      case "rep": return r.staff || r.boss ? r.now.rep : null;
       case "req": return r.now.req;
       case "vs": return r.staff ? vsUsual(r.now.rep, r.usual?.rep) : null;
       case "share": return r.staff ? r.now.share : null;
-      case "med": return r.staff ? r.now.med : r.now.reqFirst;
+      case "med": return r.staff || r.boss ? r.now.med : r.now.reqFirst;
       case "total": return totalOf(r);
     }
   };
@@ -110,7 +110,7 @@ export default function WaTeamTable({ cur, all, months, rowsNow, rowsAll, sel, l
 
   const nameSub = (r: WaRow) => {
     const where = r.staff ? waBranchName(r.code) : r.mgmt ? "إدارة" : "يسأل";
-    return <>{!grouped && sub(where)}{r.here === false && !isAll && sub("🌴 ما كتب حتى رسالة", "text-amber-600")}{r.staff && !r.usual && !isAll && sub("جديد — ما عندهش عادة")}</>;
+    return <>{r.boss ? sub(`إدارة · في ${waBranchName(r.code)} — ردوده لوحدها`) : !grouped && sub(where)}{r.here === false && !isAll && sub("🌴 ما كتب حتى رسالة", "text-amber-600")}{r.staff && !r.usual && !isAll && sub("جديد — ما عندهش عادة")}</>;
   };
 
   const cols: Col[] = [
@@ -123,7 +123,8 @@ export default function WaTeamTable({ cur, all, months, rowsNow, rowsAll, sel, l
           : r.usual && r.usual.req >= 1 ? sub(isAll ? `${r0(r.usual.perMonthReq)} بالشهر` : `عادته ${r0(r.usual.req)}`) : null}</>,
       head: (b) => <>{b.asked}{b.missed ? sub(`فوّت ${b.missed}`, "font-bold text-red-600") : null}</> },
     { key: "rep", label: "رد", sort: "rep",
-      cell: (r) => (r.staff ? <span className={`font-bold ${r.now.rep === 0 && r.here !== false ? "text-red-600" : ""}`}>{r.now.rep}</span> : <span className="text-muted-foreground">—</span>),
+      cell: (r) => (r.staff ? <span className={`font-bold ${r.now.rep === 0 && r.here !== false ? "text-red-600" : ""}`}>{r.now.rep}</span>
+        : r.boss ? <>{r.now.rep}{sub("لوحدها")}</> : <span className="text-muted-foreground">—</span>),
       head: (b) => <span className={`font-bold ${pctCls(b)}`}>{b.pct}%{sub(`${b.replied}/${b.asked}`)}</span> },
     isAll
       ? { key: "vs", label: "في الشهر",
@@ -136,20 +137,20 @@ export default function WaTeamTable({ cur, all, months, rowsNow, rowsAll, sel, l
       cell: (r) => (r.staff && r.now.share != null ? <>{r.now.share}%{!isAll && r.usual?.share != null ? sub(`عادته ${r.usual.share}%`) : null}</> : <span className="text-muted-foreground">—</span>),
       head: (b) => (b.mgmt.asked ? <span className={pctCls(b.mgmt)}>⭐{b.mgmt.pct}%{sub(`الإدارة${b.mgmt.replied ? ` · ${fmtMin(b.mgmt.median)}` : ""}`)}</span> : null) },
     { key: "med", label: "الوقت", sort: "med",
-      cell: (r) => (r.staff
+      cell: (r) => (r.staff || (r.boss && r.now.rep)
         ? <><span className={(r.now.med ?? 0) > 30 ? "text-red-600" : ""}>{fmtMin(r.now.med)}</span>{r.now.rep ? sub(`10د ${r.now.u10}%`) : null}</>
         : r.now.reqFirst != null ? <>{fmtMin(r.now.reqFirst)}{sub("أول رد")}</> : <span className="text-muted-foreground">—</span>),
       head: (b) => <>{fmtMin(b.median)}{b.replied ? sub(`10د ${b.under10}%`) : null}</> },
     { key: "bars", label: isAll ? "كل شهر" : "آخر الشهور",
       cell: (r) => <Bars sel={isAll ? null : sel} muted={!r.staff}
-        xs={r.months.filter((m) => shown.some((s) => s.mon === m.mon)).map((m) => ({ mon: m.mon, v: r.staff ? m.rep : m.req, off: !m.active }))} />,
+        xs={r.months.filter((m) => shown.some((s) => s.mon === m.mon)).map((m) => ({ mon: m.mon, v: r.staff || r.boss ? m.rep : m.req, off: !m.active }))} />,
       head: (b) => <Bars sel={isAll ? null : sel} xs={brMonths(b.code)} /> },
     { key: "found", label: "موجود · انباع · لا", wide: true,
-      cell: (r) => (r.staff
+      cell: (r) => (r.staff || r.boss
         ? <><span className="text-emerald-600">{r.now.found}</span> · <span className="text-amber-600">{r.now.sold}</span> · {r.now.no}</>
         : r.now.req ? <>{sub("لقوها", "")}<span className="text-emerald-600">{r.now.reqFound}</span></> : null) },
     ...(isAll ? [] : [{ key: "total", label: "كل الوقت", wide: true, sort: "total" as SortKey,
-      cell: (r: WaRow) => <>{totalOf(r)}{sub(r.staff ? (r.usual ? `${r0(r.usual.perMonth)} بالشهر` : "رد") : "طلب")}</>,
+      cell: (r: WaRow) => <>{totalOf(r)}{sub(r.staff ? (r.usual ? `${r0(r.usual.perMonth)} بالشهر` : "رد") : r.boss ? "رد" : "طلب")}</>,
       head: (b: WaBranchStat) => { const a = allBr(b.code); return a ? <>{a.pct}%{sub(`${a.replied}/${a.asked}`)}</> : null; } }]),
   ];
   const tdCls = (c: Col) => `${c.wide ? "hidden md:table-cell " : ""}${c.name ? "break-words text-right" : "text-center"} px-0.5 py-1.5 align-top`;
@@ -251,6 +252,12 @@ function Details({ r, months, isAll, label, days }: { r: WaRow; months: WaMonth[
   return (
     <div className="space-y-1.5 bg-muted/30 p-2 text-xs leading-relaxed">
       {r.here === false && !isAll && <p className="font-semibold text-amber-700">ما كتب حتى رسالة في القروب في الفترة هذي — غالباً غايب ولا في إجازة، فما يتحاسبش عليها.</p>}
+      {r.boss && (
+        <p>
+          <b>{when}:</b> رد على {n.rep} طلب كإدارة — ردوده ما تنحسبش لـ{waBranchName(r.code)} ولا تاخذ من الموظفين (لو رد هو بس، الطلب ما ينحسبش على الفرع لا له ولا عليه).
+          {n.rep ? ` موجود ${n.found} · انباع ${n.sold} · مش موجود ${n.no}. وقته ${fmtMin(n.med)}.` : ""}
+        </p>
+      )}
       {r.staff && (
         <p>
           <b>{when}:</b> رد على {n.rep} طلب (أول واحد من {waBranchName(r.code)}){n.share != null ? `، يعني ${n.share}% من ردود فرعه` : ""}.
@@ -271,13 +278,13 @@ function Details({ r, months, isAll, label, days }: { r: WaRow; months: WaMonth[
         </p>
       )}
       <table className="w-full max-w-md text-center tabular-nums">
-        <thead><tr className="text-[10px] text-muted-foreground"><th className="text-right">الشهر</th>{r.staff && <><th>رد</th><th>حصته</th><th>الوقت</th></>}<th>طلب</th><th>أيام</th></tr></thead>
+        <thead><tr className="text-[10px] text-muted-foreground"><th className="text-right">الشهر</th>{(r.staff || r.boss) && <><th>رد</th><th>حصته</th><th>الوقت</th></>}<th>طلب</th><th>أيام</th></tr></thead>
         <tbody>
           {[...r.months].reverse().map((m) => (
             <tr key={m.mon} className="border-t">
               <td className="text-right">{monLong(m.mon)}</td>
-              {!m.active ? <td colSpan={r.staff ? 4 : 1} className="text-muted-foreground">ما كتبش في القروب</td> : (<>
-                {r.staff && <><td className={m.rep ? "font-semibold" : "text-red-600"}>{m.rep}</td><td>{m.share != null ? `${m.share}%` : "—"}</td><td>{fmtMin(m.med)}</td></>}
+              {!m.active ? <td colSpan={r.staff || r.boss ? 4 : 1} className="text-muted-foreground">ما كتبش في القروب</td> : (<>
+                {(r.staff || r.boss) && <><td className={m.rep ? "font-semibold" : "text-red-600"}>{m.rep}</td><td>{m.share != null ? `${m.share}%` : "—"}</td><td>{fmtMin(m.med)}</td></>}
                 <td>{m.req || "—"}</td>
               </>)}
               <td className="text-muted-foreground">{m.days}</td>
