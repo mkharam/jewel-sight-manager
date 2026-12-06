@@ -1,22 +1,26 @@
 // جوايز نوفمبر 2026 بالأرقام الحقيقية — القواعد تطلّع نفس اللي يطلع بالعقل.
 import { describe, expect, it } from "vitest";
-import { awardMoney, computeAwards, improvements, thanksList, type AwardBranch, type AwardPerson } from "@/lib/awards";
+import { awardMoney, computeAwards, everyone, improvements, jointShares, thanksList, type AwardBranch, type AwardPerson } from "@/lib/awards";
 
 const B = (code: string, name: string, grams: number, prevGrams: number, invoices: number, rec: number, onTime: number, waPct: number, team: string[], cards: number,
-  customers: number, returners: number): AwardBranch => ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team, cards, customers, returners });
+  customers: number, returners: number, old?: number): AwardBranch => ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team, cards, customers, returners, old });
 const branches = [
-  B("01", "حي الأندلس", 2998.5, 2514.2, 57, 37, 88, 62, ["مهيمن", "احمد", "عبدالله"], 5, 37, 3),
-  B("02", "القادسية", 644.5, 1379.7, 46, 4, 6, 42, ["مالك", "معاد", "غازي", "سراج"], 0, 3, 0),
-  B("03", "الجرابة", 3257.2, 2182, 84, 0, 0, 45, ["امحمد الهمالي", "علي عمورة", "القمودي"], 0, 0, 0),
-  B("05", "النوفليين", 2193.3, 1517.4, 59, 32, 14, 41, ["محمد", "امحمد", "اشرف"], 9, 31, 2),
+  // بطاقة الولاء: الفاتورة مرة وحدة حتى لو الزبون عنده البطاقتين (احمد 2 مش 4).
+  B("01", "حي الأندلس", 2998.5, 2514.2, 57, 37, 88, 62, ["مهيمن", "احمد", "عبدالله"], 3, 37, 3, 43),
+  B("02", "القادسية", 644.5, 1379.7, 46, 4, 6, 42, ["مالك", "معاد", "غازي", "سراج"], 0, 3, 0, 19),
+  B("03", "الجرابة", 3257.2, 2182, 84, 0, 0, 45, ["امحمد الهمالي", "علي عمورة", "القمودي"], 0, 0, 0, 32),
+  B("05", "النوفليين", 2193.3, 1517.4, 59, 32, 14, 41, ["محمد", "امحمد", "اشرف"], 9, 31, 2, 38),
 ];
-const P = (name: string, code: string, manager: boolean, invoices: number, grams: number, rec: number, cards: number, customers: number, returners: number, onTime: number | null, evalFinal: number | null): AwardPerson =>
-  ({ id: `${code}|${name}`, name, code, manager, invoices, grams, rec, cards, customers, returners, onTime, evalFinal });
+const P = (name: string, code: string, manager: boolean, invoices: number, grams: number, rec: number, cards: number, customers: number, returners: number, onTime: number | null, evalFinal: number | null,
+  old?: number, joint?: number): AwardPerson =>
+  ({ id: `${code}|${name}`, name, code, manager, invoices, grams, rec, cards, customers, returners, onTime, evalFinal, old, joint });
 const people = [
-  P("مهيمن", "01", false, 27, 921, 15, 1, 15, 1, 92, 4.37), P("احمد", "01", false, 23, 759, 20, 4, 20, 1, 87, 4.36), P("عبدالله", "01", true, 7, 1242, 2, 0, 2, 1, 71, 4.82),
-  P("مالك", "02", false, 21, 291, 2, 0, 2, 0, 10, null), P("معاد", "02", false, 17, 122, 1, 0, 1, 0, 6, null), P("غازي", "02", true, 5, 61, 0, 0, 0, 0, 0, null),
-  P("امحمد الهمالي", "03", false, 38, 564, 0, 0, 0, 0, 0, 5), P("علي عمورة", "03", true, 32, 2391, 0, 0, 0, 0, 0, null), P("القمودي", "03", false, 14, 275, 0, 0, 0, 0, 0, 5),
-  P("محمد", "05", false, 39, 1645, 21, 9, 21, 0, 22, 5), P("امحمد", "05", false, 13, 420, 7, 0, 7, 1, 0, 4.51), P("اشرف", "05", true, 7, 121, 4, 0, 3, 1, 0, 5),
+  P("مهيمن", "01", false, 27, 921, 15, 1, 15, 1, 92, 4.37, 13), P("احمد", "01", false, 23, 759, 20, 2, 20, 1, 87, 4.36, 16), P("عبدالله", "01", true, 7, 1242, 2, 0, 2, 1, 71, 4.82, 14),
+  P("مالك", "02", false, 21, 291, 2, 0, 2, 0, 10, null, 5), P("معاد", "02", false, 17, 122, 1, 0, 1, 0, 6, null, 9), P("غازي", "02", true, 5, 61, 0, 0, 0, 0, 0, null, 3),
+  P("سراج", "02", false, 3, 100, 0, 0, 0, 0, 0, null, 2),
+  P("امحمد الهمالي", "03", false, 38, 564, 0, 0, 0, 0, 0, 5, 10), P("علي عمورة", "03", true, 32, 2391, 0, 0, 0, 0, 0, null, 18), P("القمودي", "03", false, 14, 275, 0, 0, 0, 0, 0, 5, 4),
+  // «اشرف و محمد»: بيعة مشتركة 1,358 جم — 679 لكل واحد، لحالها (مش في الوزن).
+  P("محمد", "05", false, 39, 1645, 21, 9, 21, 0, 22, 5, 18, 679), P("امحمد", "05", false, 13, 420, 7, 0, 7, 1, 0, 4.51, 13), P("اشرف", "05", true, 7, 121, 4, 0, 3, 1, 0, 5, 7, 679),
 ];
 
 describe("جوايز الشهر", () => {
@@ -25,22 +29,24 @@ describe("جوايز الشهر", () => {
     expect(a.branch.winner).toBe("حي الأندلس");
     expect(a.improved.winner).toBe("النوفليين");
   });
-  it("أحسن مشرف عبدالله: تعادل 20 مع اشرف (الولاء لاشرف، الزباين لعبدالله) — فريقه يسجّل الزباين أكثر", () => {
+  it("أحسن مشرف عبدالله: 22 قدام اشرف 21.5 (الولاء لاشرف، الزباين والقطع القديمة لعبدالله)", () => {
     expect(a.manager.winner).toBe("عبدالله");
-    expect(a.manager.why).toContain("بطاقة الولاء في 5 من 57");
+    expect(a.manager.why).toContain("بطاقة الولاء في 3 من 57");
     expect(a.manager.why).toContain("زباين فريقه رجعوا 3 وجدد 34");
-    expect(a.manager.close[0].note).toContain("20 نقطة والفايز 20 نقطة (تعادل");
+    expect(a.manager.why).toContain("وفريقه باع 43 قطعة من البضاعة القديمة");
+    expect(a.manager.close[0].note).toBe("21.5 نقطة والفايز 22 نقطة");
     // بلا الزباين اشرف ياخذها بالولاء (فريقه 9 من 59)، وبلا الولاء ولا الزباين تعادل وعبدالله.
     const noCust = computeAwards(branches.map((b) => ({ ...b, customers: 0, returners: 0 })), people.map((p) => ({ ...p, customers: 0, returners: 0 })));
     expect(noCust.find((x) => x.key === "manager")!.winner).toBe("اشرف");
   });
   it("بطاقة الولاء في كل الجوايز، والزباين اللي رجعوا والجدد بنسبة صغيرة", () => {
-    expect(a.branch.why).toMatch(/^21 نقطة من 24/);
-    expect(a.branch.why).toContain("بطاقة الولاء في 5 من 57");
+    expect(a.branch.why).toMatch(/^23 نقطة من 26/);
+    expect(a.branch.why).toContain("وباع 43 قطعة من البضاعة القديمة");
+    expect(a.branch.why).toContain("بطاقة الولاء في 3 من 57");
     expect(a.branch.why).toContain("زباين رجعوله 3 وجدد 34");
     expect(a.employee.why).toContain("زباين رجعوله 1 وجدد 19");
-    expect(a.sales.why).toContain("60% عدد الفواتير و15% الوزن و15% بطاقة الولاء و5% الزباين اللي رجعوا و5% الجدد");
-    expect(a.sales.why).toContain("9 منها ببطاقة الولاء، وزباين رجعوله 0 وجدد 21");
+    expect(a.sales.why).toContain("55% عدد الفواتير و15% الوزن و15% بطاقة الولاء و5% الزباين اللي رجعوا و5% الجدد و5% القطع القديمة");
+    expect(a.sales.why).toContain("9 منها ببطاقة الولاء، وزباين رجعوله 0 وجدد 21، و18 قطعة من البضاعة القديمة");
   });
   it("الموظفين: من الأكبر للأصغر — أحسن موظف احمد (أعلى نتيجة)، الفواتير مهيمن، المبيعات محمد", () => {
     expect(a.employee.winner).toBe("احمد");
@@ -86,6 +92,7 @@ describe("جوايز الشهر", () => {
     // علي عمورة: أكثر وزن (مش قريب من حتى جايزة)، وملاحظاته مكتوبة معاه — منها بطاقة الولاء.
     const ali = thanks.find((x) => x.name === "علي عمورة")!;
     expect(ali.branch).toBe("الجرابة");
+    // البيعة المشتركة («اشرف و محمد») مش في وزن محمد.
     expect(ali.notes).toEqual(["🏋️ أكثر وزن الشهر هذا: 2,391 جم في 32 فاتورة (بعده محمد 1,645 جم)"]);
     expect(ali.problems.join(" ")).toContain("فريقه ولا فاتورة لزبون عنده بطاقة الولاء (0 من 84)");
     expect(ali.problems.join(" ")).toContain("فواتيره هو (32 فاتورة): سجّل الزبون في 0 منها، ولا وحدة لزبون عنده بطاقة الولاء");
@@ -109,14 +116,60 @@ describe("جوايز الشهر", () => {
     expect(im["الجرابة"].toWin.join(" ")).toContain("يسجّل الزبون في 17 من 84");
     expect(im["علي عمورة"].problems.join(" ")).toContain("ما قيّموهش");
     expect(im["الجرابة"].problems.join(" ")).toContain("ولا فاتورة لزبون عنده بطاقة الولاء (0 من 84)");
-    // المبيعات: بطاقة الولاء تقصّر الطريق (40 فاتورة زيادة، ولا 14 بس لو يبيع ببطاقة الولاء زي الفايز).
-    expect(im["امحمد الهمالي"].toWin.join(" ")).toContain("40 فاتورة زيادة (يوصل 78) — ولا 14 فاتورة بس لو يبيع لزباين عندهم بطاقة الولاء في 12 من 52");
+    // المبيعات: بطاقة الولاء تقصّر الطريق (56 فاتورة زيادة، ولا 19 بس لو يبيع ببطاقة الولاء زي الفايز).
+    expect(im["امحمد الهمالي"].toWin.join(" ")).toContain("56 فاتورة زيادة (يوصل 94) — ولا 19 فاتورة بس لو يبيع لزباين عندهم بطاقة الولاء في 14 من 57");
     expect(im["اشرف"].got).toEqual(["أكثر فرع تطوّر"]);
     // الهدف فعلاً يربّح: مالك لو سجّل الزبون وباع ببطاقة الولاء وسجّل في وقتها زي ما مكتوب يعدّي احمد في «أحسن موظف».
-    expect(im["مالك"].toWin[0]).toBe("«أحسن موظف»: يسجّل الزبون في 16 من 21، وبطاقة الولاء في 14 منها، و72% من فواتيره في وقتها");
-    const better = people.map((p) => (p.name === "مالك" ? { ...p, rec: 16, cards: 14, onTime: 72 } : p));
+    expect(im["مالك"].toWin[0]).toBe("«أحسن موظف»: يسجّل الزبون في 17 من 21، وبطاقة الولاء في 15 منها، و77% من فواتيره في وقتها");
+    const better = people.map((p) => (p.name === "مالك" ? { ...p, rec: 17, cards: 15, onTime: 77 } : p));
     expect(computeAwards(branches, better).find((x) => x.key === "employee")!.winner).toBe("مالك");
     // وبطاقة الولاء لحالها تكفي أحياناً: امحمد لو باع ببطاقة الولاء في كل فواتيره ياخذ «أحسن فواتير».
     expect(im["امحمد"].toWin.join(" ")).toContain("«أحسن فواتير»: يبيع لزباين عندهم بطاقة الولاء في 13 من 13 فاتورة (بدل 0)");
+  });
+
+  it("البضاعة القديمة داخلة بنسبة صغيرة: ترجّح لما الباقي قريب، وما تقلبش فرق كبير", () => {
+    const win = (xs: AwardPerson[]) => computeAwards(branches, xs).find((y) => y.key === "employee")!.winner;
+    // نفس كل حاجة، واحد باع قديم أكثر ← هو.
+    expect(win([P("أ", "01", false, 20, 500, 10, 2, 10, 1, 50, 4, 2), P("ب", "01", false, 20, 500, 10, 2, 10, 1, 50, 4, 15)])).toBe("ب");
+    // فرق كبير في التسجيل ← القديم ما يقلبش النتيجة.
+    expect(win([P("أ", "01", false, 20, 500, 4, 2, 10, 1, 50, 4, 15), P("ب", "01", false, 20, 500, 16, 2, 10, 1, 50, 4, 0)])).toBe("ب");
+  });
+
+  it("البيعة المشتركة: وزنها يتقسم على الأسماء اللي فيها بالضبط (محمد مش امحمد)، و«بيعة مشتركة» بلا أسماء تبقى للفرع", () => {
+    const ps = [{ id: "05|01", code: "05", name: "محمد" }, { id: "05|02", code: "05", name: "امحمد" }, { id: "05|03", code: "05", name: "اشرف" }, { id: "01|01", code: "01", name: "احمد" }];
+    const j = jointShares([{ code: "05", name: "اشرف و محمد", grams: 1358 }, { code: "01", name: "بيعة مشتركة", grams: 500 }], ps);
+    expect(Object.fromEntries([...j].map(([id, x]) => [id, x.grams]))).toEqual({ "05|01": 679, "05|03": 679 });
+    // اسم مش موجود: نصيبه ما يمشيش لحد.
+    expect(jointShares([{ code: "05", name: "اشرف و خالد", grams: 1000 }], ps).get("05|03")!.grams).toBe(500);
+  });
+
+  it("كل واحد وشن دار: الكل بترتيبه (حتى اللي ما ربحوش ولا فواتيرهم قليلة)، وميدالياته بالأرقام", () => {
+    const ev = everyone(branches, people, all);
+    const by = Object.fromEntries(ev.map((x) => [x.name, x]));
+    // ما فيش حد ناقص: 4 فروع + كل الناس.
+    expect(ev.length).toBe(branches.length + people.length);
+    // الفروع والمشرفين بنفس ترتيب الجوايز.
+    expect(ev.filter((x) => x.kind === "branch").map((x) => x.name)).toEqual(["حي الأندلس", "النوفليين", "الجرابة", "القادسية"]);
+    expect(ev.filter((x) => x.kind === "manager").map((x) => x.name)).toEqual(["عبدالله", "اشرف", "علي عمورة", "غازي"]);
+    // الموظفين: متوسط الجوايز الثلاثة — الجودة والكمية مع بعض.
+    expect(ev.filter((x) => x.kind === "employee").map((x) => x.name)).toEqual(["احمد", "مهيمن", "محمد", "امحمد", "امحمد الهمالي", "مالك", "القمودي", "معاد", "سراج"]);
+    expect(by["احمد"].score).toBe("87 من 100 (موظف 100 · فواتير 100 · مبيعات 62)");
+    // سراج (3 فواتير): ما دخلش الترتيب، لكن موجود بأرقامه.
+    expect(by["سراج"].rank).toBeNull();
+    expect(by["سراج"].note).toContain("فواتيره قليلة (3 فواتير)");
+    // اللي ما ربحوش ينشكروا على اللي داروه: الجرابة (أكثر وزن وفواتير وتطوّر)، علي (فواتير ووزن وقطع قديمة)، الهمالي (ثاني أكثر فواتير).
+    expect(by["الجرابة"].won).toEqual([]);
+    expect(by["الجرابة"].medals).toEqual(["🥇 أكثر وزن: 3,257 جم", "🥇 أكثر فواتير: 84 فاتورة", "🥇 التطوّر: +49%"]);
+    expect(by["علي عمورة"].medals).toContain("🥇 باع من البضاعة القديمة: 18 قطعة");
+    expect(by["امحمد الهمالي"].medals).toContain("🥈 عدد الفواتير: 38 فاتورة");
+    // البيعة المشتركة لحالها: مش في وزن محمد ولا ميدالياته، ومكتوبة معاه ومع اشرف.
+    expect(by["محمد"].medals).toContain("🥇 الوزن: 1,645 جم");
+    expect(by["محمد"].line).toContain("🤝 نصيبه من بيعة مشتركة 679 جم (لحالها — مش في الجوايز)");
+    expect(by["اشرف"].line).toContain("🤝 نصيبه من بيعة مشتركة 679 جم");
+    expect(by["محمد"].won).toEqual(["أكثر فرع تطوّر (فرعه)", "أحسن موظف مبيعات"]);
+    // زبون واحد رجع مش إنجاز (ما ياخذش ميدالية)، والمتعادلين في القطع القديمة نفس الميدالية.
+    expect(ev.flatMap((x) => x.medals).some((m) => m.includes("زباين رجعوله"))).toBe(false);
+    expect(by["مهيمن"].medals).toContain("🥉 باع من البضاعة القديمة: 13 قطعة");
+    expect(by["امحمد"].medals).toContain("🥉 باع من البضاعة القديمة: 13 قطعة");
   });
 });
