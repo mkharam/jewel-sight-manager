@@ -3,7 +3,7 @@
 // ونوع اللي يبيعه (قطع قديمة/جديدة، خفيفة/متوسطة/تقيلة). كل جدول يترتّب بأي عمود.
 // العدل: النقاط من النسب (مش من الوزن ولا الفلوس)، فالفاتورة الكبيرة ما تزيدش ولا تنقّص حد. والمشرفين في
 // جدول لحالهم — ياخذوا البيعات الكبيرة، فما يتقارنوش بالموظفين. الحسابات المشتركة («بيعة مشتركة») في الفرع بس.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -19,7 +19,7 @@ import {
   type AwardBranch, type AwardKey, type AwardPerson,
 } from "@/lib/awards";
 import { AwardExtrasEditor, useAwardExtras } from "@/components/team/AwardExtras";
-import { FixCard, HowCard, PrintButton, PrintCover } from "@/components/team/MeetingPaper";
+import { FixCard, HowCard, PaperButtons, PrintCover } from "@/components/team/MeetingPaper";
 import { fixList, howCounted, quality, type MeetingChecks } from "@/lib/meetingPaper";
 
 /** أقل عدد فواتير باش يدخل الترتيب. */
@@ -59,6 +59,8 @@ const scoreCls = (s: number | null) => (s == null ? "text-muted-foreground" : s 
 export default function MeetingBoard() {
   const [period, setPeriod] = useState<Period>(() => { const t = tripoliToday(); return Number(t.slice(8, 10)) <= 10 ? `m:${prevMonth(t.slice(0, 7))}` : "month"; });
   const [oldDays, setOldDays] = useState(365);
+  // ورق الاجتماع PDF (التليفون): الصفحة نفسها تتصوّر بعرض الورقة — PaperButtons.
+  const paperRef = useRef<HTMLDivElement>(null);
   const { from, to } = periodDays(period);
   const weights = useMemo(loadWeights, []);
   // الوزن والفواتير لكل فرع، والتسجيل في وقته، والمشرفين (من ربط البائع بالموظف) — من نفس حسبة «أرقام البائعين».
@@ -221,7 +223,7 @@ export default function MeetingBoard() {
   ];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-3">
+    <div ref={paperRef} className="mx-auto max-w-6xl space-y-3">
       <style>{"@media print { @page { size: A4 landscape; margin: 9mm; } body { background: #fff !important; } }"}</style>
       <PrintCover label={periodLabel(period)} printedAt={new Date().toLocaleString("en-GB", { timeZone: "Africa/Tripoli", dateStyle: "short", timeStyle: "short" })} />
       <Card className="min-w-0 space-y-2 p-3 print:hidden">
@@ -234,7 +236,7 @@ export default function MeetingBoard() {
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <MonthPicker value={period} onChange={setPeriod} />
-          <PrintButton disabled={loading} />
+          <PaperButtons disabled={loading} root={paperRef} fileName={`ورق الاجتماع - ${periodLabel(period)}.pdf`} />
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="text-muted-foreground">في الجداول، القطعة «قديمة» لو قعدت في المحل أكثر من (الجوايز دايماً سنة):</span>

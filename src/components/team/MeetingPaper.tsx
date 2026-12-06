@@ -1,17 +1,81 @@
 // ورق الاجتماع: الغلاف (في الطباعة بس)، «قبل الاجتماع — تصليحات»، و«كيف تنحسب كل نقطة» بأمثلة من أرقام الشهر.
 // الحسبة في lib/meetingPaper.ts — هنا العرض بس.
-import { useState } from "react";
-import { ChevronDown, Printer } from "lucide-react";
+import { useEffect, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { ChevronDown, Download, ExternalLink, FileText, Loader2, Printer, Share2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { FixItem, HowItem } from "@/lib/meetingPaper";
 
-/** زر الطباعة: يطلّع الورق كامل (A4 بالعرض) — ولا «حفظ PDF» من نافذة الطباعة. */
-export function PrintButton({ disabled }: { disabled?: boolean }) {
+/** التطبيق مفتوح من الشاشة الرئيسية (الآيفون هنا ما يطبعش بـ window.print). */
+const standalone = () => {
+  try { return window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true; }
+  catch { return false; }
+};
+
+type PdfState = { step: "idle" } | { step: "busy"; text: string } | { step: "ready"; file: File; url: string } | { step: "error"; text: string };
+
+/**
+ * أزرار الورق: «اطبع» (الكمبيوتر — نافذة الطباعة) و«PDF» (التليفون: يتجهّز الملف في التليفون نفسه،
+ * وبعدها شارك ← اطبع / احفظ في الملفات / واتساب). الآيفون يبي ضغطة ثانية للمشاركة بعد ما يجهز الملف.
+ */
+export function PaperButtons({ disabled, root, fileName }: { disabled?: boolean; root: RefObject<HTMLElement>; fileName: string }) {
+  const [st, setSt] = useState<PdfState>({ step: "idle" });
+  useEffect(() => () => { if (st.step === "ready") URL.revokeObjectURL(st.url); }, [st]);
+  const make = async () => {
+    const el = root.current;
+    if (!el) return;
+    setSt({ step: "busy", text: "يجهّز الورق…" });
+    el.classList.add("paper-mode");
+    try {
+      const { buildPaperPdf } = await import("@/lib/paperPdf");
+      const file = await buildPaperPdf(el, fileName, (text) => setSt({ step: "busy", text }));
+      setSt({ step: "ready", file, url: URL.createObjectURL(file) });
+    } catch (e) {
+      setSt({ step: "error", text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      el.classList.remove("paper-mode");
+    }
+  };
+  const canShare = st.step === "ready" && typeof navigator.canShare === "function" && navigator.canShare({ files: [st.file] });
+  const share = async () => {
+    if (st.step !== "ready") return;
+    try { await navigator.share({ files: [st.file], title: st.file.name }); } catch { /* سكّر نافذة المشاركة */ }
+  };
   return (
-    <Button size="sm" variant="outline" className="print:hidden" disabled={disabled} onClick={() => window.print()}>
-      <Printer className="ml-1 size-4" />اطبع ورق الاجتماع / PDF
-    </Button>
+    <>
+      {!standalone() && (
+        <Button size="sm" variant="outline" className="print:hidden" disabled={disabled} onClick={() => window.print()}>
+          <Printer className="ml-1 size-4" />اطبع (كمبيوتر)
+        </Button>
+      )}
+      <Button size="sm" variant="outline" className="print:hidden" disabled={disabled || st.step === "busy"} onClick={() => void make()}>
+        <FileText className="ml-1 size-4" />ورق الاجتماع PDF
+      </Button>
+      {st.step !== "idle" && createPortal(
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" dir="rtl">
+          <div className="w-full max-w-sm space-y-3 rounded-2xl bg-card p-4 text-card-foreground shadow-xl">
+            {st.step === "busy" && <p className="flex items-center gap-2 text-sm font-semibold"><Loader2 className="size-5 animate-spin text-primary" />{st.text}</p>}
+            {st.step === "error" && <p className="text-sm text-red-700">ما قدرش يجهّز الملف: {st.text}</p>}
+            {st.step === "ready" && (
+              <>
+                <p className="text-sm font-bold">✓ الورق جاهز</p>
+                <p className="text-xs text-muted-foreground">«شارك» يفتح قائمة التليفون: فيها «طباعة» و«حفظ في الملفات» وواتساب.</p>
+                <div className="flex flex-wrap gap-2">
+                  {canShare && <Button size="sm" onClick={() => void share()}><Share2 className="ml-1 size-4" />شارك / اطبع</Button>}
+                  <Button size="sm" variant="outline" asChild><a href={st.url} download={st.file.name}><Download className="ml-1 size-4" />نزّل</a></Button>
+                  <Button size="sm" variant="outline" asChild><a href={st.url} target="_blank" rel="noreferrer"><ExternalLink className="ml-1 size-4" />افتح</a></Button>
+                </div>
+              </>
+            )}
+            {st.step !== "busy" && (
+              <Button size="sm" variant="ghost" className="w-full" onClick={() => setSt({ step: "idle" })}><X className="ml-1 size-4" />سكّر</Button>
+            )}
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 
