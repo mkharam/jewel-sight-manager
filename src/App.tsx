@@ -191,7 +191,7 @@ const App = () => (
                 <Route path="/shops" element={<RequireRole allow={["admin"]}><ShopsHub /></RequireRole>} />
                 <Route path="/problems" element={<RequireRole allow={["admin", "supervisor"]}><Problems /></RequireRole>} />
                 <Route path="/money" element={<RequireRole allow={["admin"]}><MoneyHub /></RequireRole>} />
-                <Route path="/debts" element={<RequireRole allow={["admin", "supervisor"]}><CreditDebts /></RequireRole>} />
+                <Route path="/debts" element={<RequireRole allow={["admin", "supervisor", "manager"]}><CreditDebts /></RequireRole>} />
                 <Route path="/amarsoft" element={<AmarsoftRedirect />} />
                 <Route path="/branches" element={<Navigate to="/shops?tab=branches" replace />} />
                 <Route path="/branches/:code" element={<RequireRole allow={["admin"]}><Branches /></RequireRole>} />
