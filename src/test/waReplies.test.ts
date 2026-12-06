@@ -1,6 +1,6 @@
 // سرعة الرد في قروب الواتساب: قراءة التصدير (آيفون وأندرويد) والحسبة.
 import { describe, expect, it } from "vitest";
-import { computeReplies, parseChat, type WaPerson } from "@/lib/waReplies";
+import { computeReplies, parseChat, verdictOf, vsUsual, waAllTime, waMonths, waRows, type WaMsg, type WaPerson } from "@/lib/waReplies";
 
 const ios = [
   "[1/11/2026, 2:00:00 PM] Uncle Mohamed: ‎image omitted",
@@ -87,5 +87,83 @@ describe("قروب الواتساب", () => {
     const m = r.people.find((p) => p.name === "مهيمن")!;
     expect(m.replies).toBe(2);
     expect(m.median).toBe(17.5);
+  });
+});
+
+describe("نوع الرد", () => {
+  it("«لا» جوّا كلمة (الاندلس، الابيض، السلام) مش «مش موجود»", () => {
+    expect(verdictOf("حي الاندلس \n89.70 جرام")).toBe("found");
+    expect(verdictOf("عندي ع الابيض")).toBe("found");
+    expect(verdictOf("السلام عليكم")).toBe("other");
+    expect(verdictOf("حي الاندلس")).toBe("other");
+  });
+  it("مش موجود / انباع", () => {
+    for (const t of ["حي الاندلس لا", "قادسيه لايوجد", "نوفليين لا يوجد", "مش في حي الاندلس", "لا", "الجرابة لا."]) expect(verdictOf(t), t).toBe("no");
+    for (const t of ["حي الاندلس انباعت", "مبيوع", "القادسية مبيوعه ليها فترة"]) expect(verdictOf(t), t).toBe("sold");
+  });
+});
+
+describe("كل الوقت: كل واحد مقارنة بعادته", () => {
+  // عمي محمد يبعت صورة كل يوم (20 يوم في الشهر). عبدالرحمن (الجرابة) يرد كل يوم في سبتمبر وأكتوبر،
+  // وفي نوفمبر ردّين بس — علي جا في نوفمبر وصار هو اللي يرد. النوفليين فيه موظف ما يردش أبداً.
+  const ppl: WaPerson[] = [
+    { wa_name: "Uncle Mohamed", branch_code: null, role: "asker", mgmt: true },
+    { wa_name: "عبدالرحمن", branch_code: "03", role: "staff" },
+    { wa_name: "علي", branch_code: "03", role: "staff" },
+    { wa_name: "ساكت", branch_code: "05", role: "staff" },
+  ];
+  const day = (mon: string, d: number) => `2026-${mon}-${String(d).padStart(2, "0")}`;
+  const msgs: WaMsg[] = [];
+  for (const mon of ["09", "10", "11"]) for (let d = 1; d <= 20; d++) {
+    msgs.push({ at: `${day(mon, d)}T14:00:00`, sender: "Uncle Mohamed", kind: "img", body: "image omitted" });
+    const by = mon !== "11" || d <= 2 ? "عبدالرحمن" : "علي";
+    msgs.push({ at: `${day(mon, d)}T14:05:00`, sender: by, kind: "txt", body: "الجرابة لا" });
+  }
+  const s = { day_start: 10, day_end: 22, window_min: 180 };
+  const months = waMonths(msgs, ppl, s);
+  const nov = months.find((m) => m.mon === "2026-11")!;
+  const rows = waRows(nov.result, months, ppl, "2026-11", nov.active);
+  const row = (n: string) => rows.find((r) => r.name === n)!;
+
+  it("كل شهر لوحده بنفس حسبة الصفحة", () => {
+    expect(months.map((m) => [m.mon, m.days])).toEqual([["2026-09", 20], ["2026-10", 20], ["2026-11", 20]]);
+    expect(nov.result.branches).toEqual(computeReplies(msgs, ppl, s, "2026-11-01", "2026-11-30").branches);
+  });
+
+  it("نوفمبر ناقص لكن عادته يرد: عادته ~20 رد وحصته من فرعه 100%", () => {
+    const a = row("عبدالرحمن");
+    expect(a.now).toMatchObject({ rep: 2, share: 10 });
+    expect(a.here).toBe(true);
+    expect(a.usual).toMatchObject({ rep: 20, share: 100, months: 2 });
+    expect(vsUsual(a.now.rep, a.usual!.rep)).toBe(-90);
+    expect(a.months.map((m) => m.rep)).toEqual([20, 20, 2]);
+  });
+
+  it("اللي جا جديد ما عندهش عادة، واللي ما يكتبش في القروب ما يتحاسبش على شهور ما كانش فيها", () => {
+    expect(row("علي")).toMatchObject({ usual: null, now: { rep: 18, share: 90 } });
+    expect(row("ساكت")).toMatchObject({ here: false, usual: null, now: { rep: 0 } });
+  });
+
+  it("اللي يطلبوا في نفس الجدول: طلباته وعادته", () => {
+    const u = row("Uncle Mohamed");
+    expect(u).toMatchObject({ staff: false, mgmt: true, now: { req: 20, rep: 0 } });
+    expect(u.usual!.req).toBe(20);
+  });
+
+  it("الشهر الناقص يتقاس على قد أيامه", () => {
+    const part = msgs.filter((m) => m.at < "2026-11-06");
+    const ms = waMonths(part, ppl, s);
+    const n = ms.find((m) => m.mon === "2026-11")!;
+    const a = waRows(n.result, ms, ppl, "2026-11").find((r) => r.name === "عبدالرحمن")!;
+    expect(n.days).toBe(5);
+    expect(a.usual!.rep).toBe(5);
+    expect(a.usual!.perMonth).toBe(20);
+  });
+
+  it("كل الوقت: الشهور مع بعض", () => {
+    const all = waAllTime(months, ppl);
+    expect(all.requests).toHaveLength(60);
+    expect(all.people.find((p) => p.name === "عبدالرحمن")!.replies).toBe(42);
+    expect(all.branches.find((b) => b.code === "03")).toMatchObject({ asked: 60, replied: 60 });
   });
 });
