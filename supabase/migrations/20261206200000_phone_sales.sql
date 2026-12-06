@@ -29,6 +29,7 @@ create index if not exists phone_sales_branch_created on public.phone_sales (bra
 create index if not exists phone_sales_created_by on public.phone_sales (created_by, created_at desc);
 
 alter table public.phone_sales enable row level security;
+grant select, insert on public.phone_sales to authenticated;
 drop policy if exists "phone sales read" on public.phone_sales;
 create policy "phone sales read" on public.phone_sales for select to authenticated using (
   created_by = auth.uid() or public.is_admin_or_supervisor(auth.uid())
