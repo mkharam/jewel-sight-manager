@@ -25,7 +25,8 @@
 //  * «يستحقوا الشكر»: اللي قربوا من الجايزة (70% من رقم الفايز على الأقل)، وصاحب أكثر وزن، وما خذوش حتى جايزة —
 //    باش يتحفّزوا الشهر الجاي، ومع كل واحد ملاحظاته (نقاط الضعف وشن كان يخلّيه يربح).
 //    واللي خذوا جايزة وقربوا من جايزة ثانية يطلعوا لحالهم («ملاحظات») — يعرفوا شن ناقصهم.
-//  * الفلوس: ميزانية وحدة تتقسم على الجوايز بنسب (تتبدّل)؛ جايزة الفرع تتقسم بالتساوي على فريقه.
+//  * الفلوس: ميزانية وحدة تتقسم على الجوايز بنسب (تتبدّل)؛ جايزة الفرع تتقسم بالتساوي على فريقه (البياعين بس).
+//  * «برا الجوايز» (المحاسب، العمال): من برا الميزانية وما يدخلوش في تقسيم الفرع — extrasPay تحت.
 
 export type AwardBranch = {
   code: string; name: string; grams: number; prevGrams: number; invoices: number;
@@ -73,6 +74,8 @@ export type Award = {
   /** اللي ياخذوا الفلوس (للفرع: كل فريقه). */
   members: string[];
   close: Close[];
+  /** رقم الفرع الفايز (جوايز الفروع بس) — لـ «برا الجوايز». */
+  code?: string | null;
 };
 /** النسب الافتراضية (من 100) — تتبدّل من الصفحة. */
 export const AWARD_SHARES: Record<AwardKey, number> = { branch: 30, improved: 15, manager: 15, employee: 15, invoices: 12.5, sales: 12.5 };
@@ -308,7 +311,7 @@ export function computeAwards(branches: AwardBranch[], people: AwardPerson[]): A
   const total = S.branchTotal;
   const [bb, b2] = best(branches, total, (b) => rate(b.rec, b.invoices) ?? 0);
   out.push({
-    key: "branch", title: "أحسن فرع", icon: "🏆", winner: bb?.name ?? null, branch: bb?.name ?? null, members: bb?.team ?? [],
+    key: "branch", title: "أحسن فرع", icon: "🏆", winner: bb?.name ?? null, branch: bb?.name ?? null, members: bb?.team ?? [], code: bb?.code ?? null,
     runnerUp: b2 ? `${b2.name} (${ptsTxt(total(b2))})` : null,
     close: nearOf(branches, total, bb).map((b) => ({ name: b.name, branch: b.name, award: "أحسن فرع", note: `${ptsTxt(total(b))} والفايز ${ptsTxt(bb ? total(bb) : 0)}` })),
     why: bb ? `${ptsTxt(total(bb))} من ${maxPts(branches.length, S.branchCrits)}: تطوّر ${sg(growthOf(bb))} على متوسطه، الزبون مسجّل في ${bb.rec} من ${bb.invoices} فاتورة، `
@@ -319,7 +322,7 @@ export function computeAwards(branches: AwardBranch[], people: AwardPerson[]): A
   // أكثر فرع تطوّر
   const [bi, bi2] = best(branches.filter((b) => b !== bb && (rate(b.rec, b.invoices) ?? 0) >= MIN_REC), growthOf);
   out.push({
-    key: "improved", title: "أكثر فرع تطوّر", icon: "📈", winner: bi?.name ?? null, branch: bi?.name ?? null, members: bi?.team ?? [],
+    key: "improved", title: "أكثر فرع تطوّر", icon: "📈", winner: bi?.name ?? null, branch: bi?.name ?? null, members: bi?.team ?? [], code: bi?.code ?? null,
     runnerUp: bi2 ? `${bi2.name} (${sg(growthOf(bi2))})` : null,
     close: [
       ...nearOf(branches.filter((b) => b !== bb && (rate(b.rec, b.invoices) ?? 0) >= MIN_REC), growthOf, bi)
@@ -443,6 +446,26 @@ export function awardMoney(awards: Award[], budget: number, shares: Record<Award
     const n = Math.max(a.members.length, 1);
     const pay = a.members.map((name) => ({ name, amount: Math.round(amount / n) }));
     return { ...a, amount, each: pay[0]?.amount ?? 0, pay };
+  });
+}
+
+// ===== «برا الجوايز»: المحاسب والعمال =====
+/**
+ * ناس ما يبيعوش (المحاسب، العمال): ما يدخلوش في تقسيم جايزة الفرع — لو دخلوا الفرع اللي فيه محاسب يتضرّ
+ * (3,000 على 4 = 750 بدل 1,000 لكل بياع). ياخذوا من برا الميزانية:
+ *   «لما فرعه يربح» (branch_win): في كل جايزة فرع يربحها فرعه (أحسن فرع، أكثر فرع تطوّر) ياخذ نصيب بياع من فريقه
+ *     — ولا المبلغ المحدد لو فيه.
+ *   «ثابت» (fixed): نفس المبلغ كل شهر.
+ */
+export type AwardExtra = { id: string; name: string; code: string; mode: "branch_win" | "fixed"; amount: number | null };
+export const BRANCH_AWARD_KEYS: AwardKey[] = ["branch", "improved"];
+export function extrasPay(extras: AwardExtra[], money: { key: AwardKey; title: string; code?: string | null; amount: number; each: number }[]) {
+  return extras.map((x) => {
+    const from = x.mode === "fixed"
+      ? (x.amount ? [{ key: null as AwardKey | null, title: "ثابت كل شهر", amount: Math.round(x.amount) }] : [])
+      : money.filter((a) => BRANCH_AWARD_KEYS.includes(a.key) && a.amount > 0 && a.code === x.code)
+        .map((a) => ({ key: a.key as AwardKey | null, title: a.title, amount: Math.round(x.amount ?? a.each) }));
+    return { ...x, from, total: from.reduce((s, f) => s + f.amount, 0) };
   });
 }
 

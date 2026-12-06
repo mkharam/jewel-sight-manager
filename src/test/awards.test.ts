@@ -1,6 +1,6 @@
 // جوايز نوفمبر 2026 بالأرقام الحقيقية — القواعد تطلّع نفس اللي يطلع بالعقل.
 import { describe, expect, it } from "vitest";
-import { awardMoney, computeAwards, everyone, improvements, jointShares, thanksList, type AwardBranch, type AwardPerson } from "@/lib/awards";
+import { awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, thanksList, type AwardBranch, type AwardExtra, type AwardPerson } from "@/lib/awards";
 
 const B = (code: string, name: string, grams: number, prevGrams: number, invoices: number, rec: number, onTime: number, waPct: number, team: string[], cards: number,
   customers: number, returners: number, old?: number): AwardBranch => ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team, cards, customers, returners, old });
@@ -171,5 +171,31 @@ describe("جوايز الشهر", () => {
     expect(ev.flatMap((x) => x.medals).some((m) => m.includes("زباين رجعوله"))).toBe(false);
     expect(by["مهيمن"].medals).toContain("🥉 باع من البضاعة القديمة: 13 قطعة");
     expect(by["امحمد"].medals).toContain("🥉 باع من البضاعة القديمة: 13 قطعة");
+  });
+});
+
+describe("برا الجوايز (المحاسب والعمال)", () => {
+  const money = awardMoney(computeAwards(branches, people), 10000);
+  const X = (name: string, code: string, mode: AwardExtra["mode"], amount: number | null): AwardExtra => ({ id: name, name, code, mode, amount });
+  const extras = extrasPay([
+    X("عبدو", "01", "branch_win", null), X("عامل 1", "01", "fixed", 250), X("محاسب النوفليين", "05", "branch_win", 500), X("محاسب الجرابة", "03", "branch_win", null),
+  ], money);
+  const by = Object.fromEntries(extras.map((x) => [x.name, x]));
+  it("ما يدخلوش في تقسيم الفرع: بياعين الحي 3 والنصيب 1,000 كما هو", () => {
+    const br = money.find((a) => a.key === "branch")!;
+    expect(br.code).toBe("01");
+    expect(br.pay.map((p) => p.name)).toEqual(["مهيمن", "احمد", "عبدالله"]);
+    expect(br.each).toBe(1000);
+  });
+  it("لما فرعه يربح: نصيب بياع من فرعه (ولا المبلغ المكتوب)، والثابت كل شهر", () => {
+    expect(by["عبدو"].from).toEqual([{ key: "branch", title: "أحسن فرع", amount: 1000 }]);
+    expect(by["عبدو"].total).toBe(1000);
+    expect(by["عامل 1"].total).toBe(250);
+    expect(by["محاسب النوفليين"].from).toEqual([{ key: "improved", title: "أكثر فرع تطوّر", amount: 500 }]);
+    // الجرابة ما ربحتش جايزة فرع.
+    expect(by["محاسب الجرابة"].total).toBe(0);
+  });
+  it("ما ينقصوش من الميزانية", () => {
+    expect(money.reduce((a, x) => a + x.amount, 0)).toBe(10000);
   });
 });

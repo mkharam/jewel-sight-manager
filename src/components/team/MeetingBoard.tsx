@@ -15,9 +15,10 @@ import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
   AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CUSTOMER_POINTS, CUSTOMER_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE,
-  awardMoney, computeAwards, everyone, improvements, jointShares, thanksList,
+  awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson,
 } from "@/lib/awards";
+import { AwardExtrasEditor, useAwardExtras } from "@/components/team/AwardExtras";
 
 /** أقل عدد فواتير باش يدخل الترتيب. */
 const MIN_INV = 5;
@@ -282,6 +283,11 @@ function AwardsCard({ branches, people, label, open, noWa }: {
 
   const awards = computeAwards(branches, people);
   const money = awardMoney(awards, budget, shares);
+  // «برا الجوايز» (المحاسب والعمال): من برا الميزانية، وما يدخلوش في تقسيم جايزة الفرع.
+  const extrasQ = useAwardExtras();
+  const extras = extrasPay(extrasQ.data ?? [], money);
+  const extraRows = extras.filter((x) => x.total > 0).sort((a, b) => b.total - a.total);
+  const extrasTotal = extraRows.reduce((a, x) => a + x.total, 0);
   const noEvalM = people.filter((p) => p.manager && p.evalFinal == null);
   const noEvalE = people.filter((p) => !p.manager && p.invoices >= MIN_INV && p.evalFinal == null);
   const imp = improvements(branches, people, awards);
@@ -349,6 +355,11 @@ function AwardsCard({ branches, people, label, open, noWa }: {
                 {fmt(a.amount)} د.ل{a.pay.length > 1 ? ` — ${a.pay.length} أشخاص: ${a.pay.map((p) => `${p.name} ${fmt(p.amount)}`).join("، ")}` : ""}
               </p>
             )}
+            {extras.filter((x) => x.from.some((f) => f.key === a.key)).map((x) => (
+              <p key={x.id} className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                + {x.name} {fmt(x.from.find((f) => f.key === a.key)!.amount)} د.ل <span className="font-normal text-muted-foreground">(برا الميزانية)</span>
+              </p>
+            ))}
           </div>
         ))}
       </div>
@@ -429,7 +440,7 @@ function AwardsCard({ branches, people, label, open, noWa }: {
             onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))} />
           <span className="text-sm">د.ل</span>
         </div>
-        <p className="text-[11px] text-muted-foreground">تتقسم على الجوايز اللي فيها فايز بالنسب هذي (لو جايزة ما فيهاش فايز، نصيبها يتوزّع على الباقيين). جايزة الفرع بالتساوي على فريقه كامل.</p>
+        <p className="text-[11px] text-muted-foreground">تتقسم على الجوايز اللي فيها فايز بالنسب هذي (لو جايزة ما فيهاش فايز، نصيبها يتوزّع على الباقيين). جايزة الفرع بالتساوي على بياعين فريقه (المحاسب والعمال برا — تحت).</p>
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
           {AWARD_KEYS.map((k) => (
             <label key={k} className="flex items-center justify-between gap-1 rounded-lg border px-2 py-1 text-xs">
@@ -444,7 +455,10 @@ function AwardsCard({ branches, people, label, open, noWa }: {
         {Math.abs(shareSum - 100) > 0.01 && <p className="text-[11px] text-amber-700 dark:text-amber-400">مجموع النسب {shareSum}% — تتقسم على مجموعها (كأنها من {shareSum}).</p>}
       </div>
 
-      {payRows.length > 0 && (
+      <AwardExtrasEditor extras={extrasQ.data ?? []} branches={branches.map((b) => ({ code: b.code, name: b.name }))}
+        totals={new Map(extras.map((x) => [x.id, x.total]))} />
+
+      {(payRows.length > 0 || extraRows.length > 0) && (
         <div className="space-y-1.5 rounded-xl border bg-card p-3">
           <h4 className="font-bold">💵 كشف الصرف</h4>
           <table className="w-full table-fixed text-sm">
@@ -463,9 +477,28 @@ function AwardsCard({ branches, people, label, open, noWa }: {
                 </tr>
               ))}
               <tr className="border-t-2 font-bold">
-                <td className="py-1.5">المجموع</td><td />
+                <td className="py-1.5">{extraRows.length ? "من الميزانية" : "المجموع"}</td><td />
                 <td className="text-center tabular-nums">{fmt(paidAwards)} د.ل</td>
               </tr>
+              {extraRows.map((x) => (
+                <tr key={x.id} className="border-t">
+                  <td className="py-1.5 font-semibold">{x.name}</td>
+                  <td className="text-xs text-muted-foreground">{x.from.map((f) => `${f.title} ${fmt(f.amount)}`).join(" · ")} — برا الميزانية</td>
+                  <td className="text-center font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{fmt(x.total)}</td>
+                </tr>
+              ))}
+              {extraRows.length > 0 && (
+                <>
+                  <tr className="border-t font-bold">
+                    <td className="py-1.5">برا الميزانية</td><td />
+                    <td className="text-center tabular-nums">{fmt(extrasTotal)} د.ل</td>
+                  </tr>
+                  <tr className="border-t-2 font-black">
+                    <td className="py-1.5">الكل</td><td />
+                    <td className="text-center tabular-nums">{fmt(paidAwards + extrasTotal)} د.ل</td>
+                  </tr>
+                </>
+              )}
             </tbody>
           </table>
           {Math.abs(paidAwards - budget) > 0 && Math.abs(paidAwards - budget) < 20 && <p className="text-[11px] text-muted-foreground">فرق {fmt(Math.abs(paidAwards - budget))} د.ل من التقريب.</p>}
