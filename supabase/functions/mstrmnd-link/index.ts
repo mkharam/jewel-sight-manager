@@ -452,6 +452,23 @@ async function touchTemplates(ids: number[]) {
   return out;
 }
 
+// البطاقة الجديدة تاخذ مستواها وقتها: شرياته القديمة برقمه تنضاف للبطاقة توا (mstrmnd_backfill_new_members — نفس
+// اللي يدور كل شوية، بنفس الحماية من التكرار)، وبعد ثواني ننسخوا البطاقة من جديد باش المستوى الجديد (ذهبي 5%) يبان
+// في البرنامج. يخدم في الخلفية: الموظف ياخذ الـ QR وقتها بلا ما يستنى.
+async function upgradeNow(ids: string[]) {
+  const { data: n, error } = await db.rpc("mstrmnd_backfill_new_members");
+  if (error || !n) return;
+  const { token } = await accessToken();
+  for (const wait of [3_000, 5_000, 10_000]) {
+    await new Promise((r) => setTimeout(r, wait));
+    for (const id of ids) await mirrorOne(id, token).catch(() => undefined);
+  }
+}
+const background = (p: Promise<unknown>) => {
+  const run = p.catch(() => undefined);
+  try { (globalThis as any).EdgeRuntime?.waitUntil?.(run); } catch { /* يكمّل عادي */ }
+};
+
 // ?action=issue (POST {branch, name, phone}، بدخول الموظف): يطلّع بطاقة الولاء بحساب مدير الفرع باش تتسجّل في MSTRMND بفرعه،
 // ويرجّع رابط التركيب (getpass) للـ QR. الرقم اللي عنده بطاقة: MSTRMND يرجّع نفس البطاقة بلا تكرار.
 // branch فاضي = «من الإدارة» (للي يشوف كل الفروع بس): بالحساب الرئيسي وبلا فرع، فما تنحسبش لحتى فرع في البطاقات اللي طلّعها.
@@ -502,6 +519,7 @@ async function issue(req: Request): Promise<[unknown, number?]> {
     if (k?.templateHash && k?.cardholderHash) url = `https://app.mstrmnd.agency/getpass/${k.templateHash}/${k.cardholderHash}`;
     // البطاقة تبان في البرنامج وقتها (بطاقات Wallet، الزبائن...) بدل ما تستنى نسخة النص ساعة.
     if (r.status === 200) await mirrorOne(customerId, main, ks).catch(() => undefined);
+    background(upgradeNow([customerId]));
   }
   return [{ ok: true, serial, existed: !!before?.length, via_manager: !!mgr, office, url, customer_id: customerId }];
 }
@@ -541,6 +559,13 @@ async function live(req: Request): Promise<[unknown, number?]> {
   let updated = 0;
   for (const c of changed) {
     if (await mirrorOne(c.id, token).then(() => true, () => false)) updated++;
+  }
+  // زبون جديد (طلّع البطاقة بروحه بالـ QR): شرياته القديمة تنضاف لبطاقته توا، باش ياخذ مستواه من أول شرية.
+  if (changed.length) {
+    const { data: done } = await db.from("mstrmnd_member_backfill").select("customer_id").in("customer_id", changed.map((c) => c.id));
+    const seen = new Set((done ?? []).map((d: any) => d.customer_id));
+    const fresh = changed.filter((c) => !seen.has(c.id)).map((c) => c.id);
+    if (fresh.length) background(upgradeNow(fresh));
   }
   return [{ ok: true, customers: people.length, updated }];
 }
