@@ -116,7 +116,7 @@ const attrs = (x: any) => x?.attributes ?? x;
 const phone9 = (p: unknown) => String(p ?? "").replace(/\D/g, "").slice(-9);
 
 type Candidate = { id: number; branch_code: string; kind: string; invoice_no: string; net_dirhams: number; sold_at: string; phone9: string };
-type Settings = { mode: "dry" | "live"; template_id: number; stamp_template_id: number | null; mirror_at: string | null; align_currency?: boolean; currency_target?: number | null };
+type Settings = { mode: "dry" | "live"; template_id: number; stamp_template_id: number | null; mirror_at: string | null; align_currency?: boolean; currency_target?: number | null; touch_templates?: number[] | null };
 
 // عدّادات MSTRMND تجي أحياناً {prev, current}.
 const num = (v: any) => Number(v && typeof v === "object" ? v.current : v ?? 0) || 0;
@@ -426,6 +426,49 @@ async function alignCurrency(templateId: number, target?: number | null) {
   return out;
 }
 
+// touch_templates (طلب مرة وحدة): MSTRMND يبعت نسخة جديدة من البطاقة للتليفونات بس لما القالب ولا إعدادات الحساب يتبدّلو،
+// مش لما بيانات الزبون تتبدّل. نزيدو «.» لعنوان الخانة الأولى في القالب ونرجّعوه زي ما كان، باش كل بطاقات القالب
+// تاخذ الإعدادات الحالية (مثلاً بعد ما MSTRMND طفّو «Powered by» تحت الباركود). وبعدها نتأكدو إن العنوان رجع زي ما كان.
+async function touchTemplates(ids: number[]) {
+  const { token } = await accessToken();
+  const patch = (id: number, body: unknown) => api(`/user_templates/${id}`, token, {
+    method: "PATCH", body: JSON.stringify(body), headers: { "Content-Type": "application/merge-patch+json" },
+  });
+  const out: Record<string, unknown> = {};
+  for (const id of ids) {
+    const t = await api(`/user_templates/${id}`, token);
+    const text = t.body?.customField1Text;
+    if (t.status !== 200 || typeof text !== "string" || !text) { out[id] = `skip ${t.status}`; continue; }
+    const a = await patch(id, { customField1Text: `${text}.` });
+    await new Promise((r) => setTimeout(r, 3000));
+    const b = await patch(id, { customField1Text: text });
+    const after = await api(`/user_templates/${id}`, token);
+    const err = (x: { status: number; body: any }) => (x.status >= 300 ? String(x.body?.detail ?? x.body?.title ?? x.status).slice(0, 200) : null);
+    out[id] = {
+      first: a.status, back: b.status, same: after.body?.customField1Text === text,
+      edited: after.body?.lastEdited ?? null, err: err(a) ?? err(b),
+    };
+  }
+  return out;
+}
+
+// البطاقة الجديدة تاخذ مستواها وقتها: شرياته القديمة برقمه تنضاف للبطاقة توا (mstrmnd_backfill_new_members — نفس
+// اللي يدور كل شوية، بنفس الحماية من التكرار)، وبعد ثواني ننسخوا البطاقة من جديد باش المستوى الجديد (ذهبي 5%) يبان
+// في البرنامج. يخدم في الخلفية: الموظف ياخذ الـ QR وقتها بلا ما يستنى.
+async function upgradeNow(ids: string[]) {
+  const { data: n, error } = await db.rpc("mstrmnd_backfill_new_members");
+  if (error || !n) return;
+  const { token } = await accessToken();
+  for (const wait of [3_000, 5_000, 10_000]) {
+    await new Promise((r) => setTimeout(r, wait));
+    for (const id of ids) await mirrorOne(id, token).catch(() => undefined);
+  }
+}
+const background = (p: Promise<unknown>) => {
+  const run = p.catch(() => undefined);
+  try { (globalThis as any).EdgeRuntime?.waitUntil?.(run); } catch { /* يكمّل عادي */ }
+};
+
 // ?action=issue (POST {branch, name, phone}، بدخول الموظف): يطلّع بطاقة الولاء بحساب مدير الفرع باش تتسجّل في MSTRMND بفرعه،
 // ويرجّع رابط التركيب (getpass) للـ QR. الرقم اللي عنده بطاقة: MSTRMND يرجّع نفس البطاقة بلا تكرار.
 // branch فاضي = «من الإدارة» (للي يشوف كل الفروع بس): بالحساب الرئيسي وبلا فرع، فما تنحسبش لحتى فرع في البطاقات اللي طلّعها.
@@ -476,6 +519,7 @@ async function issue(req: Request): Promise<[unknown, number?]> {
     if (k?.templateHash && k?.cardholderHash) url = `https://app.mstrmnd.agency/getpass/${k.templateHash}/${k.cardholderHash}`;
     // البطاقة تبان في البرنامج وقتها (بطاقات Wallet، الزبائن...) بدل ما تستنى نسخة النص ساعة.
     if (r.status === 200) await mirrorOne(customerId, main, ks).catch(() => undefined);
+    background(upgradeNow([customerId]));
   }
   return [{ ok: true, serial, existed: !!before?.length, via_manager: !!mgr, office, url, customer_id: customerId }];
 }
@@ -516,6 +560,13 @@ async function live(req: Request): Promise<[unknown, number?]> {
   for (const c of changed) {
     if (await mirrorOne(c.id, token).then(() => true, () => false)) updated++;
   }
+  // زبون جديد (طلّع البطاقة بروحه بالـ QR): شرياته القديمة تنضاف لبطاقته توا، باش ياخذ مستواه من أول شرية.
+  if (changed.length) {
+    const { data: done } = await db.from("mstrmnd_member_backfill").select("customer_id").in("customer_id", changed.map((c) => c.id));
+    const seen = new Set((done ?? []).map((d: any) => d.customer_id));
+    const fresh = changed.filter((c) => !seen.has(c.id)).map((c) => c.id);
+    if (fresh.length) background(upgradeNow(fresh));
+  }
   return [{ ok: true, customers: people.length, updated }];
 }
 
@@ -547,6 +598,10 @@ Deno.serve(async (req) => {
           const res = await alignCurrency(s.template_id, s.currency_target).catch((e) => ({ error: String((e as Error).message) }));
           await db.from("mstrmnd_sync_settings")
             .update({ align_currency: false, currency_target: null, align_result: { at: new Date().toISOString(), ...res } }).eq("id", 1);
+        }
+        if (s.touch_templates?.length) {
+          const res = await touchTemplates(s.touch_templates).catch((e) => ({ error: String((e as Error).message) }));
+          await db.from("mstrmnd_sync_settings").update({ touch_templates: null, touch_result: { at: new Date().toISOString(), ...res } }).eq("id", 1);
         }
         for (let round = 1; ; round++) {
           const { data: cur } = await db.from("mstrmnd_sync_settings").select("*").eq("id", 1).single();

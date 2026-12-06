@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { sb } from "@/lib/amarsoft";
 import { normalizeDecimalInput } from "@/lib/constants";
 import { daysSince, sinceText, tripoliDate } from "@/lib/customers";
+import { discountNow, tierAt } from "@/lib/loyaltyDiscount";
 import { useSearchParams } from "react-router-dom";
 import { STAMP_REWARD, SYNC_REASON_AR, TIERS, Tier, tierOfLevel } from "@/lib/loyalty";
 import MissingCustomerAlert from "@/components/loyalty/MissingCustomerAlert";
@@ -36,6 +37,8 @@ type Person = {
   card_installed: boolean | null; to_next: number | null; stamps_now: number | null; rewards_unused: number | null;
   last_at: string | null; last_branch: string | null; tier_if_joined: Tier | null; pct_if_joined: number | null;
   has_stamp_card: boolean; stamp_installed: boolean | null; purchases: number | null; visits: number | null;
+  /** شرياته القديمة برقمه (كل الوقت) — البطاقة الجديدة ممكن لسه ما وصلتلها. */
+  history_ld?: number | null;
 };
 type Settings = {
   ld_per_point: number; silver_points: number; gold_points: number;
@@ -141,7 +144,9 @@ export default function LoyaltyCheck() {
     refetchInterval: 10_000,
   });
 
-  const [q, setQ] = useState("");
+  // «زباين الفرع» تفتح الزبون هنا برقمه (?tab=discount&q=09…).
+  const [initParams] = useSearchParams();
+  const [q, setQ] = useState(() => initParams.get("q") ?? "");
   const [value, setValue] = useState("");
   const [pickedId, setPickedId] = useState<number | null>(null);
   const picked = invoices?.find((i) => i.invoice_id === pickedId) ?? null;
@@ -363,8 +368,8 @@ function CustomerDashboard({ p, value, inv, s }: { p: Person; value: number; inv
       <CustomerCards p={p} buying={!inv && value > 0} />
 
       {inv && <InvoiceVerdict i={inv} />}
-      {!inv && p.has_card && <DiscountBox pct={Number(p.card_pct ?? 0)} value={value} />}
-      {!p.has_card && <JoinBox p={p} />}
+      {!inv && p.has_card && <DiscountBox d={discountNow(p, value, s)} cardPct={Number(p.card_pct ?? 0)} value={value} />}
+      {!p.has_card && <JoinBox p={p} value={inv ? 0 : value} s={s} />}
       {p.has_card && s && <LevelProgress p={p} s={s} adding={inv ? 0 : value} />}
 
       {!!p.rewards_unused && (
@@ -423,10 +428,20 @@ function CustomerCards({ p, buying }: { p: Person; buying?: boolean }) {
   );
 }
 
-function DiscountBox({ pct, value }: { pct: number; value: number }) {
+function DiscountBox({ d, cardPct, value }: { d: ReturnType<typeof discountNow>; cardPct: number; value: number }) {
+  const pct = d.pct;
   const off = (value * pct) / 100;
+  const tierName = d.tier ? TIERS[d.tier].label : "";
   return (
     <div className={`rounded-xl border p-4 ${TONE.ok}`}>
+      {d.why && (
+        <p className="mb-2 flex items-start gap-1.5 rounded-lg bg-background/50 p-2 text-sm font-bold">
+          <Sparkles className="mt-0.5 size-4 shrink-0" />
+          {d.why === "this"
+            ? `الشرية هذي توصّله ${tierName}: الخصم ${pct}% على الفاتورة هذي من توا (مش ${cardPct}%).`
+            : `شرياته القديمة توصّله ${tierName}: الخصم ${pct}% من توا (مش ${cardPct}%) — البطاقة تتحدّث وحدها بعد شوية.`}
+        </p>
+      )}
       {value > 0 ? (
         <>
           <p className="text-sm">اكتب في خانة الخصم في أمارسوفت</p>
@@ -450,13 +465,20 @@ function DiscountBox({ pct, value }: { pct: number; value: number }) {
   );
 }
 
-function JoinBox({ p }: { p: Person }) {
+function JoinBox({ p, value, s }: { p: Person; value: number; s?: Settings }) {
+  // لو يطلّع البطاقة توا: مستواه من شرياته القديمة + الشرية هذي، وخصمه على الشرية هذي من أول مرة.
+  const now = s && value > 0 ? tierAt(Number(p.history_ld ?? 0) + value, s) : null;
   return (
     <div className={`rounded-xl border p-3 text-sm space-y-2 ${TONE.info}`}>
       <p className="font-bold">
         ما عندهش بطاقة ولاء، فما فيش خصم مستوى لين يركّبها.{p.has_stamp_card ? " بطاقة الأختام عنده وتنحسبله عادي." : ""}
       </p>
       <p>{joinText(p.tier_if_joined, p.pct_if_joined)}</p>
+      {now && (
+        <p className="rounded-lg bg-background/60 p-2 font-bold">
+          لو يطلّع البطاقة توا قبل الفاتورة: يطلع {TIERS[now.tier].label}، وخصمه على الشرية هذي {now.pct}% = {n0((value * now.pct) / 100)} د.ل.
+        </p>
+      )}
       <InstallQr />
     </div>
   );
@@ -466,7 +488,9 @@ function JoinBox({ p }: { p: Person }) {
 function LevelProgress({ p, s, adding }: { p: Person; s: Settings; adding: number }) {
   const { silver, gold } = levels(s);
   const tier = tierOfLevel(p.card_level) ?? "bronze";
-  const total = p.purchases ?? (tier === "bronze" ? silver - (p.to_next ?? silver) : tier === "silver" ? gold - (p.to_next ?? 0) : gold);
+  const onCard = p.purchases ?? (tier === "bronze" ? silver - (p.to_next ?? silver) : tier === "silver" ? gold - (p.to_next ?? 0) : gold);
+  // البطاقة الجديدة: شرياته القديمة برقمه ممكن لسه ما وصلتلها — ناخذوا الأكبر.
+  const total = Math.max(onCard, Number(p.history_ld ?? 0));
   const after = total + adding;
   const at = (x: number) => Math.min(100, Math.max(0, (x / gold) * 100));
   const next = tier === "bronze" ? { to: "للفضي", at: silver } : tier === "silver" ? { to: "للذهبي", at: gold } : null;
@@ -490,7 +514,7 @@ function LevelProgress({ p, s, adding }: { p: Person; s: Settings; adding: numbe
       <p className="text-xs">
         {!next ? "في أعلى مستوى: ذهبي."
           : adding > 0 && after >= next.at && up
-            ? <span className="font-bold text-status-available inline-flex items-center gap-1"><Sparkles className="size-3.5" /> الشرية هذي تطلّعه {up.label}: خصم {up.pct}% من الشرية الجاية.</span>
+            ? <span className="font-bold text-status-available inline-flex items-center gap-1"><Sparkles className="size-3.5" /> الشرية هذي تطلّعه {up.label}: خصم {up.pct}% على الشرية هذي من توا.</span>
             : `باقيله ${n0(next.at - after)} د.ل ${next.to}${adding > 0 ? " بعد الشرية هذي" : ""}.`}
       </p>
     </div>
@@ -602,6 +626,10 @@ function HowItWorks({ s }: { s?: Settings }) {
         <li>
           الخصم حسب مستواه على الفاتورة كاملة: برونزي {s?.bronze_discount ?? "…"}%،
           فضي {s?.silver_discount ?? "…"}% (من {lv ? n0(lv.silver) : "…"} د.ل)، ذهبي {s?.gold_discount ?? "…"}% (من {lv ? n0(lv.gold) : "…"} د.ل).
+        </li>
+        <li>
+          <b>الشرية اللي توصّله للمستوى تاخذ خصمه هي نفسها:</b> لو شرياته مع الفاتورة هذي توصل {lv ? n0(lv.gold) : "…"} د.ل، الخصم {s?.gold_discount ?? "…"}% على
+          الفاتورة هذي من أول مرة — حتى لو البطاقة جديدة وشرياته القديمة لسه ما وصلتلها. اكتب قيمة الفاتورة في اللوحة ويطلعلك الخصم الصحيح.
         </li>
         <li><b>الخصم ما يتخصمش وحده:</b> لا MSTRMND ولا أمارسوفت يخصموه. انت تحطه بيدك في خانة الخصم في أمارسوفت.</li>
         <li>قيمة الفاتورة تتزاد على بطاقته وحدها في ثواني، ومستواه يطلع وحده. وختم على كل فاتورة (ختم واحد في اليوم).</li>

@@ -3,7 +3,7 @@
 //  • أرقام البائعين: تفاصيل أرقام أمارسوفت والنقاط من 100.
 //  • تسجيل الزبائن: كل فرع وكل بائع يكتب اسم ورقم الزبون في الفاتورة ولا لا (كانت خانة في «أمارسوفت»).
 //  • تقرير الشهر: كل شي يتقيّم على الفروع والموظفين لشهر (نسخ، واتساب، Excel، طباعة).
-//  • التقييم: اللوحة والاستمارات.  • المتصدرون.  • الحسابات: حسابات الموظفين وصلاحياتهم.
+//  • التقييم: اللوحة والاستمارات.  • الحضور: البصمة والغياب والخصم.  • المتصدرون.  • الحسابات: حسابات الموظفين وصلاحياتهم.
 // كانت «التقييم» و«الموظفون» صفحتين منفصلتين؛ روابطهم القديمة تفتح على خانتها هنا (راجع App.tsx).
 import { lazy } from "react";
 import PageTabs, { type PageTab } from "@/components/PageTabs";
@@ -16,6 +16,7 @@ const CustomerCapture = lazy(() => import("@/components/amarsoft/CustomerCapture
 const Evaluations = lazy(() => import("@/pages/Evaluations"));
 const Leaderboard = lazy(() => import("@/pages/Leaderboard"));
 const Staff = lazy(() => import("@/pages/Staff"));
+const Attendance = lazy(() => import("@/components/team/Attendance"));
 
 const TABS: PageTab[] = [
   { key: "compare", label: "المقارنة", render: () => <TeamCompare />,
@@ -30,6 +31,8 @@ const TABS: PageTab[] = [
     hint: "كل فرع وكل بائع: يسجّل اسم ورقم الزبون في الفاتورة ولا لا." },
   { key: "evaluations", label: "التقييم", render: () => <Evaluations />,
     hint: "المشرف يقيّم موظفينه كل يوم، والموظفين مشرفهم مرتين في الشهر. التقييم الذاتي لوحده للمقارنة." },
+  { key: "attendance", label: "الحضور", render: () => <Attendance />,
+    hint: "من جهاز البصمة في كل فرع: الحضور والغياب والتأخير والخصم — واللي ما بصمش لكن عنده فواتير يبان «حضر بلا بصمة»." },
   { key: "leaderboard", label: "المتصدرون", render: () => <Leaderboard />,
     hint: "الترتيب بالوزن — نفس اللي يشوفه الموظفين (بلا أرقام عندهم)." },
   { key: "accounts", label: "الحسابات", render: () => <Staff />,

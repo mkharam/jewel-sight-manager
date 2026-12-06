@@ -10,11 +10,11 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import MonthPicker from "@/components/MonthPicker";
-import SortTable from "@/components/SortTable";
+import WaTeamTable, { type WaScope } from "@/components/team/WaTeamTable";
 import { addDays, periodDays, periodLabel, prevMonth, sb, tripoliToday, type Period } from "@/lib/amarsoft";
 import {
-  WA_BRANCHES, WA_DEFAULTS, computeReplies, fmtMin, guessPeople, parseChat, waBranchName, waKey, waLevel,
-  VERDICT_LABEL, type WaKind, type WaMsg, type WaPerson, type WaRequest, type WaResult, type WaRole, type WaSettings, type WaStat, type WaVerdict,
+  WA_BRANCHES, WA_DEFAULTS, allAnswers, computeReplies, fmtMin, guessPeople, parseChat, waAllTime, waBranchName, waKey, waMonths, waRows,
+  VERDICT_LABEL, type WaKind, type WaMsg, type WaPerson, type WaRequest, type WaResult, type WaRole, type WaRow, type WaSettings, type WaVerdict,
 } from "@/lib/waReplies";
 
 /** «2026-11-03T14:05:00» بتوقيت طرابلس من timestamptz. */
@@ -65,15 +65,48 @@ export function useWaReplies(from: string, to: string) {
   return { result, loading: setup.isLoading || msgs.isLoading, setup: setup.data };
 }
 
-const LEVEL_CLS = { ok: "text-emerald-600", amber: "text-amber-600", red: "text-red-600", none: "text-muted-foreground" } as const;
-const pctCls = (s: WaStat) => LEVEL_CLS[waLevel(s)];
+/** كل الرسايل المحمّلة (لكل الوقت) — كل شهر لوحده، باش كل واحد يتقارن بعادته. */
+export function useWaAll() {
+  const setup = useWaSetup();
+  const msgs = useQuery({
+    queryKey: ["wa-messages", "all"],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { count, error } = await sb.from("wa_messages").select("key", { count: "exact", head: true });
+      if (error) throw error;
+      const pages = await Promise.all(Array.from({ length: Math.ceil((count ?? 0) / 1000) }, (_, k) =>
+        sb.from("wa_messages").select("at, sender, kind, body").order("at").order("key").range(k * 1000, k * 1000 + 999)));
+      const out: WaMsg[] = [];
+      for (const { data, error: e } of pages) {
+        if (e) throw e;
+        out.push(...((data ?? []) as { at: string; sender: string; kind: WaKind; body: string | null }[]).map((m) => ({ ...m, at: local(m.at), body: m.body ?? "" })));
+      }
+      return out;
+    },
+  });
+  const months = useMemo(() => (setup.data && msgs.data ? waMonths(msgs.data, setup.data.people, setup.data.settings) : null), [setup.data, msgs.data]);
+  return { msgs: msgs.data ?? null, months, setup: setup.data, loading: setup.isLoading || msgs.isLoading };
+}
 
 export default function WhatsAppReplies() {
   const [period, setPeriod] = useState<Period>(() => { const t = tripoliToday(); return Number(t.slice(8, 10)) <= 10 ? `m:${prevMonth(t.slice(0, 7))}` : "month"; });
+  const [scope, setScope] = useState<WaScope>("period");
   const { from, to } = periodDays(period);
-  const { result, loading, setup } = useWaReplies(from, to);
+  const { msgs, months, setup, loading } = useWaAll();
+  const sel = from.slice(0, 7);
 
-  const summary = useMemo(() => (result ? waSummary(result, periodLabel(period)) : null), [result, period]);
+  // الفترة المختارة (نفس حسبة useWaReplies)، وكل واحد مقارنة بعادته، وكل الوقت.
+  const view = useMemo(() => {
+    if (!msgs || !months || !setup) return null;
+    const result = computeReplies(msgs, setup.people, setup.settings, from, to);
+    if (!result.requests.length) return null;
+    const here = new Set(msgs.filter((m) => m.at >= from && m.at < `${to}T99` && m.kind !== "sys").map((m) => m.sender));
+    const all = waAllTime(months, setup.people);
+    return { result, all, rowsNow: waRows(result, months, setup.people, sel, here), rowsAll: waRows(all, months, setup.people, "9999-99") };
+  }, [msgs, months, setup, from, to, sel]);
+  const result = view?.result ?? null;
+
+  const summary = useMemo(() => (view ? waSummary(view.result, periodLabel(period), view.rowsNow) : null), [view, period]);
   return (
     <div className="mx-auto max-w-5xl space-y-3">
       {summary && (
@@ -101,41 +134,8 @@ export default function WhatsAppReplies() {
       {loading ? <div className="flex justify-center py-10"><Loader2 className="size-6 animate-spin text-primary" /></div>
         : !result ? <Card className="p-4 text-center text-sm text-muted-foreground">ما فيش رسايل محمّلة في الفترة هذي — ارفع ملف الواتساب فوق.</Card>
         : (<>
-          <Card className="min-w-0 space-y-2 p-3">
-            <h2 className="font-bold">الفروع</h2>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {result.requests.length} طلب في وقت الدوام ({setup?.settings.day_start}:00–{setup?.settings.day_end}:00)، منهم <b>{result.requests.filter((r) => r.mgmt).length} من الإدارة</b>.
-              {result.outside ? ` ${result.outside} طلب برّا الدوام ما انحسبش.` : ""} لو الموضوع تم (فرع لقى القطعة، ولا اللي سأل كتب «تم»/«خلاص»/«شكراً») الفروع اللي ما ردتش تمام — ما ينحسبش عليها.
-            </p>
-            <SortTable rows={result.branches} rowKey={(b) => b.code} initial="pct" cols={[
-              { key: "name", label: "الفرع", name: true, sort: (b) => b.code, render: (b) => <span className="font-semibold">{b.code} {waBranchName(b.code)}</span> },
-              { key: "mpct", label: "رد الإدارة", sort: (b) => (b.mgmt.asked ? b.mgmt.pct : null),
-                render: (b) => <span className={`font-bold ${pctCls(b.mgmt)}`}>{b.mgmt.asked ? `${b.mgmt.pct}%` : "—"}<span className="block text-[10px] font-normal text-muted-foreground">{b.mgmt.replied}/{b.mgmt.asked}</span></span> },
-              { key: "mmed", label: "وقت الإدارة", asc: true, sort: (b) => b.mgmt.median, render: (b) => fmtMin(b.mgmt.median) },
-              { key: "pct", label: "رد الكل", sort: (b) => b.pct,
-                render: (b) => <span className={`font-bold ${pctCls(b)}`}>{b.pct}%<span className="block text-[10px] font-normal text-muted-foreground">{b.replied}/{b.asked}</span></span> },
-              { key: "med", label: "الوقت", asc: true, sort: (b) => b.median, render: (b) => fmtMin(b.median) },
-              { key: "u10", label: "في 10 د", sort: (b) => b.under10, render: (b) => `${b.under10}%` },
-              { key: "missed", label: "فوّت", sort: (b) => b.missed, render: (b) => <span className="text-red-600">{b.missed}</span> },
-            ]} />
-          </Card>
-
-          <Card className="min-w-0 space-y-2 p-3">
-            <h2 className="font-bold">الموظفين</h2>
-            <p className="text-xs text-muted-foreground">كم مرة كان هو أول واحد رد من فرعه على طلب، ومتوسط وقته.</p>
-            <SortTable rows={result.people} rowKey={(p) => p.name} initial="replies" numbered cols={[
-              { key: "name", label: "الموظف", name: true, sort: (p) => p.name,
-                render: (p) => <><span className="font-semibold">{p.name}</span><span className="block text-[10px] text-muted-foreground">{waBranchName(p.code)}</span></> },
-              { key: "replies", label: "ردود", sort: (p) => p.replies, render: (p) => <span className={`font-bold ${p.replies === 0 ? "text-red-600" : ""}`}>{p.replies}</span> },
-              { key: "med", label: "الوقت", asc: true, sort: (p) => p.median, render: (p) => <span className={(p.median ?? 0) > 30 ? "text-red-600" : ""}>{fmtMin(p.median)}</span> },
-              { key: "u10", label: "في 10 د", sort: (p) => (p.replies ? p.under10 : null), render: (p) => (p.replies ? `${p.under10}%` : "—") },
-              { key: "found", label: "موجود", sort: (p) => p.found, render: (p) => <span className="text-emerald-600">{p.found || "—"}</span> },
-              { key: "no", label: "مش موجود", sort: (p) => p.no, render: (p) => p.no || "—" },
-              { key: "sold", label: "انباع", sort: (p) => p.sold, render: (p) => <span className="text-amber-600">{p.sold || "—"}</span> },
-            ]} />
-          </Card>
-
-          <AskersCard result={result} />
+          <WaTeamTable cur={view!.result} all={view!.all} months={months ?? []} rowsNow={view!.rowsNow} rowsAll={view!.rowsAll}
+            sel={sel} label={periodLabel(period)} scope={scope} setScope={setScope} settings={setup?.settings} />
           <RequestsCard result={result} />
         </>)}
 
@@ -230,6 +230,7 @@ function PeopleCard({ people, settings }: { people: WaPerson[]; settings: WaSett
         <div className="mt-2 space-y-3">
           <p className="text-xs text-muted-foreground">
             <b>موظف فرع</b>: ردوده تنحسب لفرعه. <b>يسأل</b>: يبعت طلبات بس. علّم <b>طلبات إدارة</b> على اللي يوصلوه طلبات الزباين (عمي محمد، بوي، عمي احمد) — تنحسب لوحدها.
+            موظف فرع وعليه <b>طلبات إدارة</b> (زي عمي احمد في الجرابة) يتحسب من الإدارة: فرعه ما يتحاسبش على طلباته، وردوده ما تنحسبش لفرعه ولا تاخذ من الموظفين — ولو رد هو بس، الطلب ما ينحسبش على فرعه لا له ولا عليه.
           </p>
           <div className="divide-y">
             {[...people].sort((a, b) => order(a) - order(b) || (a.branch_code ?? "").localeCompare(b.branch_code ?? "")).map((p) => (
@@ -259,7 +260,7 @@ function PeopleCard({ people, settings }: { people: WaPerson[]; settings: WaSett
 }
 
 /** الخلاصة بالكلام: أحسن وأضعف فرع، طلبات الإدارة، أحسن موظف واللي ما يردوش، والطلبات اللي فاتت. */
-export function waSummary(r: WaResult, label: string) {
+export function waSummary(r: WaResult, label: string, rows?: WaRow[]) {
   const lines: string[] = [];
   const brs = r.branches.filter((b) => b.asked >= 5);
   const mgmtN = r.requests.filter((x) => x.mgmt).length;
@@ -276,8 +277,8 @@ export function waSummary(r: WaResult, label: string) {
     lines.push(slow.length ? `فروع بطيئة في الرد (أكثر من ربع ساعة): ${slow.map((b) => `${waBranchName(b.code)} ${fmtMin(b.median)}`).join("، ")}.`
       : "لما الفروع ترد، ترد بسرعة (أقل من ربع ساعة) — المشكلة في الطلبات اللي ما يردوش عليها أصلاً.");
   }
-  const foundN = r.requests.filter((x) => Object.values(x.answers).some((a) => a.verdict === "found")).length;
-  const noneN = r.requests.filter((x) => !Object.keys(x.answers).length).length;
+  const foundN = r.requests.filter((x) => allAnswers(x).some((a) => a.verdict === "found")).length;
+  const noneN = r.requests.filter((x) => !allAnswers(x).length).length;
   if (r.requests.length) lines.push(`القطعة لقوها في فرع في ${foundN} طلب (${Math.round((foundN / r.requests.length) * 100)}%)، و${noneN} طلب ما رد عليه حتى فرع.`);
   const mg = r.askers.filter((a) => a.mgmt);
   if (mg.length) lines.push(`الإدارة: ${mg.map((a) => `${a.name} ${a.requests} طلب (تقضى ${a.fullPct}%${a.none ? `، ${a.none} بلا رد` : ""})`).join("، ")}.`);
@@ -288,29 +289,16 @@ export function waSummary(r: WaResult, label: string) {
     const slowP = active.filter((p) => (p.median ?? 0) > 30).map((p) => `${p.name} ${fmtMin(p.median)}`);
     if (slowP.length) lines.push(`يتأخروا في الرد (أكثر من نص ساعة): ${slowP.join("، ")}.`);
   }
-  const silent = r.people.filter((p) => p.replies <= 2).map((p) => p.name);
+  // كل واحد مقارنة بعادته: اللي نازل الشهر هذا وعادته يرد ما يتحطش مع اللي ما يردوش أصلاً.
+  const staff = (rows ?? []).filter((x) => x.staff && x.usual);
+  const down = staff.filter((x) => x.usual!.rep >= 8 && x.now.rep < x.usual!.rep * 0.5);
+  if (down.length) lines.push(`أقل من عادتهم بواجد — شوفوا السبب قبل ما تحاسبوهم (إجازة؟ ضغط في الفرع؟ حد ثاني يرد قبلهم؟): ${down.map((x) =>
+    `${x.name} ${x.now.rep} رد وعادته حوالي ${Math.round(x.usual!.rep)}${x.here === false ? " (ما كتبش في القروب)" : ""}`).join("، ")}.`);
+  const up = staff.filter((x) => x.usual!.rep >= 5 && x.now.rep >= 10 && x.now.rep >= x.usual!.rep * 1.4);
+  if (up.length) lines.push(`أحسن من عادتهم: ${up.map((x) => `${x.name} ${x.now.rep} رد (عادته حوالي ${Math.round(x.usual!.rep)})`).join("، ")}.`);
+  const silent = r.people.filter((p) => p.replies <= 2 && !down.some((x) => x.name === p.name)).map((p) => p.name);
   if (silent.length) lines.push(`ما يردوش تقريباً (ردّين ولا أقل): ${silent.join("، ")}.`);
   return { lines, text: [`سرعة الرد في قروب الواتساب — ${label}`, ...lines.map((l) => `• ${l}`)].join("\n") };
-}
-
-/** اللي يطلبوا: الإدارة (⭐) وغيرهم — كم طلب، كم لقوه، كم انباع، كم ما حد رد، وأول رد بعد كم. */
-function AskersCard({ result }: { result: WaResult }) {
-  return (
-    <Card className="min-w-0 space-y-2 p-3">
-      <h2 className="font-bold">اللي يطلبوا</h2>
-      <p className="text-xs text-muted-foreground">⭐ = الإدارة (يوصلوهم طلبات الزباين). «تقضى»: لقوها، ولا الكل ردوا، ولا اللي طلب قفّله.</p>
-      <SortTable rows={result.askers} rowKey={(a) => a.name} initial="requests" rowCls={(a) => (a.mgmt ? "bg-primary/5" : "")} cols={[
-        { key: "name", label: "اللي طلب", name: true, sort: (a) => `${a.mgmt ? 0 : 1}${a.name}`,
-          render: (a) => <><span className="font-semibold">{a.mgmt ? "⭐ " : ""}{a.name}</span>{a.code && <span className="block text-[10px] text-muted-foreground">{waBranchName(a.code)}</span>}</> },
-        { key: "requests", label: "طلبات", sort: (a) => a.requests, render: (a) => <span className="font-bold">{a.requests}</span> },
-        { key: "found", label: "لقوها", sort: (a) => a.found, render: (a) => <span className="text-emerald-600">{a.found}</span> },
-        { key: "sold", label: "انباعت", sort: (a) => a.sold, render: (a) => <span className="text-amber-600">{a.sold || "—"}</span> },
-        { key: "none", label: "بلا رد", sort: (a) => a.none, render: (a) => <span className={a.none ? "font-bold text-red-600" : ""}>{a.none || "—"}</span> },
-        { key: "first", label: "أول رد", asc: true, sort: (a) => a.firstMedian, render: (a) => fmtMin(a.firstMedian) },
-        { key: "full", label: "تقضى", sort: (a) => a.fullPct, render: (a) => <span className={a.fullPct >= 70 ? "text-emerald-600" : a.fullPct < 50 ? "text-red-600" : "text-amber-600"}>{a.fullPct}%</span> },
-      ]} />
-    </Card>
-  );
 }
 
 const VERDICT_CLS: Record<WaVerdict, string> = {
@@ -320,8 +308,8 @@ const VERDICT_CLS: Record<WaVerdict, string> = {
   other: "bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300",
 };
 /** أول رد على الطلب (بالدقايق) — null لو ما حد رد. */
-const firstMin = (r: WaRequest) => { const xs = Object.values(r.answers).map((x) => x.min); return xs.length ? Math.min(...xs) : null; };
-const unanswered = (r: WaRequest) => r.expected.filter((c) => !r.answers[c]).length;
+const firstMin = (r: WaRequest) => { const xs = allAnswers(r).map((x) => x.min); return xs.length ? Math.min(...xs) : null; };
+const unanswered = (r: WaRequest) => r.expected.filter((c) => !r.answers[c] && !r.bossAnswers?.[c]).length;
 const nullsLast = (x: number | null, y: number | null, dir: 1 | -1) => (x == null ? (y == null ? 0 : 1) : y == null ? -1 : (x - y) * dir);
 type ReqSort = "new" | "old" | "fast" | "slow" | "missing" | "answers";
 const REQ_SORTS: [ReqSort, string, (a: WaRequest, b: WaRequest) => number][] = [
@@ -330,7 +318,7 @@ const REQ_SORTS: [ReqSort, string, (a: WaRequest, b: WaRequest) => number][] = [
   ["fast", "أسرع رد", (a, b) => nullsLast(firstMin(a), firstMin(b), 1)],
   ["slow", "أبطأ رد", (a, b) => nullsLast(firstMin(a), firstMin(b), -1)],
   ["missing", "أكثر فروع ما ردتش", (a, b) => unanswered(b) - unanswered(a) || b.at.localeCompare(a.at)],
-  ["answers", "أكثر ردود", (a, b) => Object.keys(b.answers).length - Object.keys(a.answers).length || b.at.localeCompare(a.at)],
+  ["answers", "أكثر ردود", (a, b) => allAnswers(b).length - allAnswers(a).length || b.at.localeCompare(a.at)],
 ];
 
 type ReqFilter = "all" | "mgmt" | "open" | "found" | "none";
@@ -343,10 +331,10 @@ function RequestsCard({ result }: { result: WaResult }) {
   const [limit, setLimit] = useState(30);
   const [order, setOrder] = useState<ReqSort>("new");
   const [open, setOpen] = useState<string | null>(null);
-  const done = (r: WaRequest) => r.foundMin != null || r.closedMin != null || r.expected.every((c) => r.answers[c]);
+  const done = (r: WaRequest) => r.foundMin != null || r.closedMin != null || r.expected.every((c) => r.answers[c] || r.bossAnswers?.[c]);
   const list = useMemo(() => result.requests.filter((r) => (!asker || r.asker === asker) && (
     filter === "all" || (filter === "mgmt" && r.mgmt) || (filter === "open" && !done(r))
-    || (filter === "found" && Object.values(r.answers).some((a) => a.verdict === "found")) || (filter === "none" && !Object.keys(r.answers).length)
+    || (filter === "found" && allAnswers(r).some((a) => a.verdict === "found")) || (filter === "none" && !allAnswers(r).length)
   )).sort(REQ_SORTS.find(([k]) => k === order)![2]), [result, filter, asker, order]);
   const chip = (on: boolean) => `rounded-full border px-2.5 py-1 text-xs font-semibold ${on ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`;
   return (
@@ -366,9 +354,10 @@ function RequestsCard({ result }: { result: WaResult }) {
       {list.slice(0, limit).map((r) => {
         const key = `${r.at}|${r.asker}`;
         const isOpen = open === key;
-        const found = Object.values(r.answers).find((a) => a.verdict === "found");
-        const status = found ? `✅ موجود في ${waBranchName(Object.entries(r.answers).find(([, a]) => a === found)![0])}`
-          : r.closedMin != null ? "✔️ قفّله" : done(r) ? "☑️ الكل ردوا" : !Object.keys(r.answers).length ? "❌ ما حد رد" : "⏳ ما تقضاش";
+        const foundAt = Object.entries({ ...r.bossAnswers, ...r.answers }).find(([, a]) => a.verdict === "found");
+        const found = foundAt?.[1];
+        const status = foundAt ? `✅ موجود في ${waBranchName(foundAt[0])}`
+          : r.closedMin != null ? "✔️ قفّله" : done(r) ? "☑️ الكل ردوا" : !allAnswers(r).length ? "❌ ما حد رد" : "⏳ ما تقضاش";
         return (
           <div key={key} className="border-t">
             <button type="button" onClick={() => setOpen(isOpen ? null : key)} className="flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-right text-sm active:bg-muted/40">
@@ -381,13 +370,14 @@ function RequestsCard({ result }: { result: WaResult }) {
               <div className="mb-2 space-y-1 rounded-lg bg-muted/30 p-2">
                 {r.kind === "txt" && <p className="whitespace-pre-wrap text-xs">«{r.body}»</p>}
                 {r.expected.map((c) => {
-                  const a = r.answers[c];
+                  const a = r.answers[c] ?? r.bossAnswers?.[c];
+                  const boss = !r.answers[c] && !!a;
                   return (
                     <div key={c} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
                       <span className="w-24 shrink-0 font-semibold">{waBranchName(c)}</span>
                       {a ? (<>
                         <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${VERDICT_CLS[a.verdict]}`}>{VERDICT_LABEL[a.verdict]}</span>
-                        <span className="text-xs">{a.by} · بعد {fmtMin(a.min)}</span>
+                        <span className="text-xs">{boss ? "⭐ " : ""}{a.by} · بعد {fmtMin(a.min)}{boss ? " (إدارة — ما ينحسبش على الفرع)" : ""}</span>
                         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">«{a.text}»</span>
                       </>) : (
                         <span className={`text-xs font-semibold ${found || r.closedMin != null ? "text-muted-foreground" : "text-red-600"}`}>

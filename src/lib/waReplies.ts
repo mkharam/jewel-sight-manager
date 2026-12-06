@@ -7,8 +7,17 @@ export type WaKind = "txt" | "img" | "vid" | "aud" | "stk" | "doc" | "call" | "s
 /** at: «YYYY-MM-DDTHH:MM:SS» بتوقيت التليفون (طرابلس). */
 export type WaMsg = { at: string; sender: string; kind: WaKind; body: string };
 export type WaRole = "staff" | "asker" | "ignore";
-/** mgmt: طلباته طلبات إدارة (يوصلوه طلبات الزباين: عمي محمد، بوي، عمي احمد) — تنحسب لوحدها. */
+/**
+ * mgmt: طلباته طلبات إدارة (يوصلوه طلبات الزباين: عمي محمد، بوي، عمي احمد) — تنحسب لوحدها.
+ * موظف فرع وعليه mgmt (عمي احمد في الجرابة): من الإدارة — ردوده ما تنحسبش لفرعه ولا تاخذ من الموظفين.
+ */
 export type WaPerson = { wa_name: string; branch_code: string | null; role: WaRole; mgmt?: boolean; eval_staff_id?: string | null };
+/** إدارة قاعد في فرع (عمي احمد في الجرابة): مش موظف — ارقامه ما تأثرش على الفرع ولا الموظفين. */
+export const isBoss = (p?: WaPerson | null) => p?.role === "staff" && !!p.mgmt;
+/** موظف فرع (ردوده تنحسب لفرعه). */
+const isStaff = (p?: WaPerson | null) => p?.role === "staff" && !p.mgmt;
+/** الفروع اللي فيها موظفين. */
+const branchCodes = (people: WaPerson[]) => [...new Set(people.filter((p) => isStaff(p) && p.branch_code).map((p) => p.branch_code!))].sort();
 export type WaSettings = { day_start: number; day_end: number; window_min: number };
 export const WA_DEFAULTS: WaSettings = { day_start: 10, day_end: 22, window_min: 180 };
 
@@ -26,7 +35,10 @@ const branchesIn = (t: string) => WA_BRANCHES.filter((b) => b.re.test(t)).map((b
 const FOUND = /\d+[.,]\d+|\d+ ?(جرام|غرام|g\b)|موجود|عندي|يوجد/;
 /** اللي سأل قفّل الطلب: «تم»، «خلاص»، «شكراً»، «لقيتها»… — الفروع اللي ما ردتش تمام. */
 const CLOSED = /^(تم|تمام|خلاص|شكر|مشكور|بارك الله|لقيتها|لقيناها|انتهى|وصلت|ok|اوكي|👍)/i;
-const NOT_FOUND = /لا|مفيش|مش موجود|غير موجود|مباع|انباع|تم البيع/;
+/** «لا» لوحدها — مش جوّا كلمة («الاندلس»، «الابيض»، «السلام» فيهم «لا» وما يعنوش مش موجود). */
+const LA = /(?:^|[^\u0621-\u064A])لا(?:$|[^\u0621-\u064A])/;
+const NOT_FOUND = /لا ?يوجد|مفيش|ما ?فيش|عنديش|مش (موجود|في|عند)|غير موجود|مباع|مبيوع|انباع|تم البيع|لأ|لاء/;
+const notFound = (t: string) => LA.test(t) || NOT_FOUND.test(t);
 /** سؤال/طلب: «وين»، «موجود؟»، «مني عنده»، «في هكي»، علامة استفهام… */
 const QUESTION = /وين|موجود[؟?]|هاد[اي] موجود|مني عنده|منو عنده|حد عنده|عنده حاجه|في هكي[؟?]|في زيها|مفيش زيها|شبيه|[؟?]/;
 
@@ -112,8 +124,10 @@ export type WaRequest = {
   closedMin: number | null;
   /** الفروع المطلوب منها ترد (كل الفروع إلا فرع اللي سأل). */
   expected: string[];
-  /** الفرع ← أول رد: بعد كم دقيقة، مين، شن قال، ونوع الرد. */
+  /** الفرع ← أول رد من موظفينه: بعد كم دقيقة، مين، شن قال، ونوع الرد. */
   answers: Record<string, WaAnswer>;
+  /** الفرع ← رد الإدارة اللي قاعدة فيه (عمي احمد في الجرابة) لو رد هو قبل الموظفين: الطلب ما ينحسبش على الفرع لا له ولا عليه. */
+  bossAnswers?: Record<string, WaAnswer>;
   /** الوقت اللي سأل قفّله فيه (لو قفّله). */
   closedBy?: string;
 };
@@ -121,11 +135,11 @@ export type WaRequest = {
 export type WaVerdict = "found" | "sold" | "no" | "other";
 export type WaAnswer = { min: number; by: string; text: string; at: string; verdict: WaVerdict };
 export const VERDICT_LABEL: Record<WaVerdict, string> = { found: "موجود", sold: "انباع", no: "مش موجود", other: "رد" };
-const SOLD = /انباع|انبا+ع|مباع|تم البيع|بيعت/;
+const SOLD = /انباع|انبا+ع|مباع|مبيوع|تم البيع|بيعت/;
 export function verdictOf(t: string): WaVerdict {
   if (SOLD.test(t)) return "sold";
-  if (FOUND.test(t) && !NOT_FOUND.test(t)) return "found";
-  if (NOT_FOUND.test(t)) return "no";
+  if (FOUND.test(t) && !notFound(t)) return "found";
+  if (notFound(t)) return "no";
   return "other";
 }
 /** اللي يطلبوا (الإدارة وغيرهم): كم طلب، كم لقوه، كم ما حد رد عليه، ومتوسط أول رد. */
@@ -133,7 +147,13 @@ export type WaAskerStat = { name: string; mgmt: boolean; code: string | null; re
 export type WaStat = { asked: number; replied: number; pct: number; median: number | null; under10: number; missed: number };
 export type WaBranchStat = WaStat & { code: string; mgmt: WaStat };
 export type WaPersonStat = { name: string; code: string | null; staffId: string | null; replies: number; median: number | null; under10: number; found: number; no: number; sold: number };
-export type WaResult = { requests: WaRequest[]; branches: WaBranchStat[]; people: WaPersonStat[]; askers: WaAskerStat[]; outside: number };
+export type WaResult = {
+  requests: WaRequest[]; branches: WaBranchStat[]; people: WaPersonStat[]; askers: WaAskerStat[]; outside: number;
+  /** ردود الإدارة القاعدة في فرع (عمي احمد) — لوحدها، ما تدخلش في الفروع ولا الموظفين. */
+  bosses: WaPersonStat[];
+};
+/** كل الردود على الطلب: الموظفين والإدارة. */
+export const allAnswers = (r: WaRequest) => [...Object.values(r.answers), ...Object.values(r.bossAnswers ?? {})];
 
 const median = (xs: number[]) => {
   if (!xs.length) return null;
@@ -149,7 +169,7 @@ const median = (xs: number[]) => {
  */
 export function computeReplies(msgs: WaMsg[], people: WaPerson[], s: WaSettings = WA_DEFAULTS, from?: string, to?: string): WaResult {
   const who = new Map(people.map((p) => [p.wa_name, p]));
-  const codes = [...new Set(people.filter((p) => p.role === "staff" && p.branch_code).map((p) => p.branch_code!))].sort();
+  const codes = branchCodes(people);
   const all = msgs.filter((m) => m.kind !== "sys" && who.get(m.sender)?.role !== "ignore").sort((a, b) => a.at.localeCompare(b.at));
   const inRange = (at: string) => (!from || at >= from) && (!to || at < `${to}T99`);
   const win = s.window_min * 60_000;
@@ -190,16 +210,32 @@ export function computeReplies(msgs: WaMsg[], people: WaPerson[], s: WaSettings 
     const t = toMs(m.at);
     const verdict = verdictOf(m.body);
     const found = verdict === "found";
+    const boss = isBoss(p);
     for (const code of bs) {
-      const r = [...reqs].reverse().find((x) => x.i < j && t - x.last <= win && x.asker !== m.sender && x.expected.includes(code) && !x.answers[code]);
+      const r = [...reqs].reverse().find((x) => x.i < j && t - x.last <= win && x.asker !== m.sender && x.expected.includes(code) && !x.answers[code]
+        && (!boss || !x.bossAnswers?.[code]));
       if (!r) continue;
       const min = Math.max(0, Math.round((t - r.last) / 60_000));
-      r.answers[code] = { min, by: m.sender, text: m.body, at: m.at, verdict };
+      const a = { min, by: m.sender, text: m.body, at: m.at, verdict };
+      // الإدارة: ردها لوحده (لو لقاها الموضوع تم، لكن ما ينحسبش رد للفرع).
+      if (boss) r.bossAnswers = { ...r.bossAnswers, [code]: a };
+      else r.answers[code] = a;
       if (found && r.foundMin == null) r.foundMin = min;
     }
   }
-  /** الفرع مطلوب منه الرد: إلا لو الموضوع تم — فرع ثاني لقاها، ولا اللي سأل قفّله — ساعتها اللي ما ردش تمام. */
-  const counts = (r: WaRequest, code: string) => r.expected.includes(code) && (!!r.answers[code] || (r.foundMin == null && r.closedMin == null));
+  return waStats(reqs.map(({ last: _l, i: _i, ...r }) => r), people, outside);
+}
+
+/** الأرقام (الفروع، الموظفين، اللي يطلبوا) من قائمة طلبات — لفترة، ولا لكل الوقت (طلبات كل الشهور مع بعض). */
+export function waStats(reqs: WaRequest[], people: WaPerson[], outside = 0): WaResult {
+  const who = new Map(people.map((p) => [p.wa_name, p]));
+  const codes = branchCodes(people);
+  /**
+   * الفرع مطلوب منه الرد: إلا لو الموضوع تم — فرع ثاني لقاها، ولا اللي سأل قفّله — ساعتها اللي ما ردش تمام.
+   * ولو الإدارة القاعدة فيه ردت (عمي احمد) والموظفين لا: ما ينحسبش عليه لا له ولا عليه.
+   */
+  const counts = (r: WaRequest, code: string) => r.expected.includes(code)
+    && (!!r.answers[code] || (!r.bossAnswers?.[code] && r.foundMin == null && r.closedMin == null));
   const statOf = (rs: WaRequest[], code: string): WaStat => {
     const asked = rs.filter((r) => counts(r, code));
     const mins = asked.map((r) => r.answers[code]?.min).filter((x): x is number => x != null);
@@ -212,30 +248,121 @@ export function computeReplies(msgs: WaMsg[], people: WaPerson[], s: WaSettings 
 
   const branches: WaBranchStat[] = codes.map((code) => ({ code, ...statOf(reqs, code), mgmt: statOf(reqs.filter((r) => r.mgmt), code) }));
   const per = new Map<string, WaAnswer[]>();
-  for (const r of reqs) for (const a of Object.values(r.answers)) per.set(a.by, [...(per.get(a.by) ?? []), a]);
-  const peopleStats: WaPersonStat[] = people.filter((p) => p.role === "staff").map((p) => {
+  for (const r of reqs) for (const a of allAnswers(r)) per.set(a.by, [...(per.get(a.by) ?? []), a]);
+  const statFor = (p: WaPerson): WaPersonStat => {
     const as = per.get(p.wa_name) ?? [];
     const xs = as.map((a) => a.min);
     return { name: p.wa_name, code: p.branch_code, staffId: p.eval_staff_id ?? null, replies: xs.length, median: median(xs),
       under10: xs.length ? Math.round((xs.filter((x) => x <= 10).length / xs.length) * 100) : 0,
       found: as.filter((a) => a.verdict === "found").length, no: as.filter((a) => a.verdict === "no").length, sold: as.filter((a) => a.verdict === "sold").length };
-  }).sort((a, b) => b.replies - a.replies);
-  const byAsker = new Map<string, typeof reqs>();
+  };
+  const peopleStats = people.filter(isStaff).map(statFor).sort((a, b) => b.replies - a.replies);
+  const bosses = people.filter(isBoss).map(statFor);
+  const byAsker = new Map<string, WaRequest[]>();
   for (const r of reqs) byAsker.set(r.asker, [...(byAsker.get(r.asker) ?? []), r]);
   const askers: WaAskerStat[] = [...byAsker.entries()].map(([name, rs]) => {
-    const firsts = rs.map((r) => Math.min(...Object.values(r.answers).map((a) => a.min))).filter(Number.isFinite);
-    const full = rs.filter((r) => r.foundMin != null || r.closedMin != null || r.expected.every((c) => r.answers[c])).length;
+    // من جهة اللي طلب: رد الإدارة (عمي احمد) رد برضو.
+    const firsts = rs.map((r) => Math.min(...allAnswers(r).map((a) => a.min))).filter(Number.isFinite);
+    const full = rs.filter((r) => r.foundMin != null || r.closedMin != null || r.expected.every((c) => r.answers[c] || r.bossAnswers?.[c])).length;
     return {
       name, mgmt: rs.some((r) => r.mgmt), code: who.get(name)?.branch_code ?? null, requests: rs.length,
-      found: rs.filter((r) => Object.values(r.answers).some((a) => a.verdict === "found")).length,
-      sold: rs.filter((r) => Object.values(r.answers).some((a) => a.verdict === "sold")).length,
-      none: rs.filter((r) => !Object.keys(r.answers).length).length,
+      found: rs.filter((r) => allAnswers(r).some((a) => a.verdict === "found")).length,
+      sold: rs.filter((r) => allAnswers(r).some((a) => a.verdict === "sold")).length,
+      none: rs.filter((r) => !allAnswers(r).length).length,
       closed: rs.filter((r) => r.closedMin != null).length,
       firstMedian: median(firsts), fullPct: Math.round((full / rs.length) * 100),
     };
   }).sort((a, b) => Number(b.mgmt) - Number(a.mgmt) || b.requests - a.requests);
-  return { requests: reqs.map(({ last: _l, i: _i, ...r }) => r), branches, people: peopleStats, askers, outside };
+  return { requests: reqs, branches, people: peopleStats, askers, outside, bosses };
 }
+
+// ===== كل الوقت: كل شهر لوحده، وكل واحد مقارنة بعادته (باش ما نظلموش حد على شهر واحد) =====
+const lastDay = (ym: string) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).toISOString().slice(0, 10);
+const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/** أيام فيها طلبات (الشهر الناقص — أول التصدير ولا الشهر الجاري — يتقاس على قد أيامه). */
+export const waDays = (r: WaResult) => new Set(r.requests.map((x) => x.at.slice(0, 10))).size;
+
+/** شهر من البيانات: حسبته (نفس حسبة الشهر في الصفحة بالظبط)، كم يوم فيه طلبات، ومين بعت رسايل فيه (كان موجود). */
+export type WaMonth = { mon: string; days: number; result: WaResult; active: Set<string> };
+
+/** كل شهر في الرسايل لوحده — الشهور اللي ما فيهاش طلبات تطيح. */
+export function waMonths(msgs: WaMsg[], people: WaPerson[], s: WaSettings = WA_DEFAULTS): WaMonth[] {
+  const sorted = [...msgs].sort((a, b) => a.at.localeCompare(b.at));
+  return [...new Set(sorted.map((m) => m.at.slice(0, 7)))].map((mon) => {
+    const from = `${mon}-01`, to = lastDay(mon), end = plusDays(to, 2);
+    // يومين زيادة بعد الشهر: ردود على طلبات آخر يوم (زي الصفحة).
+    const slice = sorted.filter((m) => m.at >= from && m.at < end);
+    const result = computeReplies(slice, people, s, from, to);
+    const active = new Set(slice.filter((m) => m.at.slice(0, 7) === mon && m.kind !== "sys").map((m) => m.sender));
+    return { mon, days: waDays(result), result, active };
+  }).filter((m) => m.days > 0);
+}
+
+/** كل الشهور مع بعض (لجدول «كل الوقت»). */
+export const waAllTime = (months: WaMonth[], people: WaPerson[]) =>
+  waStats(months.flatMap((m) => m.result.requests), people, months.reduce((a, m) => a + m.result.outside, 0));
+
+/** أرقام واحد في فترة: طلباته وردوده. */
+export type WaNums = {
+  req: number; reqFound: number; reqNone: number; reqFull: number | null; reqFirst: number | null;
+  rep: number; med: number | null; u10: number; found: number; no: number; sold: number;
+  /** من ردود فرعه (أول واحد رد من الفرع) كم منها هو — لو الفرع فيه ناس أكثر تنقص طبيعي. */
+  share: number | null;
+};
+/** عادته: من الشهور اللي قبل الفترة اللي كان فيها في القروب — على قد أيام الفترة. */
+export type WaUsual = { rep: number; req: number; share: number | null; perMonth: number; perMonthReq: number; months: number };
+export type WaMonthNums = { mon: string; active: boolean; days: number } & WaNums;
+export type WaRow = {
+  name: string; code: string | null; staff: boolean; mgmt: boolean; staffId: string | null;
+  /** إدارة قاعد في فرع (عمي احمد): يبان مع الإدارة، وردوده لوحدها. */
+  boss: boolean;
+  /** بعت حتى رسالة في الفترة؟ (لا = غايب/إجازة غالباً) — null لو ما نعرفوش. */
+  here: boolean | null;
+  now: WaNums; usual: WaUsual | null; months: WaMonthNums[];
+};
+
+function numsOf(r: WaResult, name: string, code: string | null): WaNums {
+  const p = r.people.find((x) => x.name === name) ?? r.bosses.find((x) => x.name === name), a = r.askers.find((x) => x.name === name);
+  const br = code ? r.branches.find((b) => b.code === code) : undefined;
+  return {
+    req: a?.requests ?? 0, reqFound: a?.found ?? 0, reqNone: a?.none ?? 0, reqFull: a ? a.fullPct : null, reqFirst: a?.firstMedian ?? null,
+    rep: p?.replies ?? 0, med: p?.median ?? null, u10: p?.under10 ?? 0, found: p?.found ?? 0, no: p?.no ?? 0, sold: p?.sold ?? 0,
+    share: p && br?.replied ? Math.round((p.replies / br.replied) * 100) : null,
+  };
+}
+
+/**
+ * جدول واحد للكل: موظفين الفروع (ردودهم وطلباتهم) واللي يطلبوا، ولكل واحد «عادته» — كم يرد في العادة على قد أيام
+ * الفترة، من الشهور اللي قبلها (اللي كان فيها في القروب بس: الإجازة والشهور قبل ما يجي ما تنحسبش). before: «YYYY-MM».
+ */
+export function waRows(cur: WaResult, months: WaMonth[], people: WaPerson[], before: string, activeNow?: Set<string>): WaRow[] {
+  const curDays = waDays(cur);
+  const full = months.map((m) => m.days).filter((d) => d >= 15).sort((a, b) => a - b);
+  const typical = full.length ? full[Math.floor(full.length / 2)] : 26;
+  const who = new Map(people.map((p) => [p.wa_name, p]));
+  const names = [...new Set([...people.filter((p) => p.role === "staff").map((p) => p.wa_name), ...cur.askers.map((a) => a.name)])];
+  return names.map((name) => {
+    const p = who.get(name);
+    const boss = isBoss(p);
+    // الإدارة: ما عندهاش «حصة من الفرع» (ردودها مش من ردود الفرع).
+    const code = isStaff(p) ? p!.branch_code : null;
+    const series = months.map((m) => ({ mon: m.mon, active: m.active.has(name), days: m.days, ...numsOf(m.result, name, code) }));
+    const prior = series.filter((m) => m.mon < before && m.active);
+    const days = prior.reduce((a, m) => a + m.days, 0);
+    let usual: WaUsual | null = null;
+    if (days >= 15) {
+      const rep = prior.reduce((a, m) => a + m.rep, 0), req = prior.reduce((a, m) => a + m.req, 0);
+      const br = prior.reduce((a, m) => a + (months.find((x) => x.mon === m.mon)!.result.branches.find((b) => b.code === code)?.replied ?? 0), 0);
+      usual = { rep: (rep / days) * curDays, req: (req / days) * curDays, share: code && br ? Math.round((rep / br) * 100) : null,
+        perMonth: (rep / days) * typical, perMonthReq: (req / days) * typical, months: prior.length };
+    }
+    return { name, code: boss ? p!.branch_code : code, staff: isStaff(p), boss, mgmt: !!p?.mgmt || !!cur.askers.find((a) => a.name === name)?.mgmt,
+      staffId: p?.eval_staff_id ?? null, here: activeNow ? activeNow.has(name) : null, now: numsOf(cur, name, code), usual, months: series };
+  });
+}
+
+/** الفرق على عادته بالنسبة (−69 = أقل بـ 69%) — null لو ما عندهش عادة ولا عادته صغيرة (أقل من 3). */
+export const vsUsual = (now: number, usual: number | null | undefined) => (usual == null || usual < 3 ? null : Math.round((now / usual - 1) * 100));
 
 /** «13 د» / «1.5 س». */
 export const fmtMin = (m: number | null | undefined) => (m == null ? "—" : m < 90 ? `${Math.round(m)} د` : `${(m / 60).toFixed(1)} س`);
