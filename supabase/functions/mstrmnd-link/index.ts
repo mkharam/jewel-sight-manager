@@ -116,7 +116,7 @@ const attrs = (x: any) => x?.attributes ?? x;
 const phone9 = (p: unknown) => String(p ?? "").replace(/\D/g, "").slice(-9);
 
 type Candidate = { id: number; branch_code: string; kind: string; invoice_no: string; net_dirhams: number; sold_at: string; phone9: string };
-type Settings = { mode: "dry" | "live"; template_id: number; stamp_template_id: number | null; mirror_at: string | null; align_currency?: boolean; currency_target?: number | null };
+type Settings = { mode: "dry" | "live"; template_id: number; stamp_template_id: number | null; mirror_at: string | null; align_currency?: boolean; currency_target?: number | null; touch_templates?: number[] | null };
 
 // عدّادات MSTRMND تجي أحياناً {prev, current}.
 const num = (v: any) => Number(v && typeof v === "object" ? v.current : v ?? 0) || 0;
@@ -426,6 +426,32 @@ async function alignCurrency(templateId: number, target?: number | null) {
   return out;
 }
 
+// touch_templates (طلب مرة وحدة): MSTRMND يبعت نسخة جديدة من البطاقة للتليفونات بس لما القالب ولا إعدادات الحساب يتبدّلو،
+// مش لما بيانات الزبون تتبدّل. نزيدو «.» لعنوان الخانة الأولى في القالب ونرجّعوه زي ما كان، باش كل بطاقات القالب
+// تاخذ الإعدادات الحالية (مثلاً بعد ما MSTRMND طفّو «Powered by» تحت الباركود). وبعدها نتأكدو إن العنوان رجع زي ما كان.
+async function touchTemplates(ids: number[]) {
+  const { token } = await accessToken();
+  const patch = (id: number, body: unknown) => api(`/user_templates/${id}`, token, {
+    method: "PATCH", body: JSON.stringify(body), headers: { "Content-Type": "application/merge-patch+json" },
+  });
+  const out: Record<string, unknown> = {};
+  for (const id of ids) {
+    const t = await api(`/user_templates/${id}`, token);
+    const text = t.body?.customField1Text;
+    if (t.status !== 200 || typeof text !== "string" || !text) { out[id] = `skip ${t.status}`; continue; }
+    const a = await patch(id, { customField1Text: `${text}.` });
+    await new Promise((r) => setTimeout(r, 3000));
+    const b = await patch(id, { customField1Text: text });
+    const after = await api(`/user_templates/${id}`, token);
+    const err = (x: { status: number; body: any }) => (x.status >= 300 ? String(x.body?.detail ?? x.body?.title ?? x.status).slice(0, 200) : null);
+    out[id] = {
+      first: a.status, back: b.status, same: after.body?.customField1Text === text,
+      edited: after.body?.lastEdited ?? null, err: err(a) ?? err(b),
+    };
+  }
+  return out;
+}
+
 // ?action=issue (POST {branch, name, phone}، بدخول الموظف): يطلّع بطاقة الولاء بحساب مدير الفرع باش تتسجّل في MSTRMND بفرعه،
 // ويرجّع رابط التركيب (getpass) للـ QR. الرقم اللي عنده بطاقة: MSTRMND يرجّع نفس البطاقة بلا تكرار.
 // branch فاضي = «من الإدارة» (للي يشوف كل الفروع بس): بالحساب الرئيسي وبلا فرع، فما تنحسبش لحتى فرع في البطاقات اللي طلّعها.
@@ -547,6 +573,10 @@ Deno.serve(async (req) => {
           const res = await alignCurrency(s.template_id, s.currency_target).catch((e) => ({ error: String((e as Error).message) }));
           await db.from("mstrmnd_sync_settings")
             .update({ align_currency: false, currency_target: null, align_result: { at: new Date().toISOString(), ...res } }).eq("id", 1);
+        }
+        if (s.touch_templates?.length) {
+          const res = await touchTemplates(s.touch_templates).catch((e) => ({ error: String((e as Error).message) }));
+          await db.from("mstrmnd_sync_settings").update({ touch_templates: null, touch_result: { at: new Date().toISOString(), ...res } }).eq("id", 1);
         }
         for (let round = 1; ; round++) {
           const { data: cur } = await db.from("mstrmnd_sync_settings").select("*").eq("id", 1).single();
