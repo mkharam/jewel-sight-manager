@@ -26,7 +26,7 @@ export default function PageTabs({ tabs }: { tabs: PageTab[] }) {
   return (
     <div className="space-y-3">
       {tabs.length > 1 && (
-        <div className="max-w-5xl mx-auto space-y-1.5">
+        <div className="max-w-5xl mx-auto space-y-1.5 print:hidden">
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist">
             {tabs.map((t) => {
               const active = tab.key === t.key;

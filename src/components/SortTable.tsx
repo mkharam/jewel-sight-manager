@@ -35,7 +35,7 @@ export default function SortTable<T>({ rows, cols, rowKey, initial, numbered, ro
   });
   return (
     <div className="space-y-1.5">
-      <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <label className="flex items-center gap-1.5 text-xs text-muted-foreground print:hidden">
         رتّب حسب
         <select value={key} onChange={(e) => pick(e.target.value)} className="h-8 rounded-md border border-input bg-background px-1 text-xs text-foreground">
           {cols.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
