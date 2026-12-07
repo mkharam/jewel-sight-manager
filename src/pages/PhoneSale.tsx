@@ -1,13 +1,16 @@
 // «بيع من التلفون»: للفروع الزحمة (زي الجرابة) — البياع ما يستناش المكتب:
 //  1. يكتب باركود القطعة زي أمارسوفت (بداية الرقم وتطلعله الاقتراحات من مخزون فرعه)، ولا يمسحه بالقارئ.
 //  2. يصوّر القطعة (الصورة على جنب، والباركود على جنب).
-//  3. يكتب رقم الزبون وطريقة الدفع (والسعر لو يبي)، ويسجّل.
-//  4. يدخّل الفاتورة في أمارسوفت من التلفون بسطح المكتب البعيد، وتنطبع في المحل زي العادة.
-// قاعدة البيانات تربط التسجيل بالفاتورة وحدها أول ما توصل مع المزامنة (عادة ثواني لدقيقة)، وتطلّع أي فرق
-// (قطعة مش في الفاتورة، قطعة بلا صورة، رقم الزبون، السعر، الآجل). الصور تقعد — هي الإثبات.
-import { useEffect, useMemo, useRef, useState } from "react";
+//  3. يكتب رقم الزبون (تطلع بطاقة الولاء وخصمها)، قيمة الفاتورة، وطريقة الدفع (والمقدّم لو آجل)، ويسجّل.
+//  4. تطلعله «فاتورة أمارسوفت»: كل خانة وشن يكتب فيها (الزبون، الباركود، الخصم، الصافي، الدفع)، ويدخّلها في
+//     أمارسوفت من التلفون بسطح المكتب البعيد، وتنطبع في المحل زي العادة.
+// قاعدة البيانات تربط التسجيل بالفاتورة وحدها أول ما توصل مع المزامنة (عادة في دقايق)، وتطلّع أي فرق
+// (قطعة مش في الفاتورة، قطعة بلا صورة، رقم الزبون، السعر، خصم الولاء، الآجل) — حتى لو الفاتورة دخلت بعد أيام.
+// الصور تقعد — هي الإثبات.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Check, Copy, Loader2, ScanLine, Smartphone, Trash2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Award, Camera, Check, Copy, Loader2, ScanLine, Smartphone, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18,9 +21,11 @@ import { sb, addDays, branchLabel, formatLD, formatTripoli, tripoliToday } from 
 import { compressImage } from "@/lib/image-compress";
 import { tagKey } from "@/lib/tagReader";
 import {
-  LATE_MINUTES, PAYMENTS, READ_LABEL, issueText, itemWarning, paymentLabel, phoneOk, statusView, suggestTags,
+  AMARSOFT_PAYMENT, LATE_MINUTES, PAYMENTS, READ_LABEL, invoiceMoney, issueText, itemWarning, paymentLabel, phoneOk, statusView, suggestTags,
   type PhoneItem, type PhonePayment, type PhoneSaleRow, type StockTag, type TagRead,
 } from "@/lib/phoneSale";
+import { discountNow, type TierKey, type TierSettings } from "@/lib/loyaltyDiscount";
+import { TIERS } from "@/lib/loyalty";
 
 type Branch = { code: string; branch_id: string | null; name: string };
 type Info = { found: boolean; in_stock: boolean; stock_branch: string | null; type_name: string | null; karat: string | null; grams: number | null };
@@ -63,8 +68,8 @@ export default function PhoneSale() {
       <div>
         <h1 className="flex items-center gap-2 text-xl font-bold"><Smartphone className="size-5" /> بيع من التلفون</h1>
         <p className="text-sm text-muted-foreground">
-          اكتب باركود القطعة ولا امسحه، صوّرها، اكتب رقم الزبون، وسجّل. بعدها دخّل الفاتورة في أمارسوفت من التلفون (سطح المكتب البعيد) —
-          السيستم يربطها بالتسجيل وحده ويطلّع أي فرق.
+          اكتب باركود القطعة ولا امسحه، صوّرها، اكتب رقم الزبون وقيمة الفاتورة، وسجّل — يطلعلك كل اللي تكتبه في فاتورة أمارسوفت (والخصم لو عنده بطاقة ولاء).
+          دخّلها من التلفون (سطح المكتب البعيد) واطبعها — السيستم يربطها بالتسجيل وحده ويطلّع أي فرق.
         </p>
       </div>
       {lead && branches.data && (
@@ -85,9 +90,46 @@ export default function PhoneSale() {
 }
 
 // ===================== تسجيل بيعة =====================
+type Person = {
+  name: string | null; phone9: string; has_card: boolean; card_level: string | null; card_pct: number | null;
+  purchases: number | null; history_ld?: number | null; rewards_unused: number | null;
+};
+type LoyaltySettings = TierSettings;
+/** بطاقة الولاء برقم الزبون (نفس «خصم الزبون»): مستواه وخصمه، واسمه لو مسجّل. */
+function useLoyalty(phone9: string | null) {
+  const settings = useQuery({
+    queryKey: ["loyalty-settings"],
+    staleTime: 10 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await sb.from("loyalty_settings").select("*").eq("id", 1).single();
+      if (error) throw error;
+      return data as LoyaltySettings;
+    },
+  });
+  const person = useQuery({
+    queryKey: ["phone-sale-loyalty", phone9],
+    enabled: !!phone9,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await sb.rpc("loyalty_lookup", { p_q: phone9 });
+      if (error) throw error;
+      return ((data ?? []) as Person[]).find((x) => x.phone9 === phone9) ?? null;
+    },
+  });
+  return { person: phone9 ? person.data ?? null : null, settings: settings.data ?? null, loading: !!phone9 && person.isLoading };
+}
+
+/** كل اللي يلزم البياع باش يدخّل الفاتورة في أمارسوفت، بنفس ترتيب شاشة أمارسوفت. */
+type Sheet = {
+  seller: string | null; name: string | null; phone: string;
+  items: { tag: string | null; type_name?: string | null; karat?: string | null; grams?: number | null }[];
+  money: ReturnType<typeof invoiceMoney>; pct: number; payment: PhonePayment; paid: number | null; note: string | null;
+  hasCard: boolean | null;
+};
+
 function NewSale({ code }: { code: string }) {
   const qc = useQueryClient();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const stock = useBranchStock(code);
   const [pieces, setPieces] = useState<Piece[]>([]);
   const piecesRef = useRef<Piece[]>([]);
@@ -96,9 +138,10 @@ function NewSale({ code }: { code: string }) {
   const [phone, setPhone] = useState("");
   const [payment, setPayment] = useState<PhonePayment>("cash");
   const [price, setPrice] = useState("");
+  const [paid, setPaid] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-  const [done, setDone] = useState<{ tags: string[]; phone: string; payment: PhonePayment } | null>(null);
+  const [done, setDone] = useState<Sheet | null>(null);
   const camera = useRef<HTMLInputElement>(null);
   const photoFor = useRef<string | null>(null);
 
@@ -151,16 +194,32 @@ function NewSale({ code }: { code: string }) {
     return ps.filter((x) => x.key !== key);
   });
 
-  const priceNum = price.trim() === "" ? null : Number(price.replace(/,/g, ""));
+  const digits = phone.replace(/\D/g, "");
+  const phone9 = phoneOk(phone) && digits.length >= 9 ? digits.slice(-9) : null;
+  const loyalty = useLoyalty(phone9);
+  const person = loyalty.person;
+  const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(/[,\s]/g, "")));
+  const priceNum = num(price);
+  const paidNum = payment === "credit" ? num(paid) : null;
+  const disc = person?.has_card && loyalty.settings ? discountNow(person, priceNum ?? 0, loyalty.settings) : null;
+  const pct = disc?.pct ?? (person?.has_card ? Number(person.card_pct ?? 0) : 0);
+  const money = priceNum != null && priceNum > 0 ? invoiceMoney(priceNum, pct) : null;
+  const custName = name.trim() || person?.name?.trim() || "";
+
   const problems: string[] = [];
   if (!pieces.length) problems.push("اكتب باركود القطعة ولا امسحه");
   const noPhoto = pieces.findIndex((p) => !p.file);
   if (noPhoto >= 0) problems.push(`صوّر القطعة ${noPhoto + 1}`);
   if (!phoneOk(phone)) problems.push("رقم الزبون غلط");
-  if (priceNum != null && !(priceNum > 0)) problems.push("السعر غلط");
-  if (payment === "credit" && phone.replace(/\D/g, "").length < 9) problems.push("البيع بالآجل لازم رقم الزبون");
+  if (priceNum != null && !(priceNum > 0)) problems.push("قيمة الفاتورة غلط");
+  if (payment === "credit" && !phone9) problems.push("البيع بالآجل لازم رقم الزبون");
+  if (payment === "credit" && !custName) problems.push("البيع بالآجل لازم اسم الزبون");
+  if (paidNum != null && !(paidNum >= 0)) problems.push("المقدّم غلط");
+  if (paidNum != null && money && paidNum * 1000 > money.net) problems.push("المقدّم أكثر من الصافي");
   // قطع بلا باركود بس: السيستم يلقى الفاتورة بالسعر والوقت.
-  if (pieces.length && pieces.every((p) => p.read === "none") && priceNum == null) problems.push("القطع بلا باركود — اكتب السعر الكامل باش السيستم يلقى الفاتورة");
+  if (pieces.length && pieces.every((p) => p.read === "none") && priceNum == null) problems.push("القطع بلا باركود — اكتب قيمة الفاتورة باش السيستم يلقاها");
+  // الخصم يتحسب من بطاقته: نستنوه قبل ما نسجّلوا الصافي.
+  if (loyalty.loading) problems.push("يشيّك في بطاقة الولاء…");
 
   const save = async () => {
     if (problems.length || !user) return;
@@ -177,19 +236,27 @@ function NewSale({ code }: { code: string }) {
           in_stock: p.info?.found ? p.info.in_stock : null, stock_branch: p.info?.stock_branch ?? null,
         };
       }));
+      const paidDirhams = paidNum == null ? null : Math.round(paidNum * 1000);
       const { error } = await sb.from("phone_sales").insert({
         branch_code: code,
-        customer_name: name.trim() || null,
-        customer_phone: phone.replace(/\D/g, "") || null,
+        customer_name: custName || null,
+        customer_phone: digits || null,
         payment,
-        agreed_dirhams: priceNum == null ? null : Math.round(priceNum * 1000),
+        // اللي يدفعه الزبون (بعد خصم الولاء) — يتقارن بصافي فاتورة أمارسوفت.
+        agreed_dirhams: money?.net ?? null,
+        gross_dirhams: money?.gross ?? null,
+        loyalty_pct: pct > 0 ? pct : null,
+        paid_dirhams: paidDirhams,
         note: note.trim() || null,
         items,
       });
       if (error) throw error;
-      setDone({ tags: items.map((i) => i.tag ?? "قطعة بلا باركود"), phone: phone.replace(/\D/g, ""), payment });
+      setDone({
+        seller: profile?.full_name ?? null, name: custName || null, phone: digits, items, money, pct, payment,
+        paid: paidDirhams, note: note.trim() || null, hasCard: phone9 ? !!person?.has_card : null,
+      });
       pieces.forEach((p) => p.preview && URL.revokeObjectURL(p.preview));
-      setPieces([]); setName(""); setPhone(""); setPayment("cash"); setPrice(""); setNote("");
+      setPieces([]); setName(""); setPhone(""); setPayment("cash"); setPrice(""); setPaid(""); setNote("");
       qc.invalidateQueries({ queryKey: ["phone-sales"] });
     } catch (e) {
       toast.error(`ما تسجّلتش: ${(e as Error).message}`);
@@ -198,29 +265,7 @@ function NewSale({ code }: { code: string }) {
     }
   };
 
-  if (done) {
-    const copy = async () => {
-      try { await navigator.clipboard.writeText(done.tags.join("\n")); toast.success("تنسخ — الصقه في أمارسوفت"); } catch { toast.error("ما قدرش ينسخ"); }
-    };
-    return (
-      <Card className="space-y-3 border-emerald-500/40 bg-emerald-500/5 p-4">
-        <p className="flex items-center gap-2 text-lg font-bold text-emerald-700 dark:text-emerald-400"><Check className="size-5" /> تسجّلت البيعة</p>
-        <p className="text-sm">توا افتح <b>سطح المكتب البعيد</b> ودخّل الفاتورة في أمارسوفت واطبعها — الزبون ياخذ ورقته طول:</p>
-        <div className="space-y-1 rounded-lg bg-background p-3 font-mono text-2xl font-bold tracking-wider" dir="ltr">
-          {done.tags.map((t, i) => <div key={i}>{t}</div>)}
-        </div>
-        <div className="text-sm">
-          {done.phone && <p>رقم الزبون: <b dir="ltr">{done.phone}</b></p>}
-          <p>الدفع: <b>{paymentLabel(done.payment)}</b></p>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <Button variant="outline" onClick={copy}><Copy className="ml-2 size-4" /> انسخ الباركود</Button>
-          <Button onClick={() => setDone(null)}>بيعة جديدة</Button>
-        </div>
-        <p className="text-xs text-muted-foreground">المطابقة مع أمارسوفت تصير وحدها ورا ما تسجّل الفاتورة (عادة في أقل من دقيقة) — الزبون ما يستناهاش. تابعها تحت في «تسجيلات اليوم».</p>
-      </Card>
-    );
-  }
+  if (done) return <InvoiceSheet s={done} onNext={() => setDone(null)} />;
 
   const taken = pieces.map((p) => p.tag).filter((t): t is string => !!t);
   return (
@@ -244,9 +289,10 @@ function NewSale({ code }: { code: string }) {
         </div>
         <div>
           <label className="text-xs text-muted-foreground" htmlFor="ps-name">اسم الزبون</label>
-          <Input id="ps-name" value={name} onChange={(e) => setName(e.target.value)} />
+          <Input id="ps-name" value={name} placeholder={person?.name ?? ""} onChange={(e) => setName(e.target.value)} />
         </div>
       </div>
+      {phone9 && <LoyaltyStrip loading={loyalty.loading} person={person} pct={pct} why={disc?.why ?? null} tier={disc?.tier ?? null} money={money} />}
       <div className="space-y-1">
         <p className="text-xs text-muted-foreground">الدفع</p>
         <div className="grid grid-cols-4 gap-1.5">
@@ -257,20 +303,141 @@ function NewSale({ code }: { code: string }) {
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
         <div>
-          <label className="text-xs text-muted-foreground" htmlFor="ps-price">السعر الكامل بالدينار (اختياري)</label>
+          <label className="text-xs text-muted-foreground" htmlFor="ps-price">قيمة الفاتورة بالدينار — قبل الخصم</label>
           <Input id="ps-price" inputMode="decimal" dir="ltr" value={price} onChange={(e) => setPrice(e.target.value)} />
         </div>
+        {payment === "credit" ? (
+          <div>
+            <label className="text-xs text-muted-foreground" htmlFor="ps-paid">المقدّم توا (والباقي دين)</label>
+            <Input id="ps-paid" inputMode="decimal" dir="ltr" placeholder="0" value={paid} onChange={(e) => setPaid(e.target.value)} />
+          </div>
+        ) : (
+          <div>
+            <label className="text-xs text-muted-foreground" htmlFor="ps-note">ملاحظة</label>
+            <Input id="ps-note" value={note} onChange={(e) => setNote(e.target.value)} />
+          </div>
+        )}
+      </div>
+      {payment === "credit" && (
         <div>
           <label className="text-xs text-muted-foreground" htmlFor="ps-note">ملاحظة</label>
           <Input id="ps-note" value={note} onChange={(e) => setNote(e.target.value)} />
         </div>
-      </div>
+      )}
 
       {problems.length > 0 && pieces.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">{problems[0]}</p>}
       <Button className="h-12 w-full text-base" disabled={saving || problems.length > 0} onClick={() => void save()}>
         {saving ? <Loader2 className="ml-2 size-5 animate-spin" /> : <Check className="ml-2 size-5" />}
         {saving ? "يرفع الصور…" : "سجّل البيعة"}
       </Button>
+    </Card>
+  );
+}
+
+/** بطاقة الولاء تحت رقم الزبون: الخصم اللي ينكتب في أمارسوفت (نفس «خصم الزبون»). */
+function LoyaltyStrip({ loading, person, pct, why, tier, money }: {
+  loading: boolean; person: Person | null; pct: number; why: "this" | "history" | null; tier: TierKey | null;
+  money: ReturnType<typeof invoiceMoney>;
+}) {
+  if (loading) return <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> يشيّك في بطاقة الولاء…</p>;
+  if (!person?.has_card) {
+    return (
+      <p className="rounded-lg border border-sky-300 bg-sky-50 p-2 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950/30 dark:text-sky-100" data-testid="loyalty">
+        ما عندهش بطاقة ولاء، فما فيش خصم. بعد ما تسجّل تقدر تطلّعله البطاقة.
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-1 rounded-lg border border-emerald-300 bg-emerald-50 p-2 text-sm text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100" data-testid="loyalty">
+      <p className="font-bold">💳 بطاقة ولاء {person.card_level ?? ""} — خصم {pct}%</p>
+      {why && tier && (
+        <p className="text-xs">
+          {why === "this" ? `الشرية هذي توصّله ${TIERS[tier].label}: الخصم ${pct}% من توا.` : `شرياته القديمة توصّله ${TIERS[tier].label}: الخصم ${pct}% من توا.`}
+        </p>
+      )}
+      {money && money.discount > 0 && (
+        <p className="text-xs">خصم {formatLD(money.discount)} من {formatLD(money.gross)} → الصافي <b>{formatLD(money.net)}</b></p>
+      )}
+      {!money && <p className="text-xs">اكتب قيمة الفاتورة تحت ويطلعلك الخصم بالدينار.</p>}
+      {Number(person.rewards_unused ?? 0) > 0 && <p className="text-xs font-bold">🎁 عنده هدية بطاقة الأختام — شوفها في «خصم الزبون».</p>}
+    </div>
+  );
+}
+
+const copyText = async (text: string, what: string) => {
+  try { await navigator.clipboard.writeText(text); toast.success(`${what} تنسخ — الصقه في أمارسوفت`); } catch { toast.error("ما قدرش ينسخ"); }
+};
+
+function Row({ n, label, children }: { n: number; label: string; children: ReactNode }) {
+  return (
+    <li className="flex gap-2 border-b py-2 last:border-b-0">
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">{n}</span>
+      <div className="min-w-0 flex-1">
+        <p className="text-xs text-muted-foreground">{label}</p>
+        <div className="text-sm">{children}</div>
+      </div>
+    </li>
+  );
+}
+
+/** بعد التسجيل: الفاتورة زي ما تنكتب في أمارسوفت — كل خانة وقيمتها، والرقم والباركود ينسخوا. */
+function InvoiceSheet({ s, onNext }: { s: Sheet; onNext: () => void }) {
+  const tags = s.items.map((i) => i.tag).filter((t): t is string => !!t);
+  const credit = s.payment === "credit";
+  const rest = credit && s.money ? s.money.net - (s.paid ?? 0) : null;
+  let n = 0;
+  return (
+    <Card className="space-y-3 border-emerald-500/40 bg-emerald-500/5 p-4" data-testid="invoice-sheet">
+      <p className="flex items-center gap-2 text-lg font-bold text-emerald-700 dark:text-emerald-400"><Check className="size-5" /> تسجّلت البيعة</p>
+      <p className="text-sm">توا افتح <b>سطح المكتب البعيد</b> ودخّل الفاتورة في أمارسوفت بالترتيب هذا، واطبعها — الزبون ياخذ ورقته طول:</p>
+      <ol className="rounded-lg bg-background px-3">
+        <Row n={++n} label="البياع (الناقل)">اختار اسمك{s.seller ? <> — <b>{s.seller}</b></> : null}</Row>
+        <Row n={++n} label="الزبون">
+          {s.name ? <b>{s.name}</b> : <span className="text-muted-foreground">بلا اسم</span>}
+          {s.phone ? (
+            <span className="mt-1 flex items-center gap-2">
+              <b className="font-mono text-lg" dir="ltr">{s.phone}</b>
+              <Button size="sm" variant="outline" className="h-7 px-2" onClick={() => void copyText(s.phone, "الرقم")}><Copy className="size-3.5" /></Button>
+            </span>
+          ) : <span className="text-muted-foreground"> · بلا رقم</span>}
+          {s.phone && <p className="text-xs text-muted-foreground">الرقم لازم في الفاتورة: بيه تنحسب الشرية على بطاقة الولاء.</p>}
+        </Row>
+        <Row n={++n} label={`القطع (${s.items.length}) — اكتب الباركود في أمارسوفت`}>
+          <div className="space-y-1">
+            {s.items.map((it, i) => (
+              <div key={i} className="flex flex-wrap items-baseline gap-x-2">
+                <span className="font-mono text-2xl font-bold tracking-wider" dir="ltr">{it.tag ?? "بلا باركود"}</span>
+                <span className="text-xs text-muted-foreground">{[it.type_name, it.karat, it.grams != null ? `${it.grams} جم` : null].filter(Boolean).join(" · ")}</span>
+              </div>
+            ))}
+          </div>
+        </Row>
+        {s.money && <Row n={++n} label="قيمة الفاتورة (قبل الخصم)"><b className="text-base tabular-nums">{formatLD(s.money.gross)}</b></Row>}
+        {s.money && s.money.discount > 0 && (
+          <Row n={++n} label={`خانة الخصم — خصم الولاء ${s.pct}%`}><b className="text-base tabular-nums text-emerald-700 dark:text-emerald-400">{formatLD(s.money.discount)}</b></Row>
+        )}
+        {!s.money && s.pct > 0 && <Row n={++n} label="خانة الخصم">خصم الولاء <b>{s.pct}%</b> من قيمة الفاتورة</Row>}
+        {s.money && <Row n={++n} label="الصافي (اللي يدفعه الزبون)"><b className="text-lg tabular-nums">{formatLD(s.money.net)}</b></Row>}
+        <Row n={++n} label="الدفع">
+          {credit && rest != null ? (
+            <span className="space-y-0.5">
+              {(s.paid ?? 0) > 0 && <span className="block">نقداً (ولا حوالة): <b className="tabular-nums">{formatLD(s.paid)}</b></span>}
+              <span className="block">{AMARSOFT_PAYMENT.credit}: <b className="tabular-nums">{formatLD(rest)}</b></span>
+            </span>
+          ) : <b>{AMARSOFT_PAYMENT[s.payment]}</b>}
+        </Row>
+      </ol>
+      {s.note && <p className="text-xs text-muted-foreground">ملاحظة: {s.note}</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="outline" disabled={!tags.length} onClick={() => void copyText(tags.join("\n"), "الباركود")}><Copy className="ml-2 size-4" /> انسخ الباركود</Button>
+        <Button onClick={onNext}>بيعة جديدة</Button>
+      </div>
+      {s.hasCard === false && (
+        <Button asChild variant="outline" className="w-full">
+          <Link to={`/loyalty?tab=discount&q=0${s.phone.slice(-9)}`}><Award className="ml-2 size-4" /> ما عندهش بطاقة ولاء — طلّعهاله</Link>
+        </Button>
+      )}
+      <p className="text-xs text-muted-foreground">المطابقة مع أمارسوفت تصير وحدها ورا ما تسجّل الفاتورة (عادة في دقايق) — الزبون ما يستناهاش. تابعها تحت في «تسجيلات اليوم».</p>
     </Card>
   );
 }
@@ -307,7 +474,7 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
       <div className="flex gap-1.5">
         <Input
           ref={input} aria-label="باركود القطعة" placeholder="اكتب الباركود" inputMode="numeric" dir="ltr" autoComplete="off"
-          className="h-12 font-mono text-lg" value={q} onChange={(e) => onType(e.target.value)}
+          className="h-12 font-mono text-lg placeholder:font-sans placeholder:text-base" value={q} onChange={(e) => onType(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } }} />
         <Button type="button" className="h-12 shrink-0 px-3" variant="outline" aria-label="قارئ الباركود" onClick={() => setScan(true)}>
           <ScanLine className="size-5" />
@@ -455,6 +622,8 @@ function SalesList({ branch, showSeller, canCancelAll }: { branch: string | null
                 <span className="font-mono" dir="ltr">{r.items.map((it) => it.tag ?? "بلا باركود").join(" · ")}</span>
                 {" — "}{paymentLabel(r.payment)}
                 {r.agreed_dirhams != null && ` · ${formatLD(r.agreed_dirhams)}`}
+                {Number(r.loyalty_pct ?? 0) > 0 && ` (بعد خصم الولاء ${r.loyalty_pct}%)`}
+                {r.payment === "credit" && r.paid_dirhams != null && ` · مقدّم ${formatLD(r.paid_dirhams)}`}
                 {(r.customer_name || r.customer_phone) && ` · ${[r.customer_name, r.customer_phone].filter(Boolean).join(" ")}`}
               </p>
               {r.invoice_no && (

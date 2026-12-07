@@ -24,6 +24,6 @@ export function discountNow(p: { card_pct: number | null; purchases: number | nu
   if (!s) return { pct: card, base, tier: null as TierKey | null, why: null as "this" | "history" | null };
   const after = tierAt(base + Math.max(0, value), s);
   const pct = Math.max(card, after.pct);
-  const why = pct > card ? (tierAt(base, s).pct >= pct ? "history" : "this") : null;
+  const why: "this" | "history" | null = pct > card ? (tierAt(base, s).pct >= pct ? "history" : "this") : null;
   return { pct, base, tier: after.tier, why };
 }

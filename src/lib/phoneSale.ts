@@ -11,6 +11,18 @@ export const PAYMENTS: { key: PhonePayment; label: string }[] = [
   { key: "credit", label: "آجل" },
 ];
 export const paymentLabel = (p: string | null | undefined) => PAYMENTS.find((x) => x.key === p)?.label ?? "—";
+/** اسم طريقة الدفع كيف تبان في شاشة الدفع في أمارسوفت (CASH · BANK · C · SELL). */
+export const AMARSOFT_PAYMENT: Record<PhonePayment, string> = {
+  cash: "نقداً", transfer: "حوالة مصرفية", card: "بطاقة مصرفية", credit: "بيع بالآجل",
+};
+
+/** فلوس الفاتورة بالدرهم (1 د.ل = 1000): القيمة قبل الخصم، خصم الولاء (بالدينار الكامل، زي «خصم الزبون»)، والصافي. */
+export function invoiceMoney(valueLd: number | null, pct: number) {
+  if (valueLd == null || !(valueLd > 0)) return null;
+  const gross = Math.round(valueLd * 1000);
+  const discount = pct > 0 ? Math.round((valueLd * pct) / 100) * 1000 : 0;
+  return { gross, discount, net: gross - discount };
+}
 
 /** كيف وصلنا للباركود: مكتوب (ولا مختار من الاقتراحات)، بالقارئ، ولا قطعة بلا باركود.
  *  «photo» = انقرا من صورة القطعة (التسجيلات الأولى قبل ما الصورة والباركود يتفرّقوا). */
@@ -51,6 +63,7 @@ export type PhoneIssue =
   | { kind: "phone"; app: string; invoice: string }
   | { kind: "phone_missing"; app: string }
   | { kind: "price"; app: number; invoice: number }
+  | { kind: "discount"; pct: number; app: number; invoice: number }
   | { kind: "credit"; app: boolean; invoice: boolean };
 
 export type PhoneSaleRow = {
@@ -59,10 +72,14 @@ export type PhoneSaleRow = {
   items: PhoneItem[]; status: "waiting" | "matched" | "mismatch" | "cancelled"; issues: PhoneIssue[]; matched_at: string | null;
   invoice_id: number | null; invoice_no: string | null; invoice_net: number | null; invoice_sman: string | null;
   invoice_customer: string | null; invoice_seen_at: string | null;
+  /** قيمة الفاتورة قبل خصم الولاء، ونسبته (agreed_dirhams = بعد الخصم). */
+  gross_dirhams?: number | null; loyalty_pct?: number | null;
+  /** البيع بالآجل: المدفوع توا (والباقي دين). */
+  paid_dirhams?: number | null;
 };
 
-/** تسجيل ما انربطش بعد الوقت هذا = الفاتورة غالباً ما دخلتش أمارسوفت. الفاتورة توصل عادة في ثواني لدقيقة
- *  (المراقب الحي على السيرفر)، وأقصاها 5 دقايق (المزامنة الدورية). */
+/** تسجيل ما انربطش بعد الوقت هذا = الفاتورة غالباً لسه ما دخلتش أمارسوفت. الفاتورة توصل عادة في دقيقة لـ6 دقايق
+ *  (نص الفواتير يوصل في دقيقة بالمراقب الحي، والباقي مع المزامنة كل 5 دقايق؛ ساعة السيرفر ورا بـ7 دقايق تقريباً). */
 export const LATE_MINUTES = 15;
 
 export function issueText(i: PhoneIssue): string {
@@ -79,6 +96,8 @@ export function issueText(i: PhoneIssue): string {
       return `رقم الزبون (${i.app}) ما تكتبش في الفاتورة`;
     case "price":
       return `السعر مختلف: ${formatLD(i.app)} في التلفون، و${formatLD(i.invoice)} في الفاتورة`;
+    case "discount":
+      return `خصم الولاء ${i.pct}% (${formatLD(i.app)}) ما تكتبش في الفاتورة`;
     case "credit":
       return i.app ? "في التلفون آجل، والفاتورة مش آجل" : "الفاتورة آجل، وفي التلفون مش آجل";
   }
@@ -91,7 +110,7 @@ export function statusView(r: Pick<PhoneSaleRow, "status" | "created_at" | "invo
   if (r.status === "mismatch") return { label: `⚠️ فاتورة ${r.invoice_no} — فيها فرق`, tone: "bg-amber-500/15 text-amber-700 dark:text-amber-400" };
   const late = now - new Date(r.created_at).getTime() > LATE_MINUTES * 60_000;
   return late
-    ? { label: "❌ ما دخلتش أمارسوفت", tone: "bg-red-500/15 text-red-700 dark:text-red-400" }
+    ? { label: "❌ لسه ما دخلتش أمارسوفت", tone: "bg-red-500/15 text-red-700 dark:text-red-400" }
     : { label: "⏳ يستنى فاتورة أمارسوفت", tone: "bg-sky-500/15 text-sky-700 dark:text-sky-400" };
 }
 

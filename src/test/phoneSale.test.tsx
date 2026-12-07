@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { issueText, statusView, suggestTags, type PhoneSaleRow } from "@/lib/phoneSale";
+import { invoiceMoney, issueText, statusView, suggestTags, type PhoneSaleRow } from "@/lib/phoneSale";
 
 const insert = vi.fn();
 const upload = vi.fn();
@@ -15,6 +16,13 @@ const stock = [
   { tag: "03004410", type_name: "حلق", karat: "18", grams: 2 },
   { tag: "03004455", type_name: "سلسلة", karat: "21", grams: 7.5 },
 ];
+// بطاقات الولاء برقم الزبون (loyalty_lookup).
+const settings = { ld_per_point: 100, silver_points: 700, gold_points: 1000, bronze_discount: 1, silver_discount: 3, gold_discount: 5 };
+const people: Record<string, unknown> = {
+  "912345678": { name: "علي الزروق", phone9: "912345678", has_card: true, card_level: "ذهبي", card_pct: 5, purchases: 120000, history_ld: 120000, rewards_unused: 0 },
+  "925550000": { name: "سعاد", phone9: "925550000", has_card: true, card_level: "فضي", card_pct: 3, purchases: 95000, history_ld: 95000, rewards_unused: 1 },
+  "944440000": { name: "خالد", phone9: "944440000", has_card: false, card_level: null, card_pct: null, purchases: null, history_ld: 2000, rewards_unused: null },
+};
 const lookups: Record<string, unknown> = {
   "01009999": { found: true, in_stock: false, branch_code: "01", type_name: "سلسلة", karat: "21", grams: 5 },
 };
@@ -22,14 +30,15 @@ const lookups: Record<string, unknown> = {
 vi.mock("@/integrations/supabase/client", () => {
   const query = (data: unknown) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "order", "eq"]) q[m] = () => q;
+    for (const m of ["select", "order", "eq", "single"]) q[m] = () => q;
     q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data, error: null }).then(res);
     return q;
   };
   return {
     supabase: {
       from: (table: string) => ({
-        ...query(table === "amarsoft_branch_map" ? [{ code: "03", branch_id: "b3", separate: false, branches: { name: "الجرابة" } }] : []),
+        ...query(table === "amarsoft_branch_map" ? [{ code: "03", branch_id: "b3", separate: false, branches: { name: "الجرابة" } }]
+          : table === "loyalty_settings" ? settings : []),
         insert: (row: unknown) => { insert(table, row); return Promise.resolve({ error: null }); },
       }),
       rpc: (name: string, args: Record<string, string>) => {
@@ -37,6 +46,7 @@ vi.mock("@/integrations/supabase/client", () => {
         if (name === "phone_sale_stock") return Promise.resolve({ data: args.p_branch === "03" ? stock : [], error: null });
         if (name === "amarsoft_lookup_tag") return Promise.resolve({ data: [lookups[args.p_code] ?? { found: false, in_stock: false }], error: null });
         if (name === "phone_sales_list") return Promise.resolve({ data: listRows, error: null });
+        if (name === "loyalty_lookup") return Promise.resolve({ data: people[args.p_q] ? [people[args.p_q]] : [], error: null });
         return Promise.resolve({ data: null, error: null });
       },
       storage: {
@@ -65,7 +75,7 @@ URL.createObjectURL = () => "blob:preview";
 URL.revokeObjectURL = () => {};
 
 function page() {
-  return render(<QueryClientProvider client={new QueryClient()}><PhoneSale /></QueryClientProvider>);
+  return render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><PhoneSale /></QueryClientProvider></MemoryRouter>);
 }
 const barcode = () => screen.getByLabelText("باركود القطعة");
 const type = (v: string) => fireEvent.change(barcode(), { target: { value: v } });
@@ -111,9 +121,13 @@ describe("PhoneSale", () => {
     expect(saveBtn()).toBeDisabled();
     photo(container, 1);
     expect(await screen.findByAltText("القطعة 1")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "091 234 5678" } });
+    fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "091 234 5679" } });
     fireEvent.click(screen.getByRole("button", { name: "آجل" }));
-    fireEvent.change(screen.getByLabelText(/السعر الكامل/), { target: { value: "4,100" } });
+    fireEvent.change(screen.getByLabelText(/قيمة الفاتورة/), { target: { value: "4,100" } });
+    // الآجل لازم اسم الزبون.
+    expect(await screen.findByText("البيع بالآجل لازم اسم الزبون")).toBeInTheDocument();
+    expect(saveBtn()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("اسم الزبون"), { target: { value: "علي" } });
     await waitFor(() => expect(saveBtn()).toBeEnabled());
     fireEvent.click(saveBtn());
     await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
@@ -123,7 +137,8 @@ describe("PhoneSale", () => {
     const [table, row] = insert.mock.calls[0];
     expect(table).toBe("phone_sales");
     expect(row).toMatchObject({
-      branch_code: "03", customer_phone: "0912345678", payment: "credit", agreed_dirhams: 4100000,
+      branch_code: "03", customer_name: "علي", customer_phone: "0912345679", payment: "credit", agreed_dirhams: 4100000,
+      gross_dirhams: 4100000, loyalty_pct: null, paid_dirhams: null,
       items: [{ tag: "03004403", photo: path, read: "typed", type_name: "خاتم", karat: "18", grams: 3.2, in_stock: true, stock_branch: "03" }],
     });
     expect(await screen.findByText(/تسجّلت البيعة/)).toBeInTheDocument();
@@ -199,7 +214,7 @@ describe("PhoneSale", () => {
     expect(screen.getByText("⚠️ فاتورة 1290 — فيها فرق")).toBeInTheDocument();
     expect(screen.getByText("في التلفون آجل، والفاتورة مش آجل")).toBeInTheDocument();
     expect(screen.getByText("قطعة في الفاتورة بلا صورة: 03007777")).toBeInTheDocument();
-    expect(screen.getByText("❌ ما دخلتش أمارسوفت")).toBeInTheDocument();
+    expect(screen.getByText("❌ لسه ما دخلتش أمارسوفت")).toBeInTheDocument();
     expect(screen.getByText("⏳ يستنى فاتورة أمارسوفت")).toBeInTheDocument();
     // البياع يلغي تسجيله اللي لين توا ما انربطش بس.
     const cards = screen.getAllByTestId("phone-sale");
@@ -212,6 +227,83 @@ describe("PhoneSale", () => {
   });
 });
 
+describe("PhoneSale — what to type in Amarsoft", () => {
+  beforeEach(() => { insert.mockReset(); upload.mockReset(); rpc.mockReset(); listRows = []; });
+  async function onePiece(container: HTMLElement) {
+    await ready();
+    type("03004403");
+    await screen.findByText("03004403");
+    photo(container, 1);
+    await screen.findByAltText("القطعة 1");
+  }
+
+  it("takes the loyalty discount from the customer's card and shows the whole Amarsoft invoice after saving", async () => {
+    const { container } = page();
+    await onePiece(container);
+    fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0912345678" } });
+    const strip = await screen.findByTestId("loyalty");
+    await waitFor(() => expect(strip).toHaveTextContent("بطاقة ولاء ذهبي — خصم 5%"));
+    // الاسم من السيستم لو ما تكتبش.
+    expect(screen.getByLabelText("اسم الزبون")).toHaveAttribute("placeholder", "علي الزروق");
+    fireEvent.change(screen.getByLabelText(/قيمة الفاتورة/), { target: { value: "10,000" } });
+    expect(strip).toHaveTextContent("خصم 500 د.ل من 10,000 د.ل → الصافي 9,500 د.ل");
+    await waitFor(() => expect(saveBtn()).toBeEnabled());
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
+    expect(insert.mock.calls[0][1]).toMatchObject({
+      customer_name: "علي الزروق", customer_phone: "0912345678", payment: "cash",
+      agreed_dirhams: 9500000, gross_dirhams: 10000000, loyalty_pct: 5, paid_dirhams: null,
+    });
+    const sheet = await screen.findByTestId("invoice-sheet");
+    expect(sheet).toHaveTextContent("البياع (الناقل)اختار اسمك — سالم");
+    expect(sheet).toHaveTextContent("علي الزروق");
+    expect(sheet).toHaveTextContent("0912345678");
+    expect(sheet).toHaveTextContent("03004403");
+    expect(sheet).toHaveTextContent("خاتم · 18 · 3.2 جم");
+    expect(sheet).toHaveTextContent("قيمة الفاتورة (قبل الخصم)10,000 د.ل");
+    expect(sheet).toHaveTextContent("خانة الخصم — خصم الولاء 5%500 د.ل");
+    expect(sheet).toHaveTextContent("الصافي (اللي يدفعه الزبون)9,500 د.ل");
+    expect(sheet).toHaveTextContent("الدفعنقداً");
+    expect(within(sheet).queryByText(/طلّعهاله/)).toBeNull();
+  });
+
+  it("gives the higher level when this purchase reaches it, like the discount page", async () => {
+    const { container } = page();
+    await onePiece(container);
+    fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0925550000" } });
+    const strip = await screen.findByTestId("loyalty");
+    await waitFor(() => expect(strip).toHaveTextContent("فضي — خصم 3%"));
+    expect(strip).toHaveTextContent("هدية بطاقة الأختام");
+    fireEvent.change(screen.getByLabelText(/قيمة الفاتورة/), { target: { value: "6000" } });
+    expect(strip).toHaveTextContent("الشرية هذي توصّله ذهبي: الخصم 5% من توا.");
+    expect(strip).toHaveTextContent("الصافي 5,700 د.ل");
+  });
+
+  it("credit: the down payment and the debt are split the way Amarsoft's payment screen takes them", async () => {
+    const { container } = page();
+    await onePiece(container);
+    fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0944440000" } });
+    expect(await screen.findByText(/ما عندهش بطاقة ولاء، فما فيش خصم/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "آجل" }));
+    fireEvent.change(screen.getByLabelText(/قيمة الفاتورة/), { target: { value: "10000" } });
+    fireEvent.change(screen.getByLabelText(/المقدّم توا/), { target: { value: "12000" } });
+    expect(await screen.findByText("المقدّم أكثر من الصافي")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/المقدّم توا/), { target: { value: "3,000" } });
+    await waitFor(() => expect(saveBtn()).toBeEnabled());
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
+    expect(insert.mock.calls[0][1]).toMatchObject({
+      customer_name: "خالد", payment: "credit", agreed_dirhams: 10000000, gross_dirhams: 10000000, loyalty_pct: null, paid_dirhams: 3000000,
+    });
+    const sheet = await screen.findByTestId("invoice-sheet");
+    expect(sheet).toHaveTextContent("نقداً (ولا حوالة): 3,000 د.ل");
+    expect(sheet).toHaveTextContent("بيع بالآجل: 7,000 د.ل");
+    expect(within(sheet).queryByText(/خانة الخصم/)).toBeNull();
+    // ما عندهش بطاقة: يطلّعهاله من صفحة الولاء.
+    expect(within(sheet).getByRole("link", { name: /طلّعهاله/ })).toHaveAttribute("href", "/loyalty?tab=discount&q=0944440000");
+  });
+});
+
 describe("PhoneSale without barcodes", () => {
   beforeEach(() => { insert.mockReset(); rpc.mockReset(); listRows = []; });
   it("asks for the price when no piece has a barcode, since the invoice is found by price and time", async () => {
@@ -220,9 +312,9 @@ describe("PhoneSale without barcodes", () => {
     fireEvent.click(screen.getByRole("button", { name: "قطعة بلا باركود" }));
     photo(container, 1);
     await screen.findByAltText("القطعة 1");
-    expect(screen.getByText(/القطع بلا باركود — اكتب السعر الكامل/)).toBeInTheDocument();
+    expect(screen.getByText(/القطع بلا باركود — اكتب قيمة الفاتورة/)).toBeInTheDocument();
     expect(saveBtn()).toBeDisabled();
-    fireEvent.change(screen.getByLabelText(/السعر الكامل/), { target: { value: "900" } });
+    fireEvent.change(screen.getByLabelText(/قيمة الفاتورة/), { target: { value: "900" } });
     expect(saveBtn()).toBeEnabled();
     fireEvent.click(saveBtn());
     await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
@@ -237,6 +329,14 @@ describe("phoneSale texts", () => {
     expect(issueText({ kind: "phone_missing", app: "0912345678" })).toBe("رقم الزبون (0912345678) ما تكتبش في الفاتورة");
     expect(issueText({ kind: "price", app: 4100000, invoice: 4000000 })).toBe("السعر مختلف: 4,100 د.ل في التلفون، و4,000 د.ل في الفاتورة");
     expect(issueText({ kind: "untagged", app: 0, invoice: 1 })).toBe("قطع بلا باركود: 0 مصوّرة، و1 في الفاتورة");
+    expect(issueText({ kind: "discount", pct: 5, app: 500000, invoice: 0 })).toBe("خصم الولاء 5% (500 د.ل) ما تكتبش في الفاتورة");
+  });
+  it("splits the invoice into value, loyalty discount (whole dinars, like the discount page) and net", () => {
+    expect(invoiceMoney(null, 5)).toBeNull();
+    expect(invoiceMoney(0, 5)).toBeNull();
+    expect(invoiceMoney(10000, 5)).toEqual({ gross: 10000000, discount: 500000, net: 9500000 });
+    expect(invoiceMoney(4150, 3)).toEqual({ gross: 4150000, discount: 125000, net: 4025000 });
+    expect(invoiceMoney(4100, 0)).toEqual({ gross: 4100000, discount: 0, net: 4100000 });
   });
   it("flags a sale that has waited too long for its Amarsoft invoice", () => {
     const now = Date.parse("2026-12-06T12:00:00Z");
