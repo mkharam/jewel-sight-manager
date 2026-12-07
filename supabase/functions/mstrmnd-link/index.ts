@@ -14,6 +14,7 @@
 //   قفل (mstrmnd_link_acquire) يمنع تشغيلتين مع بعض، باش ما تتزادش نفس الفاتورة مرتين.
 // ?action=issue → يطلّع بطاقة ولاء للزبون بحساب مدير الفرع (تحت).
 // ?action=live → يحدّث في النسخة وقتها الزباين اللي تبدّلت بطاقاتهم (لشاشة «بطاقة جديدة»). قراءة بس.
+// ?action=remove → الإدارة تحذف بطاقة (نفس «حذف البطاقة» في لوحة MSTRMND)، وتتسجّل في mstrmnd_card_removals.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const API = "https://api.digitalwallet.cards";
@@ -159,6 +160,15 @@ async function stampInfo(token: string) {
   return stampCache;
 }
 
+// البطاقات اللي الإدارة حذفتها: لو MSTRMND لسه يرجّعها في القائمة، ما تتنسخش وما تنكتبلهاش نقاط.
+let removedCache: { ids: Set<number>; at: number } | null = null;
+async function removedCards() {
+  if (removedCache && Date.now() - removedCache.at < 60_000) return removedCache.ids;
+  const { data } = await db.from("mstrmnd_card_removals").select("card_id").eq("ok", true);
+  removedCache = { ids: new Set((data ?? []).map((x: any) => Number(x.card_id))), at: Date.now() };
+  return removedCache.ids;
+}
+
 // يحدّث زبون واحد في النسخة توا (بدل ما يستنى نسخة النص ساعة). known: بطاقاته لو جبناها من قبل.
 async function mirrorOne(customerId: string, token: string, known?: any[]) {
   const c = await api(`/customers/${customerId}`, token);
@@ -170,9 +180,10 @@ async function mirrorOne(customerId: string, token: string, known?: any[]) {
     ks = list(r.body).map(attrs);
   }
   const st = await stampInfo(token);
+  const gone = await removedCards();
   const row = {
     id: customerId, ...customerBase(attrs(c.body)),
-    cards: ks.map((k: any) => cardSummary(k, Number(k.userTemplateId) === st.tpl ? st.n : 0)),
+    cards: ks.filter((k: any) => !gone.has(Number(k.id))).map((k: any) => cardSummary(k, Number(k.userTemplateId) === st.tpl ? st.n : 0)),
     synced_at: new Date().toISOString(),
   };
   const { error } = await db.from("mstrmnd_customers").upsert(row);
@@ -197,11 +208,12 @@ async function sync(s: Settings) {
     if (rows.length < 500) break;
   }
   const cardsOf = new Map<string, any[]>();
+  const gone = await removedCards();
   async function cards(customerId: string) {
     if (!cardsOf.has(customerId)) {
       const r = await api(`/customers/${customerId}/cards`, token);
       if (r.status !== 200) throw new Error(`cards ${r.status}`);
-      cardsOf.set(customerId, list(r.body).map(attrs));
+      cardsOf.set(customerId, list(r.body).map(attrs).filter((k: any) => !gone.has(Number(k.id))));
     }
     return cardsOf.get(customerId)!;
   }
@@ -552,8 +564,9 @@ async function live(req: Request): Promise<[unknown, number?]> {
   const sig = (xs: { id: unknown; status: unknown }[]) => xs.map((k) => `${k.id}:${k.status}`).sort().join(",");
   const { data: mirror } = await db.from("mstrmnd_customers").select("id, cards");
   const have = new Map((mirror ?? []).map((m: any) => [m.id, sig((m.cards ?? []).map((k: any) => ({ id: k.card_id, status: k.status })))]));
+  const gone = await removedCards();
   const changed = people
-    .map((c: any) => ({ id: String(c.id ?? attrs(c).id), cards: attrs(c).cards ?? [] }))
+    .map((c: any) => ({ id: String(c.id ?? attrs(c).id), cards: (attrs(c).cards ?? []).filter((k: any) => !gone.has(Number(k.id))) }))
     .filter((c) => have.get(c.id) !== sig(c.cards.map((k: any) => ({ id: k.id, status: k.status }))))
     .slice(0, 15);
   let updated = 0;
@@ -568,6 +581,40 @@ async function live(req: Request): Promise<[unknown, number?]> {
     if (fresh.length) background(upgradeNow(fresh));
   }
   return [{ ok: true, customers: people.length, updated }];
+}
+
+// ?action=remove (POST {card_id, reason}، الإدارة بس): يحذف البطاقة من MSTRMND — نفس زر «حذف البطاقة» في لوحتهم
+// (POST /cards/{id}/remove): تروح من تليفون الزبون ومن البرنامج، ونقاطها وأختامها معاها. يتسجّل مين حذفها وشن كان عليها.
+// بطاقة الولاء: لو الزبون طلّع بطاقة جديدة بعدها، شرياته القديمة تنضاف ليها من أول (mstrmnd_backfill_new_members).
+async function removeCard(req: Request): Promise<[unknown, number?]> {
+  if (req.method !== "POST") return [{ error: "POST only" }, 405];
+  const auth = req.headers.get("authorization") ?? "";
+  const asUser = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } } });
+  const { data: u } = await asUser.auth.getUser();
+  if (!u?.user) return [{ error: "login" }, 401];
+  const { data: roles } = await db.from("user_roles").select("role").eq("user_id", u.user.id);
+  if (!(roles ?? []).some((r: any) => r.role === "admin")) return [{ error: "حذف البطاقات للإدارة بس" }, 403];
+  const b = await req.json().catch(() => ({}));
+  const cardId = Number(b.card_id);
+  const reason = String(b.reason ?? "").trim().slice(0, 300) || null;
+  if (!Number.isSafeInteger(cardId) || cardId <= 0) return [{ error: "رقم البطاقة غلط" }, 400];
+  const { data: owners } = await db.from("mstrmnd_customers").select("id, full_name, phone9, cards").contains("cards", [{ card_id: cardId }]).limit(1);
+  const c: any = owners?.[0];
+  if (!c) return [{ error: "البطاقة مش موجودة في البرنامج" }, 404];
+  const k = (c.cards ?? []).find((x: any) => Number(x.card_id) === cardId);
+  const { token } = await accessToken();
+  const r = await api(`/cards/${cardId}/remove`, token, { method: "POST" });
+  const ok = r.status >= 200 && r.status < 300;
+  await db.from("mstrmnd_card_removals").insert({
+    card_id: cardId, customer_id: c.id, template_id: k?.template_id ?? null, full_name: c.full_name, phone9: c.phone9,
+    level: k?.level ?? null, purchases: k?.purchases ?? null, stamps: k?.stamps_now ?? null, reason, removed_by: u.user.id,
+    http_status: r.status, ok,
+  });
+  if (!ok) return [{ error: `MSTRMND ${r.status}`, detail: r.body?.detail ?? r.body?.message ?? null }, 502];
+  removedCache = null;
+  if (Number(k?.template_id) === LOYALTY.templateId) await db.from("mstrmnd_member_backfill").delete().eq("customer_id", c.id);
+  await mirrorOne(c.id, token).catch(() => undefined);
+  return [{ ok: true, card_id: cardId, customer: c.full_name }];
 }
 
 Deno.serve(async (req) => {
@@ -618,6 +665,7 @@ Deno.serve(async (req) => {
     }
     if (action === "issue") return json(...(await issue(req)));
     if (action === "live") return json(...(await live(req)));
+    if (action === "remove") return json(...(await removeCard(req)));
     return json({ error: "unknown action" }, 400);
   } catch (e) {
     return json({ ok: false, error: String((e as Error).message) }, 500);
