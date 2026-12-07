@@ -598,7 +598,9 @@ async function removeCard(req: Request): Promise<[unknown, number?]> {
   const cardId = Number(b.card_id);
   const reason = String(b.reason ?? "").trim().slice(0, 300) || null;
   if (!Number.isSafeInteger(cardId) || cardId <= 0) return [{ error: "رقم البطاقة غلط" }, 400];
-  const { data: owners } = await db.from("mstrmnd_customers").select("id, full_name, phone9, cards").contains("cards", [{ card_id: cardId }]).limit(1);
+  // .contains() بمصفوفة يبعتها مصفوفة Postgres ({…}) مش JSON — فنبعتو الشرط JSON بيدنا.
+  const { data: owners } = await db.from("mstrmnd_customers").select("id, full_name, phone9, cards")
+    .filter("cards", "cs", JSON.stringify([{ card_id: cardId }])).limit(1);
   const c: any = owners?.[0];
   if (!c) return [{ error: "البطاقة مش موجودة في البرنامج" }, 404];
   const k = (c.cards ?? []).find((x: any) => Number(x.card_id) === cardId);
