@@ -1,12 +1,13 @@
 // «بيع من التلفون»: للفروع الزحمة (زي الجرابة) — البياع ما يستناش المكتب:
-//  1. يصوّر كل قطعة والليبل متاعها باين — الباركود يتقرا من الصورة نفسها (ولا يمسحه ولا يكتبه).
-//  2. يكتب رقم الزبون وطريقة الدفع (والسعر لو يبي)، ويسجّل.
-//  3. يدخّل الفاتورة في أمارسوفت من التلفون بسطح المكتب البعيد، وتنطبع في المحل زي العادة.
-// قاعدة البيانات تربط التسجيل بالفاتورة وحدها أول ما توصل مع المزامنة، وتطلّع أي فرق (قطعة مش في الفاتورة،
-// قطعة بلا صورة، رقم الزبون، السعر، الآجل). الصور تقعد — هي الإثبات.
-import { useEffect, useRef, useState } from "react";
+//  1. يكتب باركود القطعة زي أمارسوفت (بداية الرقم وتطلعله الاقتراحات من مخزون فرعه)، ولا يمسحه بالقارئ.
+//  2. يصوّر القطعة (الصورة على جنب، والباركود على جنب).
+//  3. يكتب رقم الزبون وطريقة الدفع (والسعر لو يبي)، ويسجّل.
+//  4. يدخّل الفاتورة في أمارسوفت من التلفون بسطح المكتب البعيد، وتنطبع في المحل زي العادة.
+// قاعدة البيانات تربط التسجيل بالفاتورة وحدها أول ما توصل مع المزامنة (عادة ثواني لدقيقة)، وتطلّع أي فرق
+// (قطعة مش في الفاتورة، قطعة بلا صورة، رقم الزبون، السعر، الآجل). الصور تقعد — هي الإثبات.
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Check, Copy, Loader2, ScanLine, Smartphone, Trash2, X } from "lucide-react";
+import { Camera, Check, Copy, Loader2, ScanLine, Smartphone, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -15,19 +16,15 @@ import TagScanDialog from "@/components/TagScanDialog";
 import { useAuth, isLead } from "@/hooks/useAuth";
 import { sb, addDays, branchLabel, formatLD, formatTripoli, tripoliToday } from "@/lib/amarsoft";
 import { compressImage } from "@/lib/image-compress";
-import { readTagDeep, tagKey } from "@/lib/tagReader";
+import { tagKey } from "@/lib/tagReader";
 import {
-  PAYMENTS, issueText, itemWarning, paymentLabel, phoneOk, statusView,
-  type PhoneItem, type PhonePayment, type PhoneSaleRow, type TagRead,
+  LATE_MINUTES, PAYMENTS, READ_LABEL, issueText, itemWarning, paymentLabel, phoneOk, statusView, suggestTags,
+  type PhoneItem, type PhonePayment, type PhoneSaleRow, type StockTag, type TagRead,
 } from "@/lib/phoneSale";
 
 type Branch = { code: string; branch_id: string | null; name: string };
-type Lookup = {
-  found: boolean; in_stock: boolean; branch_code: string | null; type_name: string | null; karat: string | null; grams: number | null;
-};
-type Piece = {
-  key: string; file: File; preview: string; tag: string | null; read: TagRead | null; reading: boolean; lookup: Lookup | null; typing: string | null;
-};
+type Info = { found: boolean; in_stock: boolean; stock_branch: string | null; type_name: string | null; karat: string | null; grams: number | null };
+type Piece = { key: string; tag: string | null; read: TagRead; info: Info | null; file: File | null; preview: string | null };
 
 function useBranches() {
   return useQuery({
@@ -36,6 +33,19 @@ function useBranches() {
       const { data } = await sb.from("amarsoft_branch_map").select("code, branch_id, separate, branches(name)").order("code");
       return ((data ?? []) as { code: string; branch_id: string | null; separate: boolean; branches: { name: string } | null }[])
         .filter((b) => !b.separate).map((b) => ({ code: b.code, branch_id: b.branch_id, name: b.branches?.name ?? b.code })) as Branch[];
+    },
+  });
+}
+
+/** مخزون الفرع في أمارسوفت (حوالي 2000 قطعة) — يتجاب مرة، والاقتراحات تتفلتر في التلفون مع كل رقم. */
+function useBranchStock(code: string) {
+  return useQuery({
+    queryKey: ["phone-sale-stock", code],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await sb.rpc("phone_sale_stock", { p_branch: code });
+      if (error) throw error;
+      return (data ?? []) as StockTag[];
     },
   });
 }
@@ -53,7 +63,7 @@ export default function PhoneSale() {
       <div>
         <h1 className="flex items-center gap-2 text-xl font-bold"><Smartphone className="size-5" /> بيع من التلفون</h1>
         <p className="text-sm text-muted-foreground">
-          صوّر القطعة والليبل باين، اكتب رقم الزبون، وسجّل. بعدها دخّل الفاتورة في أمارسوفت من التلفون (سطح المكتب البعيد) —
+          اكتب باركود القطعة ولا امسحه، صوّرها، اكتب رقم الزبون، وسجّل. بعدها دخّل الفاتورة في أمارسوفت من التلفون (سطح المكتب البعيد) —
           السيستم يربطها بالتسجيل وحده ويطلّع أي فرق.
         </p>
       </div>
@@ -78,10 +88,10 @@ export default function PhoneSale() {
 function NewSale({ code }: { code: string }) {
   const qc = useQueryClient();
   const { user } = useAuth();
+  const stock = useBranchStock(code);
   const [pieces, setPieces] = useState<Piece[]>([]);
   const piecesRef = useRef<Piece[]>([]);
   piecesRef.current = pieces;
-  const [scanFor, setScanFor] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [payment, setPayment] = useState<PhonePayment>("cash");
@@ -90,50 +100,62 @@ function NewSale({ code }: { code: string }) {
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<{ tags: string[]; phone: string; payment: PhonePayment } | null>(null);
   const camera = useRef<HTMLInputElement>(null);
+  const photoFor = useRef<string | null>(null);
 
-  useEffect(() => () => piecesRef.current.forEach((p) => URL.revokeObjectURL(p.preview)), []);
+  useEffect(() => () => piecesRef.current.forEach((p) => p.preview && URL.revokeObjectURL(p.preview)), []);
 
   const patch = (key: string, v: Partial<Piece>) => setPieces((ps) => ps.map((p) => (p.key === key ? { ...p, ...v } : p)));
 
-  const setTag = async (key: string, raw: string, read: TagRead) => {
+  /** يزيد قطعة بباركودها. من مخزون الفرع: المعلومات جاهزة. غير هكي: نسألوا أمارسوفت وين هي (ولا مبيوعة). */
+  const addTag = async (raw: string, read: TagRead) => {
     const tag = tagKey(raw);
-    if (!tag) { toast.error("الرقم قصير — باركود أمارسوفت 8 أرقام"); patch(key, { reading: false }); return; }
-    if (piecesRef.current.some((p) => p.key !== key && p.tag === tag)) {
-      toast.error(`الباركود ${tag} مصوّر قبل في نفس البيعة`);
-      patch(key, { reading: false });
-      return;
+    if (!tag) { toast.error("الرقم قصير — باركود أمارسوفت 8 أرقام"); return false; }
+    if (piecesRef.current.some((p) => p.tag === tag)) { toast.error(`الباركود ${tag} مكتوب قبل في نفس البيعة`); return false; }
+    if (piecesRef.current.length >= 20) { toast.error("20 قطعة في البيعة الوحدة كحد أقصى"); return false; }
+    const key = crypto.randomUUID();
+    const s = stock.data?.find((x) => x.tag === tag);
+    const info: Info | null = s ? { found: true, in_stock: true, stock_branch: code, type_name: s.type_name, karat: s.karat, grams: s.grams } : null;
+    setPieces((ps) => [...ps, { key, tag, read, info, file: null, preview: null }]);
+    if (!s) {
+      const { data } = await sb.rpc("amarsoft_lookup_tag", { p_code: tag });
+      const row = ((data ?? [])[0] ?? null) as { found: boolean; in_stock: boolean; branch_code: string | null; type_name: string | null; karat: string | null; grams: number | null } | null;
+      if (row) patch(key, { info: { found: row.found, in_stock: row.in_stock, stock_branch: row.branch_code, type_name: row.type_name, karat: row.karat, grams: row.grams } });
     }
-    patch(key, { tag, read, reading: false, typing: null, lookup: null });
-    const { data } = await sb.rpc("amarsoft_lookup_tag", { p_code: tag });
-    const row = ((data ?? [])[0] ?? null) as Lookup | null;
-    setPieces((ps) => ps.map((p) => (p.key === key && p.tag === tag ? { ...p, lookup: row } : p)));
+    return true;
+  };
+  const addNoTag = () => {
+    if (piecesRef.current.length >= 20) return;
+    setPieces((ps) => [...ps, { key: crypto.randomUUID(), tag: null, read: "none", info: null, file: null, preview: null }]);
   };
 
-  const addPhoto = async (files: FileList | null) => {
+  const takePhoto = (key: string) => {
+    photoFor.current = key;
+    camera.current?.click();
+  };
+  const onPhoto = async (files: FileList | null) => {
     const file = files?.[0];
+    const key = photoFor.current;
     if (camera.current) camera.current.value = "";
-    if (!file) return;
-    if (piecesRef.current.length >= 20) { toast.error("20 قطعة في البيعة الوحدة كحد أقصى"); return; }
-    const key = crypto.randomUUID();
-    const small = await compressImage(file, { maxDimension: 2000, quality: 0.85 });
-    setPieces((ps) => [...ps, { key, file: small, preview: URL.createObjectURL(small), tag: null, read: null, reading: true, lookup: null, typing: null }]);
-    // الصورة الأصلية بدقتها الكاملة للقراءة — التصغير يضيّع الليبل البعيد.
-    const tag = await readTagDeep(file).catch(() => null);
-    if (tag) await setTag(key, tag, "photo");
-    else patch(key, { reading: false });
+    if (!file || !key) return;
+    const small = await compressImage(file, { maxDimension: 1600, quality: 0.82 });
+    setPieces((ps) => ps.map((p) => {
+      if (p.key !== key) return p;
+      if (p.preview) URL.revokeObjectURL(p.preview);
+      return { ...p, file: small, preview: URL.createObjectURL(small) };
+    }));
   };
 
   const remove = (key: string) => setPieces((ps) => {
     const p = ps.find((x) => x.key === key);
-    if (p) URL.revokeObjectURL(p.preview);
+    if (p?.preview) URL.revokeObjectURL(p.preview);
     return ps.filter((x) => x.key !== key);
   });
 
   const priceNum = price.trim() === "" ? null : Number(price.replace(/,/g, ""));
   const problems: string[] = [];
-  if (!pieces.length) problems.push("صوّر القطعة الأولى");
-  if (pieces.some((p) => p.reading)) problems.push("يقرا الباركود…");
-  if (pieces.some((p) => !p.reading && !p.read)) problems.push("في قطعة بلا باركود — امسحه، اكتبه، ولا اختار «بلا باركود»");
+  if (!pieces.length) problems.push("اكتب باركود القطعة ولا امسحه");
+  const noPhoto = pieces.findIndex((p) => !p.file);
+  if (noPhoto >= 0) problems.push(`صوّر القطعة ${noPhoto + 1}`);
   if (!phoneOk(phone)) problems.push("رقم الزبون غلط");
   if (priceNum != null && !(priceNum > 0)) problems.push("السعر غلط");
   if (payment === "credit" && phone.replace(/\D/g, "").length < 9) problems.push("البيع بالآجل لازم رقم الزبون");
@@ -144,17 +166,17 @@ function NewSale({ code }: { code: string }) {
     if (problems.length || !user) return;
     setSaving(true);
     try {
-      const items: PhoneItem[] = [];
-      for (const p of pieces) {
+      // الصور مع بعض، مش وحدة ورا وحدة.
+      const items: PhoneItem[] = await Promise.all(pieces.map(async (p) => {
         const path = `${code}/${user.id}/${crypto.randomUUID()}.jpg`;
-        const up = await sb.storage.from("sale-photos").upload(path, p.file, { contentType: p.file.type || "image/jpeg" });
+        const up = await sb.storage.from("sale-photos").upload(path, p.file as File, { contentType: p.file?.type || "image/jpeg" });
         if (up.error) throw up.error;
-        items.push({
-          tag: p.read === "none" ? null : p.tag, photo: path, read: p.read as TagRead,
-          type_name: p.lookup?.type_name ?? null, karat: p.lookup?.karat ?? null, grams: p.lookup?.grams ?? null,
-          in_stock: p.lookup?.found ? p.lookup.in_stock : null, stock_branch: p.lookup?.branch_code ?? null,
-        });
-      }
+        return {
+          tag: p.tag, photo: path, read: p.read,
+          type_name: p.info?.type_name ?? null, karat: p.info?.karat ?? null, grams: p.info?.grams ?? null,
+          in_stock: p.info?.found ? p.info.in_stock : null, stock_branch: p.info?.stock_branch ?? null,
+        };
+      }));
       const { error } = await sb.from("phone_sales").insert({
         branch_code: code,
         customer_name: name.trim() || null,
@@ -166,7 +188,7 @@ function NewSale({ code }: { code: string }) {
       });
       if (error) throw error;
       setDone({ tags: items.map((i) => i.tag ?? "قطعة بلا باركود"), phone: phone.replace(/\D/g, ""), payment });
-      pieces.forEach((p) => URL.revokeObjectURL(p.preview));
+      pieces.forEach((p) => p.preview && URL.revokeObjectURL(p.preview));
       setPieces([]); setName(""); setPhone(""); setPayment("cash"); setPrice(""); setNote("");
       qc.invalidateQueries({ queryKey: ["phone-sales"] });
     } catch (e) {
@@ -183,7 +205,7 @@ function NewSale({ code }: { code: string }) {
     return (
       <Card className="space-y-3 border-emerald-500/40 bg-emerald-500/5 p-4">
         <p className="flex items-center gap-2 text-lg font-bold text-emerald-700 dark:text-emerald-400"><Check className="size-5" /> تسجّلت البيعة</p>
-        <p className="text-sm">توا افتح <b>سطح المكتب البعيد</b> ودخّل الفاتورة في أمارسوفت:</p>
+        <p className="text-sm">توا افتح <b>سطح المكتب البعيد</b> ودخّل الفاتورة في أمارسوفت واطبعها — الزبون ياخذ ورقته طول:</p>
         <div className="space-y-1 rounded-lg bg-background p-3 font-mono text-2xl font-bold tracking-wider" dir="ltr">
           {done.tags.map((t, i) => <div key={i}>{t}</div>)}
         </div>
@@ -195,11 +217,12 @@ function NewSale({ code }: { code: string }) {
           <Button variant="outline" onClick={copy}><Copy className="ml-2 size-4" /> انسخ الباركود</Button>
           <Button onClick={() => setDone(null)}>بيعة جديدة</Button>
         </div>
-        <p className="text-xs text-muted-foreground">السيستم يربطها بفاتورة أمارسوفت وحده أول ما توصل (دقايق) — تابعها تحت في «تسجيلات اليوم».</p>
+        <p className="text-xs text-muted-foreground">المطابقة مع أمارسوفت تصير وحدها ورا ما تسجّل الفاتورة (عادة في أقل من دقيقة) — الزبون ما يستناهاش. تابعها تحت في «تسجيلات اليوم».</p>
       </Card>
     );
   }
 
+  const taken = pieces.map((p) => p.tag).filter((t): t is string => !!t);
   return (
     <Card className="space-y-4 p-3">
       <div className="flex items-center justify-between">
@@ -207,20 +230,12 @@ function NewSale({ code }: { code: string }) {
         {pieces.length > 0 && <span className="text-xs text-muted-foreground">{pieces.length} قطعة</span>}
       </div>
 
-      {pieces.map((p, i) => (
-        <PieceCard key={p.key} p={p} n={i + 1} code={code}
-          onScan={() => setScanFor(p.key)}
-          onType={(v) => patch(p.key, { typing: v })}
-          onTyped={() => p.typing && void setTag(p.key, p.typing, "typed")}
-          onNoTag={() => patch(p.key, { read: "none", tag: null, lookup: null, typing: null })}
-          onRemove={() => remove(p.key)} />
-      ))}
+      <BarcodeEntry stock={stock.data ?? []} state={stock.isError ? "error" : stock.isLoading ? "loading" : "ok"} taken={taken} onAdd={addTag} onNoTag={addNoTag} />
 
-      <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void addPhoto(e.target.files)} />
-      <Button className="h-14 w-full text-lg" variant={pieces.length ? "outline" : "default"} onClick={() => camera.current?.click()}>
-        <Camera className="ml-2 size-5" /> {pieces.length ? "صوّر قطعة ثانية" : "صوّر القطعة والليبل"}
-      </Button>
-      <p className="-mt-2 text-[11px] text-muted-foreground">القطعة والليبل في نفس الصورة، والباركود واضح — السيستم يقراه من الصورة.</p>
+      {pieces.map((p, i) => (
+        <PieceCard key={p.key} p={p} n={i + 1} code={code} onPhoto={() => takePhoto(p.key)} onRemove={() => remove(p.key)} />
+      ))}
+      <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" data-testid="piece-camera" onChange={(e) => void onPhoto(e.target.files)} />
 
       <div className="grid gap-2 sm:grid-cols-2">
         <div>
@@ -256,62 +271,100 @@ function NewSale({ code }: { code: string }) {
         {saving ? <Loader2 className="ml-2 size-5 animate-spin" /> : <Check className="ml-2 size-5" />}
         {saving ? "يرفع الصور…" : "سجّل البيعة"}
       </Button>
-
-      {scanFor && (
-        <TagScanDialog
-          onDetect={(t) => { const k = scanFor; setScanFor(null); void setTag(k, t, "scan"); }}
-          onClose={() => setScanFor(null)} />
-      )}
     </Card>
   );
 }
 
-const READ_LABEL: Record<TagRead, string> = { photo: "انقرا من الصورة", scan: "ممسوح", typed: "مكتوب باليد", none: "بلا باركود" };
-
-function PieceCard({ p, n, code, onScan, onType, onTyped, onNoTag, onRemove }: {
-  p: Piece; n: number; code: string;
-  onScan: () => void; onType: (v: string | null) => void; onTyped: () => void; onNoTag: () => void; onRemove: () => void;
+/** خانة الباركود زي أمارسوفت: تكتب بداية الرقم وتطلع الاقتراحات من مخزون الفرع. جنبها القارئ. */
+function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
+  stock: StockTag[]; state: "loading" | "error" | "ok"; taken: string[];
+  onAdd: (tag: string, read: TagRead) => Promise<boolean>; onNoTag: () => void;
 }) {
-  const warn = p.tag ? itemWarning({ tag: p.tag, read: p.read ?? "typed", in_stock: p.lookup?.found ? p.lookup.in_stock : null, stock_branch: p.lookup?.branch_code ?? null }, code, p.lookup ? p.lookup.found : null) : null;
+  const [q, setQ] = useState("");
+  const [scan, setScan] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const digits = q.replace(/\D/g, "");
+  const list = useMemo(() => suggestTags(stock, digits, taken), [stock, digits, taken]);
+  const pick = async (tag: string, read: TagRead) => {
+    if (await onAdd(tag, read)) setQ("");
+    input.current?.focus();
+  };
+  // الرقم كامل (8 أرقام) وموجود في مخزون الفرع: يتزاد طول بلا Enter (وقارئ البلوتوث يخدم زي الكيبورد).
+  const onType = (v: string) => {
+    setQ(v);
+    const d = v.replace(/\D/g, "");
+    if (d.length === 8 && !taken.includes(d) && stock.some((s) => s.tag === d)) void pick(d, "typed");
+  };
+  // Enter: لو في اقتراح واحد ولا الرقم كامل (8 أرقام) يتزاد طول.
+  const submit = () => {
+    const exact = list.find((s) => s.tag === digits);
+    if (exact) void pick(exact.tag, "typed");
+    else if (list.length === 1) void pick(list[0].tag, "typed");
+    else if (digits.length >= 8) void pick(digits, "typed");
+  };
+  return (
+    <div className="space-y-1.5">
+      <div className="flex gap-1.5">
+        <Input
+          ref={input} aria-label="باركود القطعة" placeholder="اكتب الباركود" inputMode="numeric" dir="ltr" autoComplete="off"
+          className="h-12 font-mono text-lg" value={q} onChange={(e) => onType(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } }} />
+        <Button type="button" className="h-12 shrink-0 px-3" variant="outline" aria-label="قارئ الباركود" onClick={() => setScan(true)}>
+          <ScanLine className="size-5" />
+        </Button>
+      </div>
+      {digits && (
+        <div className="overflow-hidden rounded-md border" role="listbox" aria-label="اقتراحات الباركود">
+          {list.map((s) => (
+            <button key={s.tag} type="button" role="option" aria-selected={false} onClick={() => void pick(s.tag, "typed")}
+              className="flex w-full items-center justify-between gap-2 border-b px-3 py-2 text-start last:border-b-0 hover:bg-accent">
+              <span className="font-mono" dir="ltr">
+                {s.tag.startsWith(digits) ? <><b>{digits}</b>{s.tag.slice(digits.length)}</> : s.tag}
+              </span>
+              <span className="truncate text-xs text-muted-foreground">
+                {[s.type_name, s.karat, s.grams != null ? `${s.grams} جم` : null].filter(Boolean).join(" · ")}
+              </span>
+            </button>
+          ))}
+          {!list.length && (
+            <p className="px-3 py-2 text-xs text-muted-foreground">
+              {taken.includes(digits) ? "القطعة هذي مزيودة في البيعة"
+                : state === "loading" ? "يحمّل مخزون الفرع…"
+                : state === "error" ? "الاقتراحات مش شغالة توا — اكتب الرقم كامل واضغط Enter"
+                : digits.length >= 8 ? "مش في مخزون الفرع — اضغط Enter باش تزيده على كل حال"
+                : "ما فيش قطعة في مخزون الفرع تبدا بالرقم هذا"}
+            </p>
+          )}
+        </div>
+      )}
+      <button type="button" className="text-xs text-muted-foreground underline" onClick={onNoTag}>قطعة بلا باركود</button>
+      {scan && (
+        <TagScanDialog onDetect={(t) => { setScan(false); void pick(t, "scan"); }} onClose={() => setScan(false)} />
+      )}
+    </div>
+  );
+}
+
+function PieceCard({ p, n, code, onPhoto, onRemove }: { p: Piece; n: number; code: string; onPhoto: () => void; onRemove: () => void }) {
+  const warn = p.tag
+    ? itemWarning({ tag: p.tag, read: p.read, in_stock: p.info?.found ? p.info.in_stock : null, stock_branch: p.info?.stock_branch ?? null }, code, p.info ? p.info.found : null)
+    : null;
   return (
     <div className="flex gap-3 rounded-lg border p-2" data-testid="piece">
-      <img src={p.preview} alt={`القطعة ${n}`} className="size-24 shrink-0 rounded-md object-cover" />
-      <div className="min-w-0 flex-1 space-y-1.5">
+      <button type="button" onClick={onPhoto} aria-label={p.preview ? `عاود صورة القطعة ${n}` : `صوّر القطعة ${n}`}
+        className={`flex size-20 shrink-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-md text-xs ${p.preview ? "" : "border-2 border-dashed border-primary/60 text-primary"}`}>
+        {p.preview ? <img src={p.preview} alt={`القطعة ${n}`} className="size-full object-cover" /> : <><Camera className="size-6" /> صوّرها</>}
+      </button>
+      <div className="min-w-0 flex-1 space-y-1">
         <div className="flex items-start justify-between gap-2">
-          <p className="text-xs text-muted-foreground">القطعة {n}</p>
+          {p.tag ? <p className="font-mono text-lg font-bold" dir="ltr">{p.tag}</p> : <p className="font-medium">قطعة بلا باركود</p>}
           <button onClick={onRemove} aria-label={`شيل القطعة ${n}`} className="text-muted-foreground hover:text-destructive"><Trash2 className="size-4" /></button>
         </div>
-        {p.reading ? (
-          <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> يقرا الباركود من الصورة…</p>
-        ) : p.read === "none" ? (
-          <p className="text-sm font-medium">قطعة بلا باركود</p>
-        ) : p.tag ? (
-          <>
-            <p className="font-mono text-lg font-bold" dir="ltr">{p.tag}</p>
-            <p className="text-[11px] text-muted-foreground">
-              {READ_LABEL[p.read ?? "typed"]}
-              {p.lookup?.found && ` · ${[p.lookup.type_name, p.lookup.karat, p.lookup.grams != null ? `${p.lookup.grams} جم` : null].filter(Boolean).join(" · ")}`}
-            </p>
-            {warn && <p className="text-xs text-amber-700 dark:text-amber-400">{warn}</p>}
-          </>
-        ) : (
-          <div className="space-y-1.5">
-            <p className="text-xs text-amber-700 dark:text-amber-400">ما قريتش الباركود من الصورة</p>
-            {p.typing == null ? (
-              <div className="flex flex-wrap gap-1.5">
-                <Button size="sm" className="h-8" onClick={onScan}><ScanLine className="ml-1 size-4" /> امسح الليبل</Button>
-                <Button size="sm" className="h-8" variant="outline" onClick={() => onType("")}>اكتب الرقم</Button>
-                <Button size="sm" className="h-8" variant="ghost" onClick={onNoTag}>بلا باركود</Button>
-              </div>
-            ) : (
-              <div className="flex gap-1.5">
-                <Input aria-label="رقم الباركود" autoFocus inputMode="numeric" dir="ltr" className="h-8" value={p.typing} onChange={(e) => onType(e.target.value)} />
-                <Button size="sm" className="h-8" onClick={onTyped}>تم</Button>
-                <Button size="icon" variant="ghost" className="size-8" aria-label="إلغاء" onClick={() => onType(null)}><X className="size-4" /></Button>
-              </div>
-            )}
-          </div>
-        )}
+        <p className="text-[11px] text-muted-foreground">
+          {READ_LABEL[p.read]}
+          {p.info?.found && ` · ${[p.info.type_name, p.info.karat, p.info.grams != null ? `${p.info.grams} جم` : null].filter(Boolean).join(" · ")}`}
+        </p>
+        {warn && <p className="text-xs text-amber-700 dark:text-amber-400">{warn}</p>}
       </div>
     </div>
   );
@@ -341,7 +394,12 @@ function SalesList({ branch, showSeller, canCancelAll }: { branch: string | null
   const from = range === "today" ? tripoliToday() : addDays(tripoliToday(), -2);
   const list = useQuery({
     queryKey: ["phone-sales", branch, from],
-    refetchInterval: 30_000,
+    // فيه بيعة جديدة تستنى أمارسوفت: نشيّك كل 5 ثواني باش ✅ يطلع أول ما الفاتورة توصل. غير هكي كل 30.
+    refetchInterval: (q) => {
+      const rows = q.state.data as PhoneSaleRow[] | undefined;
+      const fresh = rows?.some((r) => r.status === "waiting" && Date.now() - new Date(r.created_at).getTime() < LATE_MINUTES * 60_000);
+      return fresh ? 5_000 : 30_000;
+    },
     queryFn: async () => {
       const { data, error } = await sb.rpc("phone_sales_list", { p_from: from, p_branch: branch });
       if (error) throw error;

@@ -1,4 +1,4 @@
-// «بيع من التلفون»: البياع يوثّق البيعة من تلفونه (صورة كل قطعة والليبل باين، رقم الزبون، الدفع)، ويدخّل
+// «بيع من التلفون»: البياع يوثّق البيعة من تلفونه (باركود كل قطعة وصورتها، رقم الزبون، الدفع)، ويدخّل
 // الفاتورة في أمارسوفت بسطح المكتب البعيد. قاعدة البيانات تربط التسجيل بالفاتورة وحدها (phone_sales_match)
 // وتطلّع الفروقات. هنا: الأنواع، وصياغة الحالة والفروقات بالليبي.
 import { BRANCH_NAMES, formatLD } from "@/lib/amarsoft";
@@ -12,8 +12,33 @@ export const PAYMENTS: { key: PhonePayment; label: string }[] = [
 ];
 export const paymentLabel = (p: string | null | undefined) => PAYMENTS.find((x) => x.key === p)?.label ?? "—";
 
-/** كيف وصلنا للباركود: من الصورة نفسها (أقوى إثبات)، بالمسح الحي، مكتوب باليد، ولا قطعة بلا باركود. */
+/** كيف وصلنا للباركود: مكتوب (ولا مختار من الاقتراحات)، بالقارئ، ولا قطعة بلا باركود.
+ *  «photo» = انقرا من صورة القطعة (التسجيلات الأولى قبل ما الصورة والباركود يتفرّقوا). */
 export type TagRead = "photo" | "scan" | "typed" | "none";
+export const READ_LABEL: Record<TagRead, string> = { photo: "انقرا من الصورة", scan: "بالقارئ", typed: "مكتوب", none: "بلا باركود" };
+
+/** قطعة من مخزون الفرع في أمارسوفت (للاقتراحات وأنت تكتب الباركود). */
+export type StockTag = { tag: string; type_name: string | null; karat: string | null; grams: number | null };
+
+/** زي أمارسوفت: تكتب بداية الرقم وتطلعلك القطع اللي تبدا بيه. لو كتبت وسط الرقم (3 أرقام فما فوق)
+ *  تطلع زادة القطع اللي فيها الأرقام هذي — بعد اللي تبدا بيها. القطع اللي في البيعة ما تتعاودش. */
+export function suggestTags<T extends { tag: string }>(stock: T[], q: string, skip: Iterable<string> = [], limit = 8): T[] {
+  const d = q.replace(/\D/g, "");
+  if (!d) return [];
+  const taken = new Set(skip);
+  const out: T[] = [];
+  for (const s of stock) {
+    if (out.length >= limit) return out;
+    if (s.tag.startsWith(d) && !taken.has(s.tag)) out.push(s);
+  }
+  if (d.length >= 3) {
+    for (const s of stock) {
+      if (out.length >= limit) break;
+      if (!s.tag.startsWith(d) && s.tag.includes(d) && !taken.has(s.tag)) out.push(s);
+    }
+  }
+  return out;
+}
 export type PhoneItem = {
   tag: string | null; photo: string; read: TagRead;
   type_name?: string | null; karat?: string | null; grams?: number | null; in_stock?: boolean | null; stock_branch?: string | null;
@@ -36,8 +61,9 @@ export type PhoneSaleRow = {
   invoice_customer: string | null; invoice_seen_at: string | null;
 };
 
-/** تسجيل ما انربطش بعد الوقت هذا = الفاتورة غالباً ما دخلتش أمارسوفت (المزامنة تاخد دقايق). */
-export const LATE_MINUTES = 45;
+/** تسجيل ما انربطش بعد الوقت هذا = الفاتورة غالباً ما دخلتش أمارسوفت. الفاتورة توصل عادة في ثواني لدقيقة
+ *  (المراقب الحي على السيرفر)، وأقصاها 5 دقايق (المزامنة الدورية). */
+export const LATE_MINUTES = 15;
 
 export function issueText(i: PhoneIssue): string {
   switch (i.kind) {
