@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Award, Camera, Check, Copy, Loader2, ScanLine, Smartphone, Trash2 } from "lucide-react";
+import { Award, Camera, Check, Copy, KeyRound, Loader2, Monitor, ScanLine, Smartphone, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -85,7 +85,86 @@ export default function PhoneSale() {
         <Card className="p-4 text-sm text-muted-foreground">{lead ? "اختار الفرع اللي صارت فيه البيعة." : "حسابك مش مربوط بفرع — كلّم المدير يربطه."}</Card>
       )}
       <SalesList branch={lead ? code : null} showSeller={lead || manager} canCancelAll={lead || manager} />
+      {roles.includes("admin") && code && <ShopPcCard code={code} />}
     </div>
+  );
+}
+
+// ===================== كمبيوتر المحل («كاتب الفواتير») =====================
+type Device = { id: string; branch_code: string; name: string; created_at: string; last_used_at: string | null; revoked_at: string | null };
+
+/** الإدارة: مفتاح كمبيوتر المحل اللي يكتب بيعات التلفون في أمارسوفت (scripts/amarsoft-typer). المفتاح يبان مرة وحدة. */
+function ShopPcCard({ code }: { code: string }) {
+  const qc = useQueryClient();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [fresh, setFresh] = useState<string | null>(null);
+  const devices = useQuery({
+    queryKey: ["phone-sale-devices"],
+    queryFn: async () => {
+      const { data, error } = await sb.rpc("phone_sale_devices_list");
+      if (error) throw error;
+      return (data ?? []) as Device[];
+    },
+  });
+  const create = async () => {
+    setBusy(true);
+    const { data, error } = await sb.rpc("phone_sale_device_create", { p_branch: code, p_name: name.trim() || `كمبيوتر ${branchLabel(code)}` });
+    setBusy(false);
+    if (error) { toast.error(error.message); return; }
+    setFresh(data as string);
+    setName("");
+    qc.invalidateQueries({ queryKey: ["phone-sale-devices"] });
+  };
+  const revoke = async (d: Device) => {
+    if (!window.confirm(`توقّف مفتاح «${d.name}»؟ الكمبيوتر هذا ما يقدرش يجيب البيعات بعدها.`)) return;
+    const { error } = await sb.rpc("phone_sale_device_revoke", { p_id: d.id });
+    if (error) toast.error(error.message);
+    else qc.invalidateQueries({ queryKey: ["phone-sale-devices"] });
+  };
+  const list = (devices.data ?? []).filter((d) => !d.revoked_at);
+  return (
+    <Card className="space-y-3 p-3" data-testid="shop-pc">
+      <div>
+        <p className="flex items-center gap-2 font-bold"><Monitor className="size-4" /> كمبيوتر المحل — يكتب الفاتورة في أمارسوفت</p>
+        <p className="text-xs text-muted-foreground">
+          برنامج على الكمبيوتر اللي يطبع في الفرع يجيب بيعات التلفون، ولما الموظف يضغط على بيعة يكتبها في شاشة فاتورة أمارسوفت —
+          والموظف يراجع ويحفظ ويطبع. يدخل بمفتاح خاص بيه (للإدارة بس) يجيب بيعات فرعه بس.
+        </p>
+      </div>
+      {fresh && (
+        <div className="space-y-2 rounded-lg border border-amber-400 bg-amber-50 p-2 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
+          <p className="font-bold">المفتاح الجديد — يبان مرة وحدة بس:</p>
+          <p className="break-all rounded bg-background p-2 font-mono text-xs" dir="ltr" data-testid="device-key">{fresh}</p>
+          <p className="text-xs">انسخه والصقه بيدك في البرنامج على كمبيوتر المحل (في الملف اللي يقولك عليه). ما تبعتهوش في واتساب ولا في شات.</p>
+          <div className="flex gap-2">
+            <Button size="sm" onClick={() => void copyText(fresh, "المفتاح")}><Copy className="ml-1 size-4" /> انسخ</Button>
+            <Button size="sm" variant="ghost" onClick={() => setFresh(null)}>خلاص نسخته</Button>
+          </div>
+        </div>
+      )}
+      {list.length > 0 && (
+        <ul className="space-y-1 text-sm">
+          {list.map((d) => (
+            <li key={d.id} className="flex items-center justify-between gap-2 rounded border p-2">
+              <span className="min-w-0">
+                <b>{d.name}</b> · {branchLabel(d.branch_code)}
+                <span className="block text-xs text-muted-foreground">
+                  {d.last_used_at ? `آخر مرة جاب البيعات: ${formatTripoli(d.last_used_at)}` : "لسه ما استعملش"}
+                </span>
+              </span>
+              <Button size="sm" variant="ghost" className="h-7 shrink-0 text-xs text-destructive" onClick={() => void revoke(d)}>وقّف</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex gap-2">
+        <Input aria-label="اسم الكمبيوتر" placeholder={`كمبيوتر ${branchLabel(code)}`} value={name} onChange={(e) => setName(e.target.value)} />
+        <Button className="shrink-0" disabled={busy} onClick={() => void create()}>
+          {busy ? <Loader2 className="ml-1 size-4 animate-spin" /> : <KeyRound className="ml-1 size-4" />} مفتاح لـ{branchLabel(code)}
+        </Button>
+      </div>
+    </Card>
   );
 }
 

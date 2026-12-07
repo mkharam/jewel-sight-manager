@@ -47,6 +47,8 @@ vi.mock("@/integrations/supabase/client", () => {
         if (name === "amarsoft_lookup_tag") return Promise.resolve({ data: [lookups[args.p_code] ?? { found: false, in_stock: false }], error: null });
         if (name === "phone_sales_list") return Promise.resolve({ data: listRows, error: null });
         if (name === "loyalty_lookup") return Promise.resolve({ data: people[args.p_q] ? [people[args.p_q]] : [], error: null });
+        if (name === "phone_sale_devices_list") return Promise.resolve({ data: [], error: null });
+        if (name === "phone_sale_device_create") return Promise.resolve({ data: "psd_" + "a".repeat(48), error: null });
         return Promise.resolve({ data: null, error: null });
       },
       storage: {
@@ -58,8 +60,9 @@ vi.mock("@/integrations/supabase/client", () => {
     },
   };
 });
+const auth = vi.hoisted(() => ({ roles: ["employee"] as string[] }));
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: { id: "u1" }, roles: ["employee"], profile: { full_name: "سالم", branch_id: "b3" } }),
+  useAuth: () => ({ user: { id: "u1" }, roles: auth.roles, profile: { full_name: "سالم", branch_id: "b3" } }),
   isLead: (roles: string[]) => roles.includes("admin") || roles.includes("supervisor"),
 }));
 vi.mock("@/lib/image-compress", () => ({ compressImage: (f: File) => Promise.resolve(f) }));
@@ -301,6 +304,33 @@ describe("PhoneSale — what to type in Amarsoft", () => {
     expect(within(sheet).queryByText(/خانة الخصم/)).toBeNull();
     // ما عندهش بطاقة: يطلّعهاله من صفحة الولاء.
     expect(within(sheet).getByRole("link", { name: /طلّعهاله/ })).toHaveAttribute("href", "/loyalty?tab=discount&q=0944440000");
+  });
+});
+
+describe("PhoneSale — the shop PC that types invoices into Amarsoft", () => {
+  beforeEach(() => { rpc.mockReset(); listRows = []; });
+  it("lets only the admin make the shop PC key, and shows it once", async () => {
+    auth.roles = ["employee"];
+    const first = page();
+    await ready();
+    expect(screen.queryByTestId("shop-pc")).toBeNull();
+    first.unmount();
+    auth.roles = ["admin"];
+    page();
+    const card = await screen.findByTestId("shop-pc");
+    fireEvent.click(within(card).getByRole("button", { name: /مفتاح لـ/ }));
+    expect(await within(card).findByTestId("device-key")).toHaveTextContent("psd_" + "a".repeat(48));
+    expect(rpc).toHaveBeenCalledWith("phone_sale_device_create", { p_branch: "03", p_name: expect.stringContaining("كمبيوتر") });
+    fireEvent.click(within(card).getByRole("button", { name: "خلاص نسخته" }));
+    expect(within(card).queryByTestId("device-key")).toBeNull();
+    auth.roles = ["employee"];
+  });
+  it("shows a sale the shop PC already typed into Amarsoft, and flags it if it was never saved", () => {
+    const now = Date.parse("2026-12-06T12:00:00Z");
+    const base = { status: "waiting" as const, created_at: "2026-12-06T11:00:00Z", invoice_no: null };
+    expect(statusView({ ...base, typed_at: "2026-12-06T11:55:00Z" }, now).label).toBe("⌨️ انكتبت في أمارسوفت — تستنى الحفظ");
+    expect(statusView({ ...base, typed_at: "2026-12-06T11:30:00Z" }, now).label).toBe("⚠️ انكتبت في أمارسوفت ولسه ما انحفظتش");
+    expect(statusView({ ...base, typed_at: null }, now).label).toContain("لسه ما دخلتش");
   });
 });
 

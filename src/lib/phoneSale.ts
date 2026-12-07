@@ -76,6 +76,8 @@ export type PhoneSaleRow = {
   gross_dirhams?: number | null; loyalty_pct?: number | null;
   /** البيع بالآجل: المدفوع توا (والباقي دين). */
   paid_dirhams?: number | null;
+  /** كمبيوتر المحل كتبها في شاشة أمارسوفت («كاتب الفواتير») — تستنى الموظف يحفظها. */
+  typed_at?: string | null;
 };
 
 /** تسجيل ما انربطش بعد الوقت هذا = الفاتورة غالباً لسه ما دخلتش أمارسوفت. الفاتورة توصل عادة في دقيقة لـ6 دقايق
@@ -104,10 +106,16 @@ export function issueText(i: PhoneIssue): string {
 }
 
 export type StatusView = { label: string; tone: string };
-export function statusView(r: Pick<PhoneSaleRow, "status" | "created_at" | "invoice_no">, now = Date.now()): StatusView {
+export function statusView(r: Pick<PhoneSaleRow, "status" | "created_at" | "invoice_no" | "typed_at">, now = Date.now()): StatusView {
   if (r.status === "cancelled") return { label: "ملغي", tone: "bg-muted text-muted-foreground" };
   if (r.status === "matched") return { label: `✅ فاتورة ${r.invoice_no}`, tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" };
   if (r.status === "mismatch") return { label: `⚠️ فاتورة ${r.invoice_no} — فيها فرق`, tone: "bg-amber-500/15 text-amber-700 dark:text-amber-400" };
+  // كمبيوتر المحل كتبها في أمارسوفت: تستنى الحفظ. لو فاتت 15 دقيقة ولسه ما وصلتش، غالباً ما انحفظتش.
+  if (r.typed_at) {
+    return now - new Date(r.typed_at).getTime() > LATE_MINUTES * 60_000
+      ? { label: "⚠️ انكتبت في أمارسوفت ولسه ما انحفظتش", tone: "bg-amber-500/15 text-amber-700 dark:text-amber-400" }
+      : { label: "⌨️ انكتبت في أمارسوفت — تستنى الحفظ", tone: "bg-sky-500/15 text-sky-700 dark:text-sky-400" };
+  }
   const late = now - new Date(r.created_at).getTime() > LATE_MINUTES * 60_000;
   return late
     ? { label: "❌ لسه ما دخلتش أمارسوفت", tone: "bg-red-500/15 text-red-700 dark:text-red-400" }
