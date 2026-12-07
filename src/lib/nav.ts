@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
   AlertTriangle,
   NotebookPen,
+  Smartphone,
 } from "lucide-react";
 import { normalizeAr } from "@/lib/arabic-search";
 
@@ -75,7 +76,7 @@ export const NAV: NavSection[] = [
       { to: "/money?tab=accountant", label: "المحاسب", hint: "نقدي ومصرف وبطاقة وآجل", icon: Wallet, roles: A, searchOnly: true, keywords: "نقدي مصرف آجل" },
       { to: "/money?tab=profit", label: "الأرباح", hint: "سعر الجرام في كل فرع والربح فوق سعر الذهب", icon: Coins, roles: A, searchOnly: true, keywords: "ربح سعر الغرام" },
       { to: "/money?tab=suppliers", label: "الموردون", hint: "شن دخل منهم وشن تباع وحساباتهم", icon: Truck, roles: A, searchOnly: true, keywords: "مورد" },
-      { to: "/money?tab=debts", label: "الديون", hint: "الزبائن اللي عليهم دين من البيع بالآجل", icon: Wallet, roles: A, searchOnly: true, keywords: "دين ديون آجل اجل سلف باقي عليه" },
+      { to: "/money?tab=debts", label: "الديون", hint: "الزبائن اللي عليهم دين من البيع بالآجل", icon: Wallet, roles: A, searchOnly: true, keywords: "دين ديون آجل اجل سلف باقي عليه دولار" },
       { to: "/money?tab=closing", label: "إقفال اليوم", hint: "تسليم الخزينة آخر اليوم في كل فرع", icon: Landmark, roles: A, searchOnly: true, keywords: "خزينة" },
       { to: "/gold-price", label: "الذهب والسوق", hint: "سعر الذهب العالمي والدولار، تسعير المحل، المنافسين", icon: Coins, roles: AMS, keywords: "اونصة دولار موازي كسر حاسبة سعر الذهب اليوم" },
       { to: "/gold-price?tab=market", label: "سوق الذهب اليوم", hint: "الكسر والخارجي والمسبوك والدولار", icon: Coins, roles: AMS, searchOnly: true, keywords: "كسر خارجي مسبوك بكم الوسط دولار اونصة" },
@@ -83,7 +84,8 @@ export const NAV: NavSection[] = [
       { to: "/gold-price?tab=rivals", label: "أسعار المنافسين", hint: "سجّل سعر محل ثاني وشوف متوسطهم", icon: Store, roles: AMS, searchOnly: true, keywords: "منافس محلات سوق" },
       { to: "/gold-price?tab=compare", label: "سعري مقارنة بالسوق", hint: "سعرك غالي ولا لا، وربحك فوق الذهب", icon: Scale, roles: A, searchOnly: true, keywords: "منافسين ربح غالي رخيص" },
       // مدير الفرع يقفل خزينته من هنا؛ المدير العام عنده الإقفال داخل «الفلوس».
-      { to: "/debts", label: "الديون", hint: "الزبائن اللي عليهم دين من البيع بالآجل، وتسجيل الدفعات", icon: Wallet, roles: ["supervisor"], keywords: "دين ديون آجل اجل باقي عليه دفعة" },
+      // مشرف الفرع يشوف ديون فرعه بس (قاعدة البيانات تفلترها).
+      { to: "/debts", label: "الديون", hint: "الزبائن اللي عليهم دين من البيع بالآجل، وتسجيل الدفعات", icon: Wallet, roles: ["supervisor", "manager"], keywords: "دين ديون آجل اجل باقي عليه دفعة دولار" },
       { to: "/closing", label: "إقفال اليوم", hint: "تسليم الخزينة آخر اليوم", icon: Landmark, roles: ["manager"], keywords: "خزينة" },
       { to: "/evaluations", label: "تقييم الموظفين", hint: "المشرف كل يوم، والموظفين مرتين في الشهر", icon: ClipboardList, roles: ["evalRecorder"] },
     ],
@@ -93,6 +95,7 @@ export const NAV: NavSection[] = [
     tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
     items: [
       { to: "/", label: "البحث عن قطعة", hint: "ابحث بالكلام أو بالصورة أو بالكود", icon: Search, end: true, roles: ALL, keywords: "كتالوج صورة باركود" },
+      { to: "/phone-sale", label: "بيع من التلفون", hint: "صوّر القطعة والباركود، ودخّل الفاتورة في أمارسوفت من التلفون", icon: Smartphone, roles: ALL, keywords: "فاتورة تلفون موبايل سطح المكتب البعيد امارسوفت صورة باركود زحمة توثيق بيعة" },
       { to: "/inquiries", label: "الاستفسارات والحجوزات", hint: "زبون سأل على قطعة، والقطع المحجوزة", icon: MessageCircle, roles: ALL, keywords: "طلبات الزبائن استفسار" },
       { to: "/inquiries?tab=reservations", label: "الحجوزات", hint: "قطع محجوزة لزبائن", icon: BookmarkCheck, roles: ALL, searchOnly: true, keywords: "عربون حجز" },
       { to: "/customers", label: "العملاء", hint: "بيانات الزبائن ومشترياتهم", icon: Users, roles: ALL, keywords: "زبائن زبون عميل" },

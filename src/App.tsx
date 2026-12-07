@@ -25,6 +25,7 @@ const PiecesHub = lazy(() => import("@/pages/PiecesHub"));
 const StockHub = lazy(() => import("@/pages/StockHub"));
 const CheckPiece = lazy(() => import("@/pages/CheckPiece"));
 const Notebook = lazy(() => import("@/pages/Notebook"));
+const PhoneSale = lazy(() => import("@/pages/PhoneSale"));
 const SendNotice = lazy(() => import("@/pages/SendNotice"));
 const TeamHub = lazy(() => import("@/pages/TeamHub"));
 const TransfersHub = lazy(() => import("@/pages/TransfersHub"));
@@ -181,6 +182,7 @@ const App = () => (
                 <Route path="/stock" element={<RequireRole allow={["admin", "manager", "supervisor"]}><StockHub /></RequireRole>} />
                 <Route path="/check" element={<CheckPiece />} />
                 <Route path="/notebook" element={<Notebook />} />
+                <Route path="/phone-sale" element={<PhoneSale />} />
                 <Route path="/send" element={<RequireRole allow={["admin", "supervisor"]}><SendNotice /></RequireRole>} />
                 <Route path="/stock-take" element={<RedirectKeep to="/stock?tab=appcount" />} />
                 <Route path="/sales" element={<Navigate to="/shops?tab=appsales" replace />} />
@@ -191,7 +193,7 @@ const App = () => (
                 <Route path="/shops" element={<RequireRole allow={["admin"]}><ShopsHub /></RequireRole>} />
                 <Route path="/problems" element={<RequireRole allow={["admin", "supervisor"]}><Problems /></RequireRole>} />
                 <Route path="/money" element={<RequireRole allow={["admin"]}><MoneyHub /></RequireRole>} />
-                <Route path="/debts" element={<RequireRole allow={["admin", "supervisor"]}><CreditDebts /></RequireRole>} />
+                <Route path="/debts" element={<RequireRole allow={["admin", "supervisor", "manager"]}><CreditDebts /></RequireRole>} />
                 <Route path="/amarsoft" element={<AmarsoftRedirect />} />
                 <Route path="/branches" element={<Navigate to="/shops?tab=branches" replace />} />
                 <Route path="/branches/:code" element={<RequireRole allow={["admin"]}><Branches /></RequireRole>} />
