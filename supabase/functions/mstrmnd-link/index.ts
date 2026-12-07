@@ -603,18 +603,24 @@ async function removeCard(req: Request): Promise<[unknown, number?]> {
   if (!c) return [{ error: "البطاقة مش موجودة في البرنامج" }, 404];
   const k = (c.cards ?? []).find((x: any) => Number(x.card_id) === cardId);
   const { token } = await accessToken();
-  const r = await api(`/cards/${cardId}/remove`, token, { method: "POST" });
-  const ok = r.status >= 200 && r.status < 300;
+  // البطاقة مش في MSTRMND (انحذفت من لوحتهم ولا ما وصلتش): ما فيش شي نحذفوه غادي — تنشال من البرنامج بس.
+  const found = await api(`/cards/${cardId}`, token);
+  const missing = found.status === 404 || found.status === 410;
+  const r = missing ? found : await api(`/cards/${cardId}/remove`, token, { method: "POST" });
+  const ok = missing || (r.status >= 200 && r.status < 300);
   await db.from("mstrmnd_card_removals").insert({
     card_id: cardId, customer_id: c.id, template_id: k?.template_id ?? null, full_name: c.full_name, phone9: c.phone9,
-    level: k?.level ?? null, purchases: k?.purchases ?? null, stamps: k?.stamps_now ?? null, reason, removed_by: u.user.id,
+    level: k?.level ?? null, purchases: k?.purchases ?? null, stamps: k?.stamps_now ?? null,
+    reason: missing ? [reason, "ما كانتش في MSTRMND"].filter(Boolean).join(" — ") : reason, removed_by: u.user.id,
     http_status: r.status, ok,
   });
   if (!ok) return [{ error: `MSTRMND ${r.status}`, detail: r.body?.detail ?? r.body?.message ?? null }, 502];
   removedCache = null;
+  // تنشال من النسخة وقتها (حتى لو MSTRMND ما ردّش على الزبون نفسه)، وبعدها نعاودو ننسخوه.
+  await db.from("mstrmnd_customers").update({ cards: (c.cards ?? []).filter((x: any) => Number(x.card_id) !== cardId) }).eq("id", c.id);
   if (Number(k?.template_id) === LOYALTY.templateId) await db.from("mstrmnd_member_backfill").delete().eq("customer_id", c.id);
   await mirrorOne(c.id, token).catch(() => undefined);
-  return [{ ok: true, card_id: cardId, customer: c.full_name }];
+  return [{ ok: true, card_id: cardId, customer: c.full_name, missing }];
 }
 
 Deno.serve(async (req) => {

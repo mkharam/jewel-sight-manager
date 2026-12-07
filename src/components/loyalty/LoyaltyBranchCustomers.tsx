@@ -280,7 +280,9 @@ function RemoveDialog({ x, onClose, onDone }: { x: Removing; onClose: () => void
       toast.error(msg);
       return;
     }
-    toast.success(`انحذفت بطاقة ${kind === "loyalty" ? "الولاء" : "الأختام"} متاع ${name}`);
+    toast.success(data.missing
+      ? `بطاقة ${kind === "loyalty" ? "الولاء" : "الأختام"} متاع ${name} ما كانتش في MSTRMND — انشالت من البرنامج`
+      : `انحذفت بطاقة ${kind === "loyalty" ? "الولاء" : "الأختام"} متاع ${name}`);
     onDone();
   };
   return createPortal(
