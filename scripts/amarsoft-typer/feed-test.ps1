@@ -1,36 +1,51 @@
 ﻿<#
-  كاتب الفواتير — يجرّب الرابط: يقرا مفتاح كمبيوتر المحل ويطبع بيعات التلفون اللي تستنى فاتورة أمارسوفت.
-  ما يكتبش حتى حاجة لا في أمارسوفت ولا في البرنامج.
+  كاتب الفواتير — يجرّب الدخول والبيعات: يدخل بحساب البرنامج العادي (اسم المستخدم وكلمة السر متاع الموظف)،
+  ويطبع بيعات التلفون اللي تستنى فاتورة أمارسوفت في فرعه. ما يحفظ شي، وما يكتبش حتى حاجة لا في أمارسوفت ولا في البرنامج.
 
-  المفتاح: الإدارة تطلّعه من «بيع من التلفون» ← «كمبيوتر المحل»، وصاحب المحل يلصقه بيده في
-  %LOCALAPPDATA%\AmarsoftTyper\key.txt (سطر واحد).
-
-  powershell -ExecutionPolicy Bypass -File feed-test.ps1
+  powershell -ExecutionPolicy Bypass -File feed-test.ps1            (فرع الحساب)
+  powershell -ExecutionPolicy Bypass -File feed-test.ps1 -Branch 03 (الإدارة: أي فرع)
 #>
+param([string]$Branch = '')
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
-$dir = Join-Path $env:LOCALAPPDATA 'AmarsoftTyper'
-$keyFile = Join-Path $dir 'key.txt'
-if (-not (Test-Path $keyFile)) {
-    New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Write-Output "ما فيش مفتاح. الصق المفتاح في: $keyFile"
-    exit 1
-}
-$key = (Get-Content -Raw -Encoding UTF8 $keyFile).Trim()
-if ($key -notmatch '^psd_[0-9a-f]{48}$') { Write-Output 'المفتاح في الملف مش بالشكل الصحيح (psd_ و48 حرف).'; exit 1 }
+$Url = 'https://iiyaytfdxfvjcvzlnlpp.supabase.co'
+# مفتاح التطبيق العام (anon) — نفس اللي في البرنامج على الويب، مش سر.
+$Anon = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlpeWF5dGZkeGZ2amN2emxubHBwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM1NDM0NDEsImV4cCI6MjA5OTExOTQ0MX0.VeavWASezLZ5oMtCQXpiC8aNwUBJBOCa0Tc6dcF4sZU'
 
-$url = 'https://iiyaytfdxfvjcvzlnlpp.supabase.co/functions/v1/phone-sale-feed?action=pending'
+# نفس قاعدة صفحة الدخول: admin → admin@lamaa.com، فيه @ يقعد زي ما هو، غير هكي <الاسم>@lamaa.local
+function To-Email([string]$u) {
+    $v = $u.Trim().ToLower()
+    if ($v -eq 'admin') { return 'admin@lamaa.com' }
+    if ($v.Contains('@')) { return $v }
+    return "$v@lamaa.local"
+}
+
+$user = Read-Host 'اسم المستخدم'
+$secure = Read-Host 'كلمة السر' -AsSecureString
+$plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+$body = @{ email = (To-Email $user); password = $plain } | ConvertTo-Json -Compress
+$plain = $null
 try {
-    $feed = Invoke-RestMethod -Uri $url -Headers @{ 'x-device-key' = $key } -Method Get -TimeoutSec 20
+    $login = Invoke-RestMethod -Uri "$Url/auth/v1/token?grant_type=password" -Method Post -Headers @{ apikey = $Anon } `
+        -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 20
 } catch {
-    $code = $_.Exception.Response.StatusCode.value__
-    if ($code -eq 401) { Write-Output 'المفتاح مرفوض (غلط ولا متوقّف) — طلّع مفتاح جديد من الصفحة.' } else { Write-Output "ما وصلش للبرنامج: $($_.Exception.Message)" }
+    Write-Output 'ما دخلش: اسم المستخدم ولا كلمة السر غلط (ولا ما فيش نت).'
+    exit 1
+}
+$body = $null
+$h = @{ apikey = $Anon; Authorization = "Bearer $($login.access_token)" }
+$args_ = if ($Branch) { @{ p_branch = $Branch } } else { @{} }
+try {
+    $feed = Invoke-RestMethod -Uri "$Url/rest/v1/rpc/phone_sale_feed" -Method Post -Headers $h `
+        -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($args_ | ConvertTo-Json -Compress))) -TimeoutSec 20
+} catch {
+    Write-Output "ما جابش البيعات (الحساب مش مربوط بفرع؟ ولا الفرع مش متاحله): $($_.Exception.Message)"
     exit 1
 }
 
-Write-Output ("الفرع {0} · {1} · الوقت {2}" -f $feed.branch, $feed.device, $feed.now)
+Write-Output ("الفرع {0} · الحساب {1} · الوقت {2}" -f $feed.branch, $feed.user, $feed.now)
 Write-Output ("البياعين في أمارسوفت: " + (($feed.salesmen | ForEach-Object { "$($_.code) $($_.name)" }) -join ' · '))
 if (-not $feed.sales -or $feed.sales.Count -eq 0) { Write-Output 'ما فيش بيعات تستنى.'; exit 0 }
 foreach ($s in $feed.sales) {

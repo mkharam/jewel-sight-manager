@@ -29,8 +29,8 @@ Build a small program on this PC that:
 - **Don't type passwords.** The owner logs in to Windows, Remote Desktop and Amarsoft himself.
 - **Don't touch the server** (MAKHRRAM-SERVER) or its scheduled tasks (the Amarsoft sync scripts run there) unless
   the owner asks you to, explicitly, after you explained why.
-- **The device key is a secret.** The owner pastes it into the key file himself (below). Never print it, log it, put
-  it in chat, a screenshot, a commit or the program's source.
+- **Passwords and tokens are secret.** The employee types his password into the program's login box himself. Never
+  ask for it in chat, print it, log it, or put it (or a token) in a screenshot, a commit or the program's source.
 - Tell the owner before you take over the mouse/keyboard, and stop as soon as he asks. Prefer a quiet time.
 - If anything on screen is not what you expect, **stop and ask**. Never guess on an invoice.
 
@@ -51,18 +51,34 @@ Build a small program on this PC that:
 
 ## The feed (where the phone sales come from)
 
-`https://iiyaytfdxfvjcvzlnlpp.supabase.co/functions/v1/phone-sale-feed`, header `x-device-key: <key>`.
+The program logs in with a **normal app account** — the same username and password the staff use in the app on
+their phones (e.g. the branch manager's or an office employee's). No special keys. An account sees **its own
+branch only** (admins and supervisors: any branch, by passing it).
 
-The key is made by the owner in the app: «بيع من التلفون» → bottom card «كمبيوتر المحل» → «مفتاح لـالجرابة». It is
-shown once. Ask him to paste it into `%LOCALAPPDATA%\AmarsoftTyper\key.txt` himself (create the folder for him; you
-can open the file in Notepad for him to paste into). The key only sees its own branch, and he can stop it from the
-same card.
+- Project URL: `https://iiyaytfdxfvjcvzlnlpp.supabase.co`
+- Public app key (the anon/publishable key — it ships inside the web app, not a secret):
+  `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlpeWF5dGZkeGZ2amN2emxubHBwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM1NDM0NDEsImV4cCI6MjA5OTExOTQ0MX0.VeavWASezLZ5oMtCQXpiC8aNwUBJBOCa0Tc6dcF4sZU`
 
-`GET ?action=pending` → sales of the branch from the last 2 days still waiting for their invoice:
+**Log in** — `POST {URL}/auth/v1/token?grant_type=password`, headers `apikey: <public key>`,
+`Content-Type: application/json`, body `{"email": "...", "password": "..."}` → `access_token` (1 hour) and
+`refresh_token`. The app turns a username into an email like this: `admin` → `admin@lamaa.com`; anything with `@`
+stays; otherwise `<username>@lamaa.local` (lowercase).
+Refresh — `POST {URL}/auth/v1/token?grant_type=refresh_token`, body `{"refresh_token": "..."}` (the refresh token
+changes every time; keep the new one).
+
+The employee types his username and password **into the program's own login box himself**, once. Never store the
+password; keep only the refresh token, encrypted for the Windows user
+(`ConvertTo-SecureString -AsPlainText -Force | ConvertFrom-SecureString` → `%LOCALAPPDATA%\AmarsoftTyper\session.dat`).
+If refreshing fails, show the login box again. Never print tokens or passwords, and never put them in chat,
+screenshots, logs or files other than `session.dat`.
+
+**Pending sales** — `POST {URL}/rest/v1/rpc/phone_sale_feed`, headers `apikey: <public key>`,
+`Authorization: Bearer <access_token>`, `Content-Type: application/json`, body `{}` (the account's branch) or
+`{"p_branch": "03"}` → the branch's phone sales from the last 2 days still waiting for their invoice:
 
 ```json
 {
-  "branch": "03", "device": "كمبيوتر الجرابة", "now": "2026-12-08 11:05:12",
+  "branch": "03", "user": "علي", "now": "2026-12-08 11:05:12",
   "salesmen": [{ "code": "02", "name": "امحمد الهمالي", "shared": false }],
   "sales": [{
     "id": "uuid", "at": "2026-12-08 11:02", "seller": "امحمد",
@@ -86,17 +102,18 @@ same card.
 - `tag: null` = a piece without a barcode (sold by weight, e.g. «18K GEN»); learn with the owner how they enter those.
 - Credit (`payment: credit`): `paid_ld` paid now (cash unless the owner says otherwise), `credit_ld` on credit.
 
-`POST ?action=typed` with `{"id": "<sale id>"}` after typing a sale → the app shows «⌨️ انكتبت في أمارسوفت — تستنى
-الحفظ». `{"id": "...", "undo": true}` puts it back (the employee didn't save it). A sale leaves the list by itself
-once its saved invoice reaches the app.
+**Mark it typed** — `POST {URL}/rest/v1/rpc/phone_sale_mark_typed`, same headers, body `{"p_id": "<sale id>"}` →
+`true`. The app then shows «⌨️ انكتبت في أمارسوفت — تستنى الحفظ». `{"p_id": "...", "p_undo": true}` puts it back
+(the employee didn't save it). A sale leaves the list by itself once its saved invoice reaches the app.
 
-`scripts/amarsoft-typer/feed-test.ps1` in this folder reads the key file and prints the pending sales — run it first.
+`feed-test.ps1` in this folder asks for a username and password, logs in, and prints the pending sales (it stores
+nothing) — run it first.
 
 ## Plan
 
 ### 1. Learn the screen (owner present, nothing saved)
 
-1. Run `feed-test.ps1` to check the key and the network.
+1. Run `feed-test.ps1` (the employee types his app username and password into it) to check the login and the network.
 2. With the owner, open a **new retail sale invoice** in Amarsoft. Take a screenshot at every step and work out,
    with the keyboard only where possible: the key that opens a new invoice; the order of the fields and how to move
    (Tab / Enter); choosing the salesman; choosing the customer (by code? by phone?) or typing name and phone; where
@@ -111,6 +128,8 @@ seller for each piece's price — that change is made in the app, not here.
 
 ### 2. Build `amarsoft-typer.ps1` (Windows PowerShell 5.1, nothing to install)
 
+- A login box on first start (app username + password, typed by the employee); then keep the session as described
+  above.
 - A small, always-on-top window (RTL, big text) listing the pending sales: time, seller, customer, barcodes, net.
   Refresh every ~20 s. Each sale has «اكتب في أمارسوفت»; a typed one shows «رجّعها» (undo).
 - On click: make sure the Remote Desktop window with Amarsoft is there and Amarsoft is on a **new, empty** sale
@@ -119,7 +138,8 @@ seller for each piece's price — that change is made in the app, not here.
   `SendKeys` for navigation keys, short waits between steps. Check what you can (e.g. window title) between steps;
   on anything unexpected, stop and show a clear Arabic message.
 - **Never send the save or print key.** End with a message: «راجع الفاتورة، احفظها واطبعها».
-- Then `POST ?action=typed`. Log to `%LOCALAPPDATA%\AmarsoftTyper\typer.log` (no key, no full phone numbers).
+- Then call `phone_sale_mark_typed`. Log to `%LOCALAPPDATA%\AmarsoftTyper\typer.log` (no passwords or tokens, no
+  full phone numbers).
 - A desktop shortcut «كاتب الفواتير» that starts it (`powershell -ExecutionPolicy Bypass -File ...`).
 - If keystrokes don't reach Amarsoft through Remote Desktop, stop and explain the options to the owner (e.g. running
   the typer inside the Remote Desktop session on the server). Don't move it to the server without his OK.
@@ -134,4 +154,4 @@ minutes. A ⚠️ lists the differences — fix the steps and try again.
 
 Explain to the owner in Arabic how to start it, what it does, and what to do if it stops. Keep the script and
 `amarsoft-steps.md` in `%LOCALAPPDATA%\AmarsoftTyper\`. If the owner wants it saved in the project
-(`mkharam/jewel-sight-manager`, folder `scripts/amarsoft-typer/`), make sure the key is not in any file first.
+(`mkharam/jewel-sight-manager`, folder `scripts/amarsoft-typer/`), make sure no password or token is in any file first.
