@@ -428,6 +428,8 @@ export type Database = {
           karat: string
           making_charge: number
           price_per_gram: number
+          source: string
+          transfer_price: number | null
           updated_by: string | null
         }
         Insert: {
@@ -437,6 +439,8 @@ export type Database = {
           karat: string
           making_charge?: number
           price_per_gram: number
+          source?: string
+          transfer_price?: number | null
           updated_by?: string | null
         }
         Update: {
@@ -446,6 +450,8 @@ export type Database = {
           karat?: string
           making_charge?: number
           price_per_gram?: number
+          source?: string
+          transfer_price?: number | null
           updated_by?: string | null
         }
         Relationships: [

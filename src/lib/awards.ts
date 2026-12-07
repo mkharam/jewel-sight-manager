@@ -15,9 +15,9 @@
 //    ونص نقطة لزباين فريقه اللي رجعوا ونص للجدد.
 //  * الموظفين (بلا المشرفين، 5 فواتير على الأقل)، وكل واحد جايزة وحدة بس — والتوزيع من الجايزة الأكبر للأصغر
 //    (أحسن موظف، بعدها الفواتير، بعدها المبيعات)، باش الأعلى نتيجة ياخذ الأكبر:
-//    أحسن موظف = 80% متوسط (سجّل الزبون، بطاقة الولاء، نسبة الزباين الراجعين، في وقتها، تقييم مشرفه) + 10% الوزن
-//      اللي باعه + 5% كم زبون رجعله + 5% كم زبون جديد (قدام الأكبر بين الموظفين) — جهد البيعات الكبيرة ينحسب،
-//      لكن بنسبة صغيرة لأن الكبيرة غالباً ياخذها المشرف.
+//    أحسن موظف = 65% متوسط (سجّل الزبون، بطاقة الولاء، نسبة الزباين الراجعين، في وقتها، تقييم مشرفه) + 10% عدد
+//      الفواتير + 10% الوزن اللي باعه + 5% كم زبون رجعله + 5% كم زبون جديد + 5% قطع قديمة (قدام الأكبر بين الموظفين) —
+//      اللي يبيع أكثر ينحسبله، لكن بنسبة صغيرة باش الجودة تقعد هي الأساس، والبيعات الكبيرة غالباً ياخذها المشرف.
 //    أحسن فواتير = متوسط: سجّل الزبون، سجّلها في وقتها، بطاقة الولاء.
 //    أحسن موظف مبيعات = 55% عدد الفواتير + 15% الوزن + 15% بطاقة الولاء + 5% زباين رجعوا + 5% زباين جدد
 //      + 5% قطع قديمة (كلهم قدام الأحسن بين الموظفين).
@@ -85,6 +85,8 @@ export const CLOSE_RATIO = 0.7;
 export const MIN_INV = 5;
 /** نصيب الوزن في «أحسن موظف» و«أحسن موظف مبيعات» — صغير، باش البيعة الكبيرة تنحسب بلا ما تغطّي على الباقي. */
 export const EMP_WEIGHT_SHARE = 0.1;
+/** نصيب عدد الفواتير في «أحسن موظف» (قدام الأكثر فواتير بين الموظفين) — اللي يبيع أكثر ينحسبله. */
+export const EMP_INV_SHARE = 0.1;
 export const SALES_WEIGHT_SHARE = 0.15;
 /** نصيب بطاقة الولاء في «أحسن موظف مبيعات» (الباقي عدد الفواتير). */
 export const SALES_LOYALTY_SHARE = 0.15;
@@ -222,7 +224,8 @@ function scoring(branches: AwardBranch[], people: AwardPerson[]) {
   const empScore = (p: AwardPerson) => {
     const b = empBase(p);
     return b == null ? null
-      : (1 - EMP_WEIGHT_SHARE - 2 * CUSTOMER_SHARE - OLD_SHARE) * b + EMP_WEIGHT_SHARE * (p.grams / maxG) + custPart(p.returners, newOf(p)) + oldPart(p);
+      : (1 - EMP_INV_SHARE - EMP_WEIGHT_SHARE - 2 * CUSTOMER_SHARE - OLD_SHARE) * b
+        + EMP_INV_SHARE * (p.invoices / maxI) + EMP_WEIGHT_SHARE * (p.grams / maxG) + custPart(p.returners, newOf(p)) + oldPart(p);
   };
   const invScore = (p: AwardPerson) => avg([rate(p.rec, p.invoices), p.onTime == null ? null : p.onTime / 100, rate(p.cards, p.invoices)]);
   // بطاقة الولاء في المبيعات: نسبة فواتيره لزباين عندهم بطاقة، قدام أحسن نسبة بين الموظفين.
@@ -363,7 +366,7 @@ export function computeAwards(branches: AwardBranch[], people: AwardPerson[]): A
     close: nearOf(emps(), empScore, be, (p) => p.invoices).map((p) => ({ name: p.name, branch: bName(p.code), award: "أحسن موظف",
       note: `${r0((empScore(p) ?? 0) * 100)} من 100 والفايز ${r0(((be && empScore(be)) ?? 0) * 100)}` })),
     why: be ? `${r0((empScore(be) ?? 0) * 100)} من 100: سجّل الزبون في ${be.rec} من ${be.invoices}، ${be.cards ? `${invTxt(be.cards)} لزباين عندهم بطاقة الولاء` : "ولا فاتورة لزبون عنده بطاقة الولاء"}، في وقتها ${pc(be.onTime)}، `
-      + `تقييم مشرفه ${be.evalFinal == null ? "—" : be.evalFinal.toFixed(1)} من 5، باع ${gTxt(be)}، وزباين رجعوله ${be.returners} وجدد ${newOf(be)}${oTxt(be)}.` : "—",
+      + `تقييم مشرفه ${be.evalFinal == null ? "—" : be.evalFinal.toFixed(1)} من 5، باع ${invTxt(be.invoices)} و${gTxt(be)}، وزباين رجعوله ${be.returners} وجدد ${newOf(be)}${oTxt(be)}.` : "—",
   });
 
   const [bv, bv2] = best(emps(), invScore, (p) => p.rec);

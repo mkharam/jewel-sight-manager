@@ -5,7 +5,7 @@
 //  • كل رقم يتسجّل مربوط بالصورة اللي جا منها. الديون اللي برا أمارسوفت: على جنب لين نلقولها حل (تقعد في الصفحة).
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Check, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Camera, Check, ImageUp, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -13,17 +13,18 @@ import { Input } from "@/components/ui/input";
 import { useAuth, isLead } from "@/hooks/useAuth";
 import { sb, addDays, branchLabel, formatTripoli, tripoliToday } from "@/lib/amarsoft";
 import { compressImage } from "@/lib/image-compress";
+import { needsLook, outCheck, OUT_KINDS, type Line, type Totals } from "@/lib/notebook";
 
 type Branch = { code: string; branch_id: string | null; name: string };
-type Line = { kind: "expense" | "payment" | "debt" | "sale" | "other"; amount: number | null; name: string | null; phone?: string | null; note?: string | null; raw?: string; cat?: string; invoice_id?: number | null };
+
 type Page = {
   id: number; branch_code: string; day: string; image_path: string; note: string | null; uploaded_by: string; uploaded_at: string;
-  status: "new" | "entered" | "skipped"; ai: { lines?: Line[]; reviewed?: Line[]; unclear?: string | null; date_text?: string | null; model?: string } | null;
+  status: "new" | "entered" | "skipped"; ai: { lines?: Line[]; reviewed?: Line[]; unclear?: string | null; date_text?: string | null; totals?: Totals | null; model?: string } | null;
 };
 type Debt = { invoice_id: number; branch_code: string; invoice_no: string; customer: string | null; phone9: string | null; credit_dirhams: number; paid_dirhams: number };
 
 const KINDS: { key: Line["kind"]; label: string }[] = [
-  { key: "expense", label: "مصروف" }, { key: "payment", label: "سداد دين" }, { key: "debt", label: "دين جديد (على جنب)" },
+  { key: "expense", label: "مصروف" }, { key: "personal", label: "سحب خاص (على جنب)" }, { key: "payment", label: "سداد دين" }, { key: "debt", label: "دين جديد (على جنب)" },
   { key: "sale", label: "بيعة (تجاهل)" }, { key: "other", label: "تجاهل" },
 ];
 const f = (v: number | null | undefined) => (v == null ? "—" : Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 }));
@@ -77,7 +78,10 @@ function Upload({ branches, myCode, lead }: { branches: Branch[]; myCode: string
   const [day, setDay] = useState(today);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  // من الصور (صورة جاية في الواتساب ولا متصوّرة قبل): بلا capture باش التليفون يفتح المعرض والملفات.
+  const gallery = useRef<HTMLInputElement>(null);
   const code = branch ?? myCode;
+  const dayLabel = day === today ? "اليوم" : day === addDays(today, -1) ? "أمس" : day;
 
   const pages = useQuery({
     queryKey: ["notebook-pages", code, day],
@@ -109,6 +113,7 @@ function Upload({ branches, myCode, lead }: { branches: Branch[]; myCode: string
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
+      if (gallery.current) gallery.current.value = "";
     }
   };
   const remove = async (p: Page) => {
@@ -126,22 +131,31 @@ function Upload({ branches, myCode, lead }: { branches: Branch[]; myCode: string
           {branches.map((b) => <Button key={b.code} size="sm" className="h-8" variant={code === b.code ? "default" : "outline"} onClick={() => setBranch(b.code)}>{branchLabel(b.code)}</Button>)}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className={`grid gap-1.5 ${lead ? "grid-cols-3" : "grid-cols-2"}`}>
         <Button size="sm" variant={day === today ? "default" : "outline"} onClick={() => setDay(today)}>اليوم</Button>
         <Button size="sm" variant={day === addDays(today, -1) ? "default" : "outline"} onClick={() => setDay(addDays(today, -1))}>أمس</Button>
+        {lead && (
+          <Input type="date" aria-label="يوم آخر" className="h-8" value={day} max={today}
+            onChange={(e) => e.target.value && setDay(e.target.value)} />
+        )}
       </div>
       <input ref={input} type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={(e) => void upload(e.target.files)} />
+      <input ref={gallery} type="file" accept="image/*" multiple className="hidden" onChange={(e) => void upload(e.target.files)} />
       <Button className="h-14 w-full text-lg" disabled={busy || !code} onClick={() => input.current?.click()}>
         {busy ? <Loader2 className="ml-2 size-5 animate-spin" /> : <Camera className="ml-2 size-5" />}
-        {busy ? "يرفع…" : !code ? "اختار الفرع الأول" : `صوّر صفحة ${day === today ? "اليوم" : "أمس"} — ${branchLabel(code)}`}
+        {busy ? "يرفع…" : !code ? "اختار الفرع الأول" : `صوّر صفحة ${dayLabel} — ${branchLabel(code)}`}
+      </Button>
+      <Button variant="outline" className="h-11 w-full" disabled={busy || !code} onClick={() => gallery.current?.click()}>
+        <ImageUp className="ml-2 size-5" />
+        ارفع صورة من الجهاز (الواتساب ولا المعرض)
       </Button>
       <p className="text-[11px] text-muted-foreground">الصفحة كاملة، في الضو، ومن فوق. لو الصفحة طويلة صوّرها في أكثر من صورة.</p>
       {code && (
         pages.isLoading ? null : !pages.data?.length ? (
-          <p className="rounded-md bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">لسه ما تصوّرتش كراسة {day === today ? "اليوم" : "أمس"} لـ{branchLabel(code)}.</p>
+          <p className="rounded-md bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">لسه ما تصوّرتش كراسة {dayLabel} لـ{branchLabel(code)}.</p>
         ) : (
           <div className="space-y-1.5">
-            <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">✅ {pages.data.length} صورة {day === today ? "اليوم" : "أمس"}</p>
+            <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">✅ {pages.data.length} صورة {dayLabel}</p>
             <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
               {pages.data.map((p) => (
                 <div key={p.id} className="relative">
@@ -246,6 +260,7 @@ function PageReview({ page, branches, debts }: { page: Page; branches: Branch[];
   const init = (page.ai?.reviewed ?? page.ai?.lines ?? []).map((l) => ({ ...l, cat: l.cat ?? (l.kind === "expense" ? l.name ?? "" : undefined), invoice_id: l.invoice_id ?? (l.kind === "payment" ? guessInvoice(l, debts) : null) }));
   const [lines, setLines] = useState<Line[]>(init);
   const [reading, setReading] = useState(false);
+  const [totals, setTotals] = useState<Totals | null>(page.ai?.totals ?? null);
   const set = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const branchId = branches.find((b) => b.code === page.branch_code)?.branch_id ?? null;
 
@@ -268,7 +283,9 @@ function PageReview({ page, branches, debts }: { page: Page; branches: Branch[];
       if (data?.error) throw new Error(data.error);
       const ls = ((data?.ai?.lines ?? []) as Line[]).map((l) => ({ ...l, cat: l.kind === "expense" ? l.name ?? "" : undefined, invoice_id: l.kind === "payment" ? guessInvoice(l, debts) : null }));
       setLines(ls);
-      toast.success(ls.length ? `قرا ${ls.length} سطر — راجعهم قبل ما تسجّل` : "ما لقاش سطور واضحة");
+      setTotals((data?.ai?.totals ?? null) as Totals | null);
+      const unsure = ls.filter(needsLook).length;
+      toast.success(!ls.length ? "ما لقاش سطور واضحة" : unsure ? `قرا ${ls.length} سطر — ${unsure} مش واضحين (بالأحمر)، صلّحهم قبل ما تسجّل` : `قرا ${ls.length} سطر — راجعهم قبل ما تسجّل`);
       qc.invalidateQueries({ queryKey: ["notebook-pages-all"] });
     } catch (e) {
       toast.error((e as Error).message);
@@ -277,6 +294,8 @@ function PageReview({ page, branches, debts }: { page: Page; branches: Branch[];
 
   const save = useMutation({
     mutationFn: async () => {
+      const open = lines.filter((l) => l.kind !== "sale" && l.kind !== "other" && needsLook(l)).length;
+      if (open) throw new Error(`في ${open} ${open === 1 ? "سطر مش واضح" : "سطور مش واضحين"} (بالأحمر) — صلّح المبلغ ولا النوع واضغط «تمام» على كل واحد.`);
       const exp = lines.filter((l) => l.kind === "expense" && (l.amount ?? 0) > 0);
       const pay = lines.filter((l) => l.kind === "payment" && (l.amount ?? 0) > 0);
       if (pay.some((l) => !l.invoice_id)) throw new Error("كل «سداد دين» لازم تختارله فاتورة الآجل متاعه — ولا بدّل نوعه.");
@@ -296,7 +315,7 @@ function PageReview({ page, branches, debts }: { page: Page; branches: Branch[];
         if (error) throw error;
       }
       const { error } = await sb.from("notebook_pages").update({
-        status: "entered", entered_by: user?.id, entered_at: new Date().toISOString(), ai: { ...(page.ai ?? {}), reviewed: lines },
+        status: "entered", entered_by: user?.id, entered_at: new Date().toISOString(), ai: { ...(page.ai ?? {}), totals, reviewed: lines },
       }).eq("id", page.id);
       if (error) throw error;
       return { e: exp.length, p: pay.length };
@@ -312,12 +331,17 @@ function PageReview({ page, branches, debts }: { page: Page; branches: Branch[];
     qc.invalidateQueries({ queryKey: ["notebook-pages-all"] }); qc.invalidateQueries({ queryKey: ["notebook-status"] });
   };
 
-  const totals = useMemo(() => ({
+  const sums = useMemo(() => ({
     exp: lines.filter((l) => l.kind === "expense").reduce((a, l) => a + (l.amount ?? 0), 0),
+    personal: lines.filter((l) => l.kind === "personal").reduce((a, l) => a + (l.amount ?? 0), 0),
+    out: lines.filter((l) => OUT_KINDS.includes(l.kind)).reduce((a, l) => a + (l.amount ?? 0), 0),
     pay: lines.filter((l) => l.kind === "payment").reduce((a, l) => a + (l.amount ?? 0), 0),
     debt: lines.filter((l) => l.kind === "debt").reduce((a, l) => a + (l.amount ?? 0), 0),
   }), [lines]);
   const done = page.status !== "new";
+  const unsure = lines.filter((l) => l.kind !== "sale" && l.kind !== "other" && needsLook(l)).length;
+  // مجموع السحب المكتوب في الصفحة قدام مجموع السطور: لو فيه فرق، في سطر انقرا غلط ولا ناقص.
+  const outDiff = lines.length ? outCheck(lines, totals) : null;
 
   return (
     <Card className="grid gap-3 p-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
@@ -337,16 +361,40 @@ function PageReview({ page, branches, debts }: { page: Page; branches: Branch[];
             {reading ? <Loader2 className="ml-1 size-4 animate-spin" /> : <Sparkles className="ml-1 size-4" />}{page.ai ? "اقراها من جديد" : "اقرا الصورة بالذكاء"}
           </Button>
           <Button size="sm" variant="outline" onClick={() => setLines((ls) => [...ls, { kind: "expense", amount: null, name: "", cat: "", raw: "" }])}><Plus className="ml-1 size-4" />سطر</Button>
+          <Button size="sm" variant="outline" onClick={() => {
+            const v = window.prompt("مجموع السحب المكتوب في الصفحة", totals?.out != null ? String(totals.out) : "");
+            if (v != null) setTotals((t) => ({ ...(t ?? {}), out: v.trim() === "" ? null : Number(v) }));
+          }}>مجموع السحب{totals?.out != null ? `: ${f(totals.out)}` : ""}</Button>
           {!done && <Button size="sm" variant="ghost" onClick={() => void skip()}>ما فيهاش حاجة</Button>}
         </div>
+        {unsure > 0 && (
+          <p className="rounded bg-red-50 p-1.5 text-xs font-semibold text-red-800 dark:bg-red-950/40 dark:text-red-200">
+            ⚠️ {unsure === 1 ? "سطر واحد مش واضح" : `${unsure} سطور مش واضحين`} — معلّمين بالأحمر. شوف الصورة، صلّح المبلغ ولا النوع، واضغط «تمام».
+          </p>
+        )}
+        {outDiff != null && (
+          <p className={`rounded p-1.5 text-xs ${outDiff === 0 ? "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200" : "bg-red-50 font-semibold text-red-800 dark:bg-red-950/40 dark:text-red-200"}`}>
+            {outDiff === 0
+              ? `✓ مجموع السحب في الصفحة ${f(totals!.out)} = مجموع السطور (مصروفات + سحب خاص).`
+              : `مجموع السحب المكتوب في الصفحة ${f(totals!.out)}، ومجموع السطور ${f(sums.out)} — الفرق ${f(Math.abs(outDiff))} ${outDiff > 0 ? "زيادة" : "ناقص"}. في سطر انقرا غلط ولا ناقص.`}
+          </p>
+        )}
         {page.ai?.unclear && <p className="rounded bg-amber-50 p-1.5 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">ما قدرش يقرا: {page.ai.unclear}</p>}
         {!lines.length ? (
           <p className="text-sm text-muted-foreground">اضغط «اقرا الصورة بالذكاء» ولا زيد السطور بيدك.</p>
         ) : (
           <div className="space-y-1.5">
             {lines.map((l, i) => (
-              <div key={i} className={`space-y-1 rounded-lg border p-2 ${l.kind === "sale" || l.kind === "other" ? "opacity-60" : ""}`}>
+              <div key={i} className={`space-y-1 rounded-lg border p-2 ${l.kind === "sale" || l.kind === "other" ? "opacity-60" : ""} ${l.kind !== "sale" && l.kind !== "other" && needsLook(l) ? "border-red-400 bg-red-50/60 dark:bg-red-950/20" : ""}`}>
                 {l.raw && <p className="text-[11px] text-muted-foreground">«{l.raw}»</p>}
+                {l.kind !== "sale" && l.kind !== "other" && needsLook(l) && (
+                  <div className="flex items-start justify-between gap-2 text-[11px] font-semibold text-red-800 dark:text-red-300">
+                    <span>⚠️ مش واضح: {l.doubt || "المبلغ ناقص"}</span>
+                    {l.doubt && (l.amount ?? 0) > 0 && (
+                      <Button size="sm" variant="outline" className="h-6 shrink-0 px-2 text-[11px]" onClick={() => set(i, { doubt: null })}><Check className="ml-1 size-3" />تمام</Button>
+                    )}
+                  </div>
+                )}
                 <div className="grid grid-cols-[minmax(0,1fr)_6rem_auto] gap-1.5">
                   <select value={l.kind} onChange={(e) => set(i, { kind: e.target.value as Line["kind"], invoice_id: e.target.value === "payment" ? guessInvoice(l, debts) : l.invoice_id })}
                     className="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm">
@@ -356,6 +404,8 @@ function PageReview({ page, branches, debts }: { page: Page; branches: Branch[];
                   <Button size="icon" variant="ghost" className="size-9" aria-label="شيل السطر" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}><Trash2 className="size-4" /></Button>
                 </div>
                 {l.kind === "expense" && <Input placeholder="نوع المصروف (غداء، مواصلات، كهرباء…)" value={l.cat ?? ""} onChange={(e) => set(i, { cat: e.target.value })} className="h-9" />}
+                {l.kind === "personal" && <Input placeholder="اسم اللي سحب" value={l.name ?? ""} onChange={(e) => set(i, { name: e.target.value })} className="h-9" />}
+                {l.kind === "sale" && l.note && <p className="text-[11px] text-muted-foreground">{l.note}</p>}
                 {l.kind === "payment" && (
                   <select value={l.invoice_id ?? ""} onChange={(e) => set(i, { invoice_id: e.target.value ? Number(e.target.value) : null })}
                     className={`h-9 w-full min-w-0 max-w-full rounded-md border bg-background px-2 text-sm ${l.invoice_id ? "" : "border-red-400"}`}>
@@ -369,7 +419,11 @@ function PageReview({ page, branches, debts }: { page: Page; branches: Branch[];
           </div>
         )}
         {!!lines.length && (
-          <p className="text-xs text-muted-foreground">مصروفات <b>{f(totals.exp)}</b> · دفعات <b>{f(totals.pay)}</b>{totals.debt ? <> · ديون برا أمارسوفت (على جنب) <b>{f(totals.debt)}</b></> : null}</p>
+          <p className="text-xs text-muted-foreground">
+            مصروفات <b>{f(sums.exp)}</b>{sums.personal ? <> · سحب خاص (على جنب) <b>{f(sums.personal)}</b></> : null} · دفعات <b>{f(sums.pay)}</b>
+            {sums.debt ? <> · ديون برا أمارسوفت (على جنب) <b>{f(sums.debt)}</b></> : null}
+            {totals?.income != null ? <> · الواصل في الصفحة <b>{f(totals.income)}</b></> : null}{totals?.balance != null ? <> · المتبقي <b>{f(totals.balance)}</b></> : null}
+          </p>
         )}
         {!!lines.length && (
           <Button className="w-full" disabled={save.isPending} onClick={() => save.mutate()}>

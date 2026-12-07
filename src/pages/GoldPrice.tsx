@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Coins, Save, AlertTriangle, Eye, EyeOff } from "lucide-react";
+import { Coins, Save, AlertTriangle, Eye, EyeOff, CheckCircle2 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { useShowPricesSetting, usePriceRangeSetting } from "@/hooks/useAppSettings";
 import { KARAT_OPTIONS, formatCurrency, formatDate, normalizeDecimalInput } from "@/lib/constants";
@@ -21,12 +21,17 @@ import { toast } from "sonner";
 // ٢٢K و٢٤K وهما غير موجودين في المحل، فسُجّل سعر ٢٢K بالخطأ وبقيت قطع ٢١K بلا سعر.
 const KARATS = KARAT_OPTIONS;
 
+type PriceForm = { price: string; transfer: string; making: string };
+const EMPTY_FORM: PriceForm = { price: "", transfer: "", making: "" };
+
 export default function GoldPrice() {
   const { user, roles, rolesLoading } = useAuth();
   const qc = useQueryClient();
-  // سعر الذهب: المدير العام والمشرف فقط — ليس الموظف.
+  // الصفحة يشوفها المدير العام والمشرفين، لكن قاعدة البيانات تقبل كتابة السعر من الإدارة بس
+  // (سياسة gold_prices) — فالخانات تتقفل لغيرها بدل ما يكتب ويطلعله خطأ.
   const canEdit = isManagerOrAdmin(roles);
-  const [form, setForm] = useState<Record<string, { price: string; making: string }>>({});
+  const canWrite = roles.includes("admin");
+  const [form, setForm] = useState<Record<string, PriceForm>>({});
   const [weight, setWeight] = useState("");
   const [calcKarat, setCalcKarat] = useState("21K");
 
@@ -54,46 +59,7 @@ export default function GoldPrice() {
     document.title = "تسعير الذهب اليومي | مخرّم";
   }, []);
 
-  const save = async (karat: string) => {
-    const row = form[karat];
-    if (!row?.price) return toast.error("اكتب سعر الجرام");
-    const today = businessToday();
-    const { error } = await supabase.from("gold_prices").insert({
-      karat,
-      price_per_gram: Number(row.price),
-      making_charge: Number(row.making || 0),
-      effective_date: today,
-      updated_by: user?.id ?? null,
-    });
-    if (error) return toast.error(error.message);
-    toast.success(`تم تحديث سعر ${karat}`);
-    setForm((f) => ({ ...f, [karat]: { price: "", making: "" } }));
-    qc.invalidateQueries({ queryKey: ["gold-prices"] });
-    qc.invalidateQueries({ queryKey: ["gold-prices-current"] });
-  };
-
-  // السعر لم يتغيّر اليوم؟ يُؤكَّد بضغطة بدل إعادة كتابته — فيبقى السجلّ صادقاً بأن أحداً
-  // راجعه اليوم، ويختفي تنبيه «لم يُحدَّث».
-  const confirmUnchanged = async (karat: string) => {
-    const cur = latest.get(karat);
-    if (!cur) return;
-    const { error } = await supabase.from("gold_prices").insert({
-      karat,
-      price_per_gram: Number(cur.price_per_gram),
-      making_charge: Number(cur.making_charge ?? 0),
-      effective_date: businessToday(),
-      updated_by: user?.id ?? null,
-    });
-    if (error) return toast.error(error.message);
-    toast.success(`تم تأكيد سعر ${karat} لليوم`);
-    qc.invalidateQueries({ queryKey: ["gold-prices"] });
-    qc.invalidateQueries({ queryKey: ["gold-prices-current"] });
-  };
-
-  if (rolesLoading) return null;
-  if (!canEdit) return <Navigate to="/" replace />;
-
-  const calcRow = latest.get(calcKarat);
+  // كل الخطّافات قبل أي return — كانت بعد «rolesLoading» فيتغيّر عددها بين رسمة ورسمة.
   // العيارات الموجودة فعلاً على بضاعة نشطة — لا قائمة ثابتة: ما يهمّ هو ما في الدرج.
   const { data: stockKarats } = useQuery({
     queryKey: ["stock-karats"],
@@ -109,10 +75,6 @@ export default function GoldPrice() {
     },
   });
 
-  const unpricedKarats = Array.from(stockKarats?.entries() ?? [])
-    .filter(([k]) => !latest.get(k))
-    .map(([karat, pieces]) => ({ karat, pieces }));
-
   const { enabled: pricesShown, setEnabled: setPricesShown, saving: savingSetting } = useShowPricesSetting();
 
   const { range, setRange, saving: savingRange } = usePriceRangeSetting();
@@ -124,6 +86,74 @@ export default function GoldPrice() {
     setRangeMin(range.min == null ? "" : String(range.min));
     setRangeMax(range.max == null ? "" : String(range.max));
   }, [range.enabled, range.min, range.max]);
+
+  const setField = (karat: string, field: keyof PriceForm, value: string) =>
+    setForm((f) => ({ ...f, [karat]: { ...EMPTY_FORM, ...f[karat], [field]: value } }));
+
+  // الحوالة فوق الكاش بنفس فرق آخر سعر (عادة 50) — لو خانة الحوالة فاضية.
+  const transferGap = (karat: string) => {
+    const cur = latest.get(karat);
+    const gap = cur?.transfer_price != null ? Number(cur.transfer_price) - Number(cur.price_per_gram) : NaN;
+    return gap > 0 ? gap : 50;
+  };
+
+  // سعر اليوم يتكتب فوق صف نفس اليوم (العيار + التاريخ ما يتكرروش): الحساب التلقائي يسجّل
+  // سعر اليوم الساعة 9:30، فكان «حفظ» يفشل بعدها بخطأ تكرار. source = 'manual' = سعر
+  // ثبّته المدير — الحساب التلقائي ما يغطيهش لو تشغّل مرة ثانية.
+  const writeToday = async (karat: string, cash: number, transfer: number, making: number) => {
+    const { error } = await supabase.from("gold_prices").upsert(
+      {
+        karat,
+        price_per_gram: cash,
+        transfer_price: transfer,
+        making_charge: making,
+        effective_date: businessToday(),
+        updated_by: user?.id ?? null,
+        source: "manual",
+      },
+      { onConflict: "karat,effective_date" },
+    );
+    if (error) {
+      toast.error(error.message);
+      return false;
+    }
+    qc.invalidateQueries({ queryKey: ["gold-prices"] });
+    qc.invalidateQueries({ queryKey: ["gold-prices-current"] });
+    return true;
+  };
+
+  const save = async (karat: string) => {
+    const row = form[karat];
+    const cash = Number(row?.price);
+    if (!row?.price || !(cash > 0)) return toast.error("اكتب سعر الجرام كاش");
+    const transfer = row.transfer ? Number(row.transfer) : cash + transferGap(karat);
+    if (!(transfer >= cash)) return toast.error("سعر الحوالة لازم يكون مثل الكاش أو أكثر");
+    if (!(await writeToday(karat, cash, transfer, Number(row.making || 0)))) return;
+    toast.success(`تم حفظ سعر ${karat}: ${formatCurrency(cash)} كاش · ${formatCurrency(transfer)} حوالة`);
+    setForm((f) => ({ ...f, [karat]: EMPTY_FORM }));
+  };
+
+  // السعر صحيح؟ يتثبّت بضغطة بدل إعادة كتابته — سواء آخر سعر من يوم سابق أو اللي حسبه النظام
+  // اليوم. فيبقى السجلّ صادقاً بأن أحداً راجعه اليوم، ويختفي تنبيه «لم يُحدَّث».
+  const confirmToday = async (karat: string) => {
+    const cur = latest.get(karat);
+    if (!cur) return;
+    const cash = Number(cur.price_per_gram);
+    const transfer = cur.transfer_price != null ? Number(cur.transfer_price) : cash + transferGap(karat);
+    if (await writeToday(karat, cash, transfer, Number(cur.making_charge ?? 0))) {
+      toast.success(`تم تثبيت سعر ${karat} لليوم`);
+    }
+  };
+
+  if (rolesLoading) return null;
+  if (!canEdit) return <Navigate to="/" replace />;
+
+  const today = businessToday();
+  const calcRow = latest.get(calcKarat);
+  const unpricedKarats = Array.from(stockKarats?.entries() ?? [])
+    .filter(([k]) => !latest.get(k))
+    .map(([karat, pieces]) => ({ karat, pieces }));
+
   const saveRange = (enabled: boolean) => {
     const min = rangeMin.trim() === "" ? null : Number(rangeMin);
     const max = rangeMax.trim() === "" ? null : Number(rangeMax);
@@ -147,7 +177,7 @@ export default function GoldPrice() {
         </div>
         <div>
           <h1 className="hub-title text-xl font-extrabold text-gold-gradient">تسعير الذهب اليومي</h1>
-          <p className="text-xs text-muted-foreground">حدّث سعر الجرام والمصنعية لكل عيار — يستخدمها الموظفون لحساب السعر المقترح.</p>
+          <p className="text-xs text-muted-foreground">سعر الجرام كاش وحوالة والمصنعية لكل عيار — يستخدمها الموظفون لحساب السعر المقترح.</p>
         </div>
       </header>
 
@@ -171,36 +201,67 @@ export default function GoldPrice() {
       <div className="grid sm:grid-cols-2 gap-3">
         {KARATS.map((k) => {
           const cur = latest.get(k);
+          const f = form[k] ?? EMPTY_FORM;
+          const curTransfer = cur?.transfer_price != null ? Number(cur.transfer_price) : null;
+          const isToday = cur?.effective_date === today;
+          const pinned = isToday && cur?.source === "manual";
+          const transferHint = f.price && Number(f.price) > 0 ? String(Number(f.price) + transferGap(k)) : "";
           return (
             <Card key={k} id={`karat-${k}`} className="scroll-mt-24">
               <CardHeader className="pb-2">
-                <CardTitle className="text-base flex items-center justify-between">
+                <CardTitle className="text-base flex items-start justify-between gap-2">
                   <span>{k}</span>
-                  <span className="text-sm font-normal text-muted-foreground">
-                    {cur ? `${formatCurrency(cur.price_per_gram)} / غ` : "لا سعر بعد"}
+                  <span className="text-sm font-normal text-muted-foreground text-left">
+                    {cur ? (
+                      <>
+                        {formatCurrency(cur.price_per_gram)} كاش
+                        {curTransfer != null && <> · {formatCurrency(curTransfer)} حوالة</>}
+                      </>
+                    ) : "لا سعر بعد"}
                   </span>
                 </CardTitle>
+                {cur && (
+                  <p className="text-xs text-muted-foreground">
+                    {pinned
+                      ? <span className="inline-flex items-center gap-1 text-primary"><CheckCircle2 className="size-3.5" />مثبّت لليوم</span>
+                      : isToday
+                        ? "محسوب تلقائياً اليوم — ثبّته لو هو نفس سعر المحاسب، أو اكتب السعر الصحيح."
+                        : `آخر سعر بتاريخ ${formatDate(cur.effective_date)} — لم يُحدَّث اليوم.`}
+                  </p>
+                )}
               </CardHeader>
               <CardContent className="space-y-2">
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <Label className="text-xs">سعر الجرام</Label>
-                    <Input inputMode="decimal" value={form[k]?.price ?? ""}
-                      onChange={(e) => setForm((f) => ({ ...f, [k]: { price: normalizeDecimalInput(e.target.value), making: f[k]?.making ?? "" } }))} />
+                    <Label className="text-xs">كاش / غ</Label>
+                    <Input inputMode="decimal" dir="ltr" disabled={!canWrite} value={f.price}
+                      onChange={(e) => setField(k, "price", normalizeDecimalInput(e.target.value))} />
+                  </div>
+                  <div>
+                    <Label className="text-xs">حوالة / غ</Label>
+                    <Input inputMode="decimal" dir="ltr" disabled={!canWrite} value={f.transfer} placeholder={transferHint}
+                      onChange={(e) => setField(k, "transfer", normalizeDecimalInput(e.target.value))} />
                   </div>
                   <div>
                     <Label className="text-xs">المصنعية / غ</Label>
-                    <Input inputMode="decimal" value={form[k]?.making ?? ""}
-                      onChange={(e) => setForm((f) => ({ ...f, [k]: { price: f[k]?.price ?? "", making: normalizeDecimalInput(e.target.value) } }))} />
+                    <Input inputMode="decimal" dir="ltr" disabled={!canWrite} value={f.making}
+                      onChange={(e) => setField(k, "making", normalizeDecimalInput(e.target.value))} />
                   </div>
                 </div>
-                <Button size="sm" className="w-full" onClick={() => save(k)}>
-                  <Save className="size-4 ml-1" /> حفظ سعر اليوم
-                </Button>
-                {cur && cur.effective_date !== businessToday() && (
-                  <Button size="sm" variant="outline" className="w-full" onClick={() => confirmUnchanged(k)}>
-                    السعر لم يتغيّر — أكّد سعر اليوم ({formatCurrency(cur.price_per_gram)})
-                  </Button>
+                {canWrite ? (
+                  <>
+                    <Button size="sm" className="w-full" onClick={() => save(k)}>
+                      <Save className="size-4 ml-1" /> حفظ سعر اليوم
+                    </Button>
+                    {cur && !pinned && (
+                      <Button size="sm" variant="outline" className="w-full" onClick={() => confirmToday(k)}>
+                        {isToday ? "ثبّت سعر اليوم" : "السعر لم يتغيّر — أكّد سعر اليوم"} ({formatCurrency(cur.price_per_gram)}
+                        {curTransfer != null && <> / {formatCurrency(curTransfer)}</>})
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-xs text-muted-foreground text-center">تعديل السعر للإدارة فقط.</p>
                 )}
               </CardContent>
             </Card>
@@ -210,7 +271,7 @@ export default function GoldPrice() {
 
       <GoldSpotSuggestion
         onUse={(karat, price) => {
-          setForm((f) => ({ ...f, [karat]: { price: String(price), making: f[karat]?.making ?? "" } }));
+          setField(karat, "price", String(price));
           // بطاقة العيار صارت فوق الاقتراح — نطلعوله باش يشوف الرقم وينزل «حفظ».
           document.getElementById(`karat-${karat}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
           toast.info(`حطّينا ${formatCurrency(price)} في خانة ${karat} — راجعه واضغط «حفظ سعر اليوم»`);
@@ -315,7 +376,8 @@ export default function GoldPrice() {
             <TableHeader>
               <TableRow>
                 <TableHead>العيار</TableHead>
-                <TableHead className="text-center">سعر الجرام</TableHead>
+                <TableHead className="text-center">كاش</TableHead>
+                <TableHead className="text-center">حوالة</TableHead>
                 <TableHead className="text-center">المصنعية</TableHead>
                 <TableHead className="text-center">التاريخ</TableHead>
                 <TableHead>بواسطة</TableHead>
@@ -326,13 +388,14 @@ export default function GoldPrice() {
                 <TableRow key={p.id}>
                   <TableCell className="font-semibold">{p.karat}</TableCell>
                   <TableCell className="text-center font-mono">{formatCurrency(p.price_per_gram)}</TableCell>
+                  <TableCell className="text-center font-mono">{p.transfer_price != null ? formatCurrency(p.transfer_price) : "—"}</TableCell>
                   <TableCell className="text-center font-mono">{formatCurrency(p.making_charge)}</TableCell>
                   <TableCell className="text-center">{formatDate(p.created_at)}</TableCell>
-                  <TableCell>{p.staff?.full_name ?? "—"}</TableCell>
+                  <TableCell>{p.staff?.full_name ?? (p.source === "auto" ? "تلقائي" : "—")}</TableCell>
                 </TableRow>
               ))}
               {prices.length === 0 && (
-                <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">لا يوجد سجل بعد</TableCell></TableRow>
+                <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-8">لا يوجد سجل بعد</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
