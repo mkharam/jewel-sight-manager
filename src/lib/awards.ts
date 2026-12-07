@@ -46,7 +46,28 @@ export type AwardPerson = {
   joint?: number;
   /** قطع قديمة باعها (أكثر من سنة في المحل)، من كم قطعة. */
   old?: number; pieces?: number;
+  /** قطع فرع ثاني باعها (جت لفرعه للبيعة): وزنها طلع منه (lentOut). ونصيبه من قطع فرعه اللي انباعت في فرع ثاني (lentIn). */
+  lentOut?: number; lentIn?: number;
 };
+
+/**
+ * قطعة فرع ثاني انباعت عندك (جت لفرعك للبيعة — meeting_lent_pieces): الوزن يقعد للفرع اللي كانت عنده، ويتقسم بالتساوي
+ * على موظفينه (اللي باعوا الشهر هذا، بلا الحساب المشترك)، والبياع اللي باعها ما ياخذش وزنها (الفاتورة نفسها تقعد له).
+ * لو الفرع اللي عنده القطعة ما عندهش حد الشهر هذا، الوزن يقعد للفرع بس (في التطوّر والوزن) بلا ما يمشي لحد.
+ */
+export function lentShares(lent: { branch_code: string; sman: string; grams: number; lender: string }[], people: { id: string; code: string }[]) {
+  const out = new Map<string, { lentOut: number; lentIn: number }>();
+  const at = (id: string) => out.get(id) ?? out.set(id, { lentOut: 0, lentIn: 0 }).get(id)!;
+  for (const l of lent) {
+    const g = Number(l.grams) || 0;
+    if (g <= 0 || l.lender === l.branch_code) continue;
+    const seller = `${l.branch_code}|${l.sman}`;
+    if (people.some((p) => p.id === seller)) at(seller).lentOut += g;
+    const team = people.filter((p) => p.code === l.lender);
+    for (const p of team) at(p.id).lentIn += g / team.length;
+  }
+  return out;
+}
 
 /**
  * البيعة المشتركة اللي فيها أسماء («اشرف و محمد»): وزنها يتقسم بالتساوي على الأسماء اللي فيها، لكل واحد اسمه
@@ -156,6 +177,8 @@ type Crit<T> = {
 /** أقصى نقاط: عددهم × مجموع أوزان المعايير. */
 const maxPts = <T,>(n: number, crits: Crit<T>[]) => n * crits.reduce((a, c) => a + (c.w ?? 1), 0);
 const fmtG = (g: number) => Math.round(g).toLocaleString("en-US");
+/** وزن صغير بفاصلة (نصيب قطعة: «2.2»). */
+const fmtG1 = (g: number) => (g >= 100 ? fmtG(g) : (Math.round(g * 10) / 10).toLocaleString("en-US"));
 const pctOf = (a: number, b: number) => (b > 0 ? (a / b) * 100 : null);
 const totalOf = <T,>(xs: T[], crits: Crit<T>[], val: (x: T, i: number) => number | null = (x, i) => crits[i].val(x)) => {
   const pts = crits.map((_, i) => rankPoints(xs, (x) => val(x, i)));
@@ -670,7 +693,9 @@ export function everyone(branches: AwardBranch[], people: AwardPerson[], awards:
   const pLine = (p: AwardPerson) => `${invTxt(p.invoices)} · ${fmtG(p.grams)} جم · `
     + `سجّل الزبون في ${p.rec} منها · بطاقة الولاء ${p.cards} · زباين رجعوله ${p.returners} وجدد ${newOf(p)} · في وقتها ${pc(p.onTime)}`
     + `${p.old != null ? ` · قطع قديمة ${p.old}${p.pieces ? ` من ${p.pieces}` : ""}` : ""} · تقييمه ${p.evalFinal == null ? "ما اتقيّمش" : `${p.evalFinal.toFixed(1)} من 5`}`
-    + `${p.joint ? ` · 🤝 نصيبه من بيعة مشتركة ${fmtG(p.joint)} جم (لحالها — مش في الجوايز)` : ""}`;
+    + `${p.joint ? ` · 🤝 نصيبه من بيعة مشتركة ${fmtG(p.joint)} جم (لحالها — مش في الجوايز)` : ""}`
+    + `${p.lentOut ? ` · 🔁 باع قطع فرع ثاني ${fmtG1(p.lentOut)} جم (وزنها لفرعها)` : ""}`
+    + `${p.lentIn ? ` · 🔁 نصيبه من قطع فرعه انباعت في فرع ثاني +${fmtG1(p.lentIn)} جم` : ""}`;
   const own: Metric<AwardPerson>[] = [
     { label: "عدد الفواتير", val: (p) => p.invoices, txt: (p) => invTxt(p.invoices) },
     { label: "الوزن", val: (p) => p.grams, txt: (p) => `${fmtG(p.grams)} جم` },

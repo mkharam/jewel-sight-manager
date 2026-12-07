@@ -1,6 +1,6 @@
 // جوايز نوفمبر 2026 بالأرقام الحقيقية — القواعد تطلّع نفس اللي يطلع بالعقل.
 import { describe, expect, it } from "vitest";
-import { awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, thanksList, type AwardBranch, type AwardExtra, type AwardPerson } from "@/lib/awards";
+import { awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, lentShares, thanksList, type AwardBranch, type AwardExtra, type AwardPerson } from "@/lib/awards";
 
 const B = (code: string, name: string, grams: number, prevGrams: number, invoices: number, rec: number, onTime: number, waPct: number, team: string[], cards: number,
   customers: number, returners: number, old?: number): AwardBranch => ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team, cards, customers, returners, old });
@@ -207,5 +207,31 @@ describe("برا الجوايز (المحاسب والعمال)", () => {
   });
   it("ما ينقصوش من الميزانية", () => {
     expect(money.reduce((a, x) => a + x.amount, 0)).toBe(10000);
+  });
+});
+
+describe("قطعة فرع ثاني (جت للبيعة)", () => {
+  // نوفمبر: قطعة الجرابة 03003147 (6.69 جم) وصلت حي الأندلس يوم 18 وانباعت نفس اليوم، فاتورة مهيمن.
+  const team = [
+    { id: "01|03", code: "01" }, { id: "01|01", code: "01" }, { id: "03|01", code: "03" }, { id: "03|02", code: "03" }, { id: "03|03", code: "03" },
+  ];
+  const m = lentShares([{ branch_code: "01", sman: "03", grams: 6.69, lender: "03" }], team);
+  it("الوزن يطلع من البياع ويتقسم بالتساوي على موظفين الفرع اللي كانت عنده", () => {
+    expect(m.get("01|03")!.lentOut).toBeCloseTo(6.69);
+    expect(m.get("01|03")!.lentIn).toBe(0);
+    for (const id of ["03|01", "03|02", "03|03"]) expect(m.get(id)!.lentIn).toBeCloseTo(2.23);
+    expect(m.get("01|01")).toBeUndefined();
+  });
+  it("يبان في «كل واحد وشن دار»", () => {
+    const P2 = (id: string, code: string, extra: Partial<AwardPerson>): AwardPerson => ({ id, name: id, code, manager: false, invoices: 10, grams: 100, rec: 5, cards: 1, customers: 5, returners: 1, onTime: 50, evalFinal: 4, ...extra });
+    const ps = [P2("01|03", "01", { lentOut: 6.69 }), P2("03|01", "03", { lentIn: 2.23 })];
+    const ev = everyone(branches, ps, computeAwards(branches, ps));
+    expect(ev.find((x) => x.name === "01|03")!.line).toContain("🔁 باع قطع فرع ثاني 6.7 جم (وزنها لفرعها)");
+    expect(ev.find((x) => x.name === "03|01")!.line).toContain("🔁 نصيبه من قطع فرعه انباعت في فرع ثاني +2.2 جم");
+  });
+  it("فرع بلا موظفين الشهر هذا: الوزن ما يمشيش لحد (يقعد للفرع في التطوّر)", () => {
+    const x = lentShares([{ branch_code: "01", sman: "03", grams: 5, lender: "05" }], team);
+    expect(x.get("01|03")!.lentOut).toBe(5);
+    expect([...x.values()].reduce((a, v) => a + v.lentIn, 0)).toBe(0);
   });
 });

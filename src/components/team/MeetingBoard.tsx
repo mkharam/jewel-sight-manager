@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
   AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CUSTOMER_POINTS, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
-  awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, thanksList,
+  awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, lentShares, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson,
 } from "@/lib/awards";
 import { AwardExtrasEditor, useAwardExtras } from "@/components/team/AwardExtras";
@@ -71,13 +71,15 @@ export default function MeetingBoard() {
     queryKey: ["meeting-staff", from, to, oldDays],
     queryFn: async () => {
       const r = daysToRange(from, to);
-      const [rows, stamps, levels, shared, trend, rowsAward] = await Promise.all([
+      const [rows, stamps, levels, shared, trend, rowsAward, lent] = await Promise.all([
         sb.rpc("meeting_staff", { p_start: r.start, p_end: r.end, p_old_days: oldDays }),
         sb.rpc("meeting_stamps"),
         sb.rpc("loyalty_levels"),
         sb.from("amarsoft_salesmen").select("branch_code, sman").eq("shared", true),
         sb.rpc("meeting_branch_trend", { p_start: r.start, p_end: r.end }),
         oldDays === AWARD_OLD_DAYS ? Promise.resolve(null) : sb.rpc("meeting_staff", { p_start: r.start, p_end: r.end, p_old_days: AWARD_OLD_DAYS }),
+        // قطع فرع ثاني جت للبيعة: وزنها لفرعها (يتقسم على موظفينه)، مش للبياع اللي باعها.
+        sb.rpc("meeting_lent_pieces", { p_start: r.start, p_end: r.end }),
       ]);
       if (rows.error) throw rows.error;
       if (rowsAward?.error) throw rowsAward.error;
@@ -95,6 +97,8 @@ export default function MeetingBoard() {
         tiers,
         trend: new Map(((trend.data ?? []) as { branch_code: string; grams: number; prev_grams: number }[]).map((t) => [t.branch_code, { grams: N(t.grams), prev: N(t.prev_grams) }])),
         shared: new Set(((shared.data ?? []) as { branch_code: string; sman: string }[]).map((s) => `${s.branch_code}|${s.sman}`)),
+        lent: ((lent.data ?? []) as { branch_code: string; sman: string; invoice_no: string; tag: string; grams: number; lender: string }[])
+          .map((l) => ({ ...l, grams: N(l.grams) })),
         // القطع القديمة للجوايز (أكثر من سنة) — نفس الصفوف لو الزر على «سنة».
         oldAward: new Map<string, number>((((rowsAward ? rowsAward.data : rows.data) ?? []) as Row[]).map((x) => [`${x.branch_code}|${x.sman}`, N(x.old_pieces)])),
       };
@@ -129,7 +133,9 @@ export default function MeetingBoard() {
     const sum = (k: keyof Row) => ps.reduce((a, p) => a + N(p[k]), 0);
     const b = br.who.find((x) => x.id === code);
     return {
-      code, name: branchName(code), grams: b?.m.grams ?? 0, invoices: sum("invoices"), active: ps.filter((p) => !isShared(p) && p.invoices >= MIN_INV).length,
+      // قطع فرع ثاني جت للبيعة: وزنها يطلع من الفرع اللي باعها ويرجع لفرعها (نفس حسبة الجوايز).
+      code, name: branchName(code), grams: (b?.m.grams ?? 0) + (q.data?.lent ?? []).reduce((a, l) => a + (l.lender === code ? l.grams : 0) - (l.branch_code === code ? l.grams : 0), 0),
+      invoices: sum("invoices"), active: ps.filter((p) => !isShared(p) && p.invoices >= MIN_INV).length,
       with_both: sum("with_both"), level_card: sum("level_card"), stamp_card: sum("stamp_card"), cards: ps.reduce((a, p) => a + p.cards, 0),
       customers: sum("customers"), returners: sum("returners"),
       pieces: sum("pieces"), old_pieces: sum("old_pieces"), new_pieces: sum("new_pieces"), light: sum("light"), mid: sum("mid"), heavy: sum("heavy"),
@@ -175,11 +181,14 @@ export default function MeetingBoard() {
     people0.filter((p) => isShared(p)).map((p) => ({ code: p.branch_code, name: p.salesman_name, grams: gramsOf(p.id) })),
     people0.filter((p) => !isShared(p)).map((p) => ({ id: p.id, code: p.branch_code, name: p.salesman_name })),
   );
+  const lent = lentShares(q.data?.lent ?? [], people.filter((p) => !isShared(p)).map((p) => ({ id: p.id, code: p.branch_code })));
   const awardPeople: AwardPerson[] = people.filter((p) => !isShared(p)).map((p) => {
     const j = joint.get(p.id)?.grams ?? 0;
+    const l = lent.get(p.id);
     return {
       id: p.id, name: p.salesman_name, code: p.branch_code, manager: managers.has(p.id), invoices: p.invoices,
-      grams: gramsOf(p.id), joint: j || undefined, rec: p.with_both, cards: p.cards, customers: p.customers, returners: p.returners,
+      grams: gramsOf(p.id) - (l?.lentOut ?? 0) + (l?.lentIn ?? 0), joint: j || undefined,
+      lentOut: l?.lentOut || undefined, lentIn: l?.lentIn || undefined, rec: p.with_both, cards: p.cards, customers: p.customers, returners: p.returners,
       onTime: p.entry, evalFinal: evalOf.get(p.id) ?? null, old: q.data?.oldAward.get(p.id) ?? 0, pieces: p.pieces,
     };
   });
@@ -369,6 +378,8 @@ function AwardsCard({ branches, people, label, open, noWa }: {
         📦 <b>البضاعة القديمة داخلة في الجوايز</b> (كم قطعة باع قعدت في المحل أكثر من سنة): {OLD_POINTS === 0.5 ? "نص نقطة" : `${OLD_POINTS} نقطة`} في «أحسن فرع» و«أحسن مشرف»،
         و{Math.round(OLD_SHARE * 100)}% في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). في الجوايز «قديمة» = أكثر من سنة دايماً، مهما كان الزر فوق.
         <br />🤝 <b>البيعة المشتركة</b> («اشرف و محمد») لحالها: مش في وزن حد ولا في الجوايز — تبان مع أصحابها في «كل واحد وشن دار».
+        <br />🔁 <b>قطعة فرع ثاني</b> (جت لفرعك من فرع ثاني قبل البيعة بأسبوع ولا أقل، وانباعت عندك): وزنها يقعد للفرع اللي كانت عنده ويتقسم بالتساوي على موظفينه،
+        والفرع اللي باعها ما ياخذش وزنها — الفاتورة نفسها (العدد، الزبون، الولاء، الوقت) تقعد للبياع. القطع اللي تحوّلت من زمان تقعد للفرع اللي باعها.
       </p>
 
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
