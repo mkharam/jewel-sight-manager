@@ -26,6 +26,7 @@ const StockHub = lazy(() => import("@/pages/StockHub"));
 const CheckPiece = lazy(() => import("@/pages/CheckPiece"));
 const Notebook = lazy(() => import("@/pages/Notebook"));
 const PhoneSale = lazy(() => import("@/pages/PhoneSale"));
+const PhoneSaleInvoice = lazy(() => import("@/pages/PhoneSaleInvoice"));
 const SendNotice = lazy(() => import("@/pages/SendNotice"));
 const TeamHub = lazy(() => import("@/pages/TeamHub"));
 const TransfersHub = lazy(() => import("@/pages/TransfersHub"));
@@ -184,6 +185,7 @@ const App = () => (
                 <Route path="/check" element={<CheckPiece />} />
                 <Route path="/notebook" element={<Notebook />} />
                 <Route path="/phone-sale" element={<PhoneSale />} />
+                <Route path="/phone-sale/:id/invoice" element={<PhoneSaleInvoice />} />
                 <Route path="/send" element={<RequireRole allow={["admin", "supervisor"]}><SendNotice /></RequireRole>} />
                 <Route path="/stock-take" element={<RedirectKeep to="/stock?tab=appcount" />} />
                 <Route path="/sales" element={<Navigate to="/shops?tab=appsales" replace />} />
