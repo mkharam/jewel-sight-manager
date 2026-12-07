@@ -5,7 +5,7 @@
 //  • كل رقم يتسجّل مربوط بالصورة اللي جا منها. الديون اللي برا أمارسوفت: على جنب لين نلقولها حل (تقعد في الصفحة).
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Check, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Camera, Check, ImageUp, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -77,7 +77,10 @@ function Upload({ branches, myCode, lead }: { branches: Branch[]; myCode: string
   const [day, setDay] = useState(today);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  // من الصور (صورة جاية في الواتساب ولا متصوّرة قبل): بلا capture باش التليفون يفتح المعرض والملفات.
+  const gallery = useRef<HTMLInputElement>(null);
   const code = branch ?? myCode;
+  const dayLabel = day === today ? "اليوم" : day === addDays(today, -1) ? "أمس" : day;
 
   const pages = useQuery({
     queryKey: ["notebook-pages", code, day],
@@ -109,6 +112,7 @@ function Upload({ branches, myCode, lead }: { branches: Branch[]; myCode: string
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
+      if (gallery.current) gallery.current.value = "";
     }
   };
   const remove = async (p: Page) => {
@@ -126,22 +130,31 @@ function Upload({ branches, myCode, lead }: { branches: Branch[]; myCode: string
           {branches.map((b) => <Button key={b.code} size="sm" className="h-8" variant={code === b.code ? "default" : "outline"} onClick={() => setBranch(b.code)}>{branchLabel(b.code)}</Button>)}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className={`grid gap-1.5 ${lead ? "grid-cols-3" : "grid-cols-2"}`}>
         <Button size="sm" variant={day === today ? "default" : "outline"} onClick={() => setDay(today)}>اليوم</Button>
         <Button size="sm" variant={day === addDays(today, -1) ? "default" : "outline"} onClick={() => setDay(addDays(today, -1))}>أمس</Button>
+        {lead && (
+          <Input type="date" aria-label="يوم آخر" className="h-8" value={day} max={today}
+            onChange={(e) => e.target.value && setDay(e.target.value)} />
+        )}
       </div>
       <input ref={input} type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={(e) => void upload(e.target.files)} />
+      <input ref={gallery} type="file" accept="image/*" multiple className="hidden" onChange={(e) => void upload(e.target.files)} />
       <Button className="h-14 w-full text-lg" disabled={busy || !code} onClick={() => input.current?.click()}>
         {busy ? <Loader2 className="ml-2 size-5 animate-spin" /> : <Camera className="ml-2 size-5" />}
-        {busy ? "يرفع…" : !code ? "اختار الفرع الأول" : `صوّر صفحة ${day === today ? "اليوم" : "أمس"} — ${branchLabel(code)}`}
+        {busy ? "يرفع…" : !code ? "اختار الفرع الأول" : `صوّر صفحة ${dayLabel} — ${branchLabel(code)}`}
+      </Button>
+      <Button variant="outline" className="h-11 w-full" disabled={busy || !code} onClick={() => gallery.current?.click()}>
+        <ImageUp className="ml-2 size-5" />
+        ارفع صورة من الجهاز (الواتساب ولا المعرض)
       </Button>
       <p className="text-[11px] text-muted-foreground">الصفحة كاملة، في الضو، ومن فوق. لو الصفحة طويلة صوّرها في أكثر من صورة.</p>
       {code && (
         pages.isLoading ? null : !pages.data?.length ? (
-          <p className="rounded-md bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">لسه ما تصوّرتش كراسة {day === today ? "اليوم" : "أمس"} لـ{branchLabel(code)}.</p>
+          <p className="rounded-md bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">لسه ما تصوّرتش كراسة {dayLabel} لـ{branchLabel(code)}.</p>
         ) : (
           <div className="space-y-1.5">
-            <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">✅ {pages.data.length} صورة {day === today ? "اليوم" : "أمس"}</p>
+            <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">✅ {pages.data.length} صورة {dayLabel}</p>
             <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
               {pages.data.map((p) => (
                 <div key={p.id} className="relative">
