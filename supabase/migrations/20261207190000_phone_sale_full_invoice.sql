@@ -218,7 +218,6 @@ returns jsonb language sql stable security definer set search_path = public as $
     and (
       p.created_by = auth.uid() or public.is_admin_or_supervisor(auth.uid())
       or (public.has_role(auth.uid(), 'manager') and p.branch_code = public.my_branch_code())
-      or (p.branch_code = public.my_branch_code())
     )
 $$;
 grant execute on function public.phone_sale_invoice(uuid) to authenticated;
@@ -244,8 +243,9 @@ create policy "phone sales insert" on public.phone_sales for insert to authentic
 
 -- المطابقة: البيعة «آجل» لو الدفع آجل، ولا الدفع مقسوم وفيه سطر SELL.
 do $do$
-declare d text := pg_get_functiondef('public.phone_sales_match(uuid[])'::regprocedure);
-declare old text := $o$if (ps.payment = 'credit') <> v_has_credit then$o$;
+declare
+  d text := pg_get_functiondef('public.phone_sales_match(uuid[])'::regprocedure);
+  old text := $o$if (ps.payment = 'credit') <> v_has_credit then$o$;
 begin
   if position(old in d) = 0 then raise exception 'phone_sales_match: النص المتوقع مش موجود'; end if;
   d := replace(d, old, $n$if (ps.payment = 'credit' or coalesce(ps.payments @> '[{"account":"SELL"}]'::jsonb, false)) <> v_has_credit then$n$);
@@ -265,7 +265,7 @@ language sql stable security definer set search_path = public as $$
          and public.ar_norm(replace(s.name, ' ', '')) like public.ar_norm(replace(me.full_name, ' ', '')) || '%')
     ) as sman
   )
-  select s.sman, s.name, s.shared, s.sman = (select sman from guess)
+  select s.sman, s.name, s.shared, coalesce(s.sman = (select sman from guess), false)
   from amarsoft_salesmen s
   where s.branch_code = p_branch and s.is_active and auth.uid() is not null
     and (p_branch = public.my_branch_code() or public.is_admin_or_supervisor(auth.uid()))
