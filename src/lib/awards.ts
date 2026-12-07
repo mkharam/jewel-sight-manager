@@ -8,7 +8,8 @@
 //  * البيعة المشتركة («اشرف و محمد») لحالها: مش داخلة في وزن حد (لو تدخل تكبّر أعلى وزن وتنقّص نصيب الوزن للكل) —
 //    تبان مع أصحابها في «كل واحد وشن دار» بس.
 //  * أحسن فرع: نقاط على 5 حاجات (الأول 4 نقاط … الرابع 1، والمتعادلين نفس النقاط): التطوّر، تسجيل الزبون،
-//    الفواتير في وقتها، الرد في الواتساب، بطاقة الولاء — ونص نقطة للزباين اللي رجعوا ونص للجدد.
+//    الفواتير في وقتها، الرد في الواتساب، بطاقة الولاء — ونص نقطة للزباين اللي رجعوا ونص للجدد، ونص للوزن (كم جرام باع
+//    الفرع) ونص لعدد الفواتير — باش جهد الفرع اللي يبيع أكثر ينحسب، بلا ما يغطّي على الجودة.
 //  * أكثر فرع تطوّر: أكبر زيادة على متوسطه (غير اللي خذا أحسن فرع) — بشرط يسجّل الزبون في 20% من فواتيره على الأقل
 //    (البيع بلا تسجيل الزباين ما يتكافأش).
 //  * أحسن مشرف: نقاط على فريقه (التسجيل، الفواتير في وقتها، بطاقة الولاء)، تقييم موظفينه ليه، وتطوّر فرعه —
@@ -98,6 +99,10 @@ export const CUSTOMER_POINTS = 0.5;
 export const OLD_SHARE = 0.05;
 /** نقاط البضاعة القديمة في «أحسن فرع» و«أحسن مشرف»: نص نقطة. */
 export const OLD_POINTS = 0.5;
+/** نقاط الوزن ونقاط عدد الفواتير (كل واحد) في «أحسن فرع»: نص نقطة — الفرع اللي يبيع أكثر ينحسبله، والجودة تقعد الأساس. */
+export const VOLUME_POINTS = 0.5;
+/** بنود الكمية في «أحسن فرع» (الوزن وعدد الفواتير) — تبان في «أكثر وزن»/«أكثر فواتير»، فما تتعاودش في الميداليات. */
+const VOLUME_LABELS = ["الوزن", "عدد الفواتير"];
 /** نصيب عدد الفواتير في «أحسن موظف مبيعات» (الباقي: الوزن، بطاقة الولاء، الزباين، القطع القديمة). */
 export const SALES_INV_SHARE = 1 - SALES_WEIGHT_SHARE - SALES_LOYALTY_SHARE - 2 * CUSTOMER_SHARE - OLD_SHARE;
 /** أقل نسبة تسجيل للزبون باش الفرع يدخل «أكثر فرع تطوّر». */
@@ -173,6 +178,11 @@ function scoring(branches: AwardBranch[], people: AwardPerson[]) {
       goal: (b, top) => `ياخذ ${custTxt(Math.floor(top) + 1)} جدد على الأقل (بدل ${newOf(b)})` },
     { label: "قطع قديمة", val: (b) => b.old ?? null, w: OLD_POINTS, fmt: (v) => String(v ?? "—"),
       goal: (b, top) => `يبيع ${pcsTxt(Math.floor(top) + 1)} من البضاعة القديمة على الأقل (بدل ${b.old ?? 0})` },
+    // آخر القائمة: ترتيب البنود اللي قبل يقعد زي ما هو (pathToWin يكسر التعادل بالبند رقم 1 = تسجيل الزبون).
+    { label: "الوزن", val: (b) => b.grams, w: VOLUME_POINTS, fmt: (v) => (v == null ? "—" : `${fmtG(v)} جم`),
+      goal: (b, top) => `يبيع أكثر من ${fmtG(top)} جم (بدل ${fmtG(b.grams)})` },
+    { label: "عدد الفواتير", val: (b) => b.invoices, w: VOLUME_POINTS, fmt: (v) => String(v ?? "—"),
+      goal: (b, top) => `يبيع ${invTxt(Math.floor(top) + 1)} على الأقل (بدل ${b.invoices})` },
   ];
   const branchTotal = totalOf(branches, branchCrits);
 
@@ -317,7 +327,7 @@ export function computeAwards(branches: AwardBranch[], people: AwardPerson[]): A
     key: "branch", title: "أحسن فرع", icon: "🏆", winner: bb?.name ?? null, branch: bb?.name ?? null, members: bb?.team ?? [], code: bb?.code ?? null,
     runnerUp: b2 ? `${b2.name} (${ptsTxt(total(b2))})` : null,
     close: nearOf(branches, total, bb).map((b) => ({ name: b.name, branch: b.name, award: "أحسن فرع", note: `${ptsTxt(total(b))} والفايز ${ptsTxt(bb ? total(bb) : 0)}` })),
-    why: bb ? `${ptsTxt(total(bb))} من ${maxPts(branches.length, S.branchCrits)}: تطوّر ${sg(growthOf(bb))} على متوسطه، الزبون مسجّل في ${bb.rec} من ${bb.invoices} فاتورة، `
+    why: bb ? `${ptsTxt(total(bb))} من ${maxPts(branches.length, S.branchCrits)}: باع ${fmtG(bb.grams)} جم في ${invTxt(bb.invoices)}، تطوّر ${sg(growthOf(bb))} على متوسطه، الزبون مسجّل في ${bb.rec} من ${bb.invoices} فاتورة، `
       + `بطاقة الولاء في ${bb.cards} من ${bb.invoices}، الفواتير في وقتها ${pc(bb.onTime)}، الرد في الواتساب ${bb.waPct == null ? "— (ارفع ملف الواتساب)" : pc(bb.waPct)}، `
       + `زباين رجعوله ${bb.returners} وجدد ${newOf(bb)}${bb.old != null ? `، وباع ${pcsTxt(bb.old)} من البضاعة القديمة` : ""}.` : "ما فيش أرقام كافية.",
   });
@@ -641,7 +651,7 @@ export function everyone(branches: AwardBranch[], people: AwardPerson[], awards:
   const bMetrics: Metric<AwardBranch>[] = [
     { label: "أكثر وزن", val: (b) => b.grams, txt: (b) => `${fmtG(b.grams)} جم` },
     { label: "أكثر فواتير", val: (b) => b.invoices, txt: (b) => invTxt(b.invoices) },
-    ...S.branchCrits.map((c): Metric<AwardBranch> => ({ label: c.label, val: c.val, txt: (b) => c.fmt(c.val(b)) })),
+    ...S.branchCrits.filter((c) => !VOLUME_LABELS.includes(c.label)).map((c): Metric<AwardBranch> => ({ label: c.label, val: c.val, txt: (b) => c.fmt(c.val(b)) })),
   ];
   const bRank = ranked(branches, S.branchTotal, (b) => rate(b.rec, b.invoices) ?? 0);
   for (const b of branches) {

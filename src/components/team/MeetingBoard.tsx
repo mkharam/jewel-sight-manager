@@ -14,7 +14,7 @@ import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
-  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CUSTOMER_POINTS, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE,
+  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CUSTOMER_POINTS, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
   awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson,
 } from "@/lib/awards";
@@ -350,6 +350,11 @@ function AwardsCard({ branches, people, label, open, noWa }: {
         عدد الفواتير {Math.round(EMP_INV_SHARE * 100)}% من «أحسن موظف» (قدام الأكثر فواتير بين الموظفين).
         الوزن داخل بنسبة صغيرة باش جهد البيعات الكبيرة ينحسب: {Math.round(EMP_WEIGHT_SHARE * 100)}% في «أحسن موظف» و{Math.round(SALES_WEIGHT_SHARE * 100)}% في «أحسن موظف مبيعات» —
         صغيرة لأن البيعات الكبيرة غالباً ياخذها المشرف.
+      </p>
+      <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
+        ⚖️ <b>الوزن وعدد الفواتير داخلين في «أحسن فرع»</b>: {VOLUME_POINTS === 0.5 ? "نص نقطة" : `${VOLUME_POINTS} نقطة`} لكل واحد
+        (الأكثر وزن والأكثر فواتير ياخذ {4 * VOLUME_POINTS} لو الفروع أربعة) — جهد الفرع اللي يبيع أكثر ينحسب، والتسجيل والوقت والواتساب والولاء يقعدوا الأساس.
+        و«التطوّر» يقعد زي ما هو: الفرع قدام عادته.
       </p>
       <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
         💳 <b>بطاقة الولاء داخلة في كل الجوايز</b> (فاتورة لزبون عنده بطاقة المستويات ولا الخمس شريات): نقطة من نقاط «أحسن فرع» و«أحسن مشرف»،

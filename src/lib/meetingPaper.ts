@@ -119,6 +119,17 @@ export function howCounted(branches: AwardBranch[], people: AwardPerson[], wa?: 
     out.push({ title: "التطوّر (للفروع)", what: "كل فرع ينقارن بنفسه: وزن الشهر قدام متوسط الثلاث شهور اللي قبله — مش بالفروع الثانية، باش الفرع الصغير والكبير يتقارنوا بالعدل. المسبوك والكسر وبيعات الجملة المشتركة ما تنحسبش.", examples: ex });
   }
 
+  // الوزن وعدد الفواتير (أحسن فرع)
+  {
+    const byG = [...bs].sort((a, b) => b.grams - a.grams).map((b) => `${b.name} ${g0(b.grams)} جم`);
+    const byI = [...bs].sort((a, b) => b.invoices - a.invoices).map((b) => `${b.name} ${nInv(b.invoices)}`);
+    out.push({
+      title: "الوزن وعدد الفواتير (للفروع)",
+      what: "في «أحسن فرع» الفروع تترتّب بكم جرام باعت وبكم فاتورة، ونقاط كل واحد نص نقطة الترتيب (الأول 2، الثاني 1.5، الثالث 1، الرابع 0.5). نفس الأرقام اللي في التطوّر: بلا المسبوك والكسر وبيعات الجملة المشتركة.",
+      examples: bs.length ? [`الوزن: ${byG.join(" · ")}`, `الفواتير: ${byI.join(" · ")}`] : [],
+    });
+  }
+
   // الجودة
   {
     const scored = ps.map((p) => ({ p, q: quality(p) })).filter((x) => x.q.score != null);

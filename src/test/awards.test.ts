@@ -39,8 +39,18 @@ describe("جوايز الشهر", () => {
     const noCust = computeAwards(branches.map((b) => ({ ...b, customers: 0, returners: 0 })), people.map((p) => ({ ...p, customers: 0, returners: 0 })));
     expect(noCust.find((x) => x.key === "manager")!.winner).toBe("اشرف");
   });
+  it("الوزن وعدد الفواتير داخلين في «أحسن فرع» بنص نقطة: الجرابة (الأكثر وزن وفواتير) تطلع، لكن الجودة تقعد الأساس", () => {
+    const ev = Object.fromEntries(everyone(branches, people, computeAwards(branches, people)).filter((x) => x.kind === "branch").map((x) => [x.name, x.score]));
+    // الجرابة: 13.5 قبل + 2 (الأكثر وزن) + 2 (الأكثر فواتير) — تطلع لكن ما تفوتش حي الأندلس (25.5) اللي يسجّل الزبون.
+    expect(ev["الجرابة"]).toBe("17.5 نقطة من 30");
+    expect(ev["حي الأندلس"]).toBe("25.5 نقطة من 30");
+    // ما تتعاودش في الميداليات («أكثر وزن» و«أكثر فواتير» موجودين من قبل).
+    const medals = everyone(branches, people, computeAwards(branches, people)).find((x) => x.name === "الجرابة")!.medals.join(" ");
+    expect(medals.match(/وزن/g)?.length ?? 0).toBeLessThanOrEqual(1);
+  });
   it("بطاقة الولاء في كل الجوايز، والزباين اللي رجعوا والجدد بنسبة صغيرة", () => {
-    expect(a.branch.why).toMatch(/^23 نقطة من 26/);
+    // 23 من 26 قبل + الوزن (الثاني، 1.5) + عدد الفواتير (الثالث، 1) = 25.5 من 30.
+    expect(a.branch.why).toMatch(/^25.5 نقطة من 30: باع 2,999 جم في 57 فاتورة/);
     expect(a.branch.why).toContain("وباع 43 قطعة من البضاعة القديمة");
     expect(a.branch.why).toContain("بطاقة الولاء في 3 من 57");
     expect(a.branch.why).toContain("زباين رجعوله 3 وجدد 34");
