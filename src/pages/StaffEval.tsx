@@ -125,9 +125,10 @@ function measure(rs: Raw[], xs: Extra[], gs: Gold[] = [], cs: Capture[] = [], ls
 }
 
 // ===== النقاط =====
-export type ScoreKey = "grams" | "abovePct" | "priceIndex" | "avgInv" | "discountPct" | "lowPricePct" | "custPct" | "cardPct" | "returnPct" | "untaggedPct" | "entryPct";
+export type ScoreKey = "grams" | "invoices" | "abovePct" | "priceIndex" | "avgInv" | "discountPct" | "lowPricePct" | "custPct" | "cardPct" | "returnPct" | "untaggedPct" | "entryPct";
 const SCORE_PARTS: { key: ScoreKey; label: string; lowerBetter?: boolean; def: number }[] = [
   { key: "grams", label: "الوزن المباع", def: 30 },
+  { key: "invoices", label: "عدد الفواتير", def: 10 },
   { key: "abovePct", label: "الربح فوق سعر الذهب", def: 10 },
   { key: "priceIndex", label: "سعر البيع", def: 15 },
   { key: "avgInv", label: "وزن الفاتورة", def: 10 },
@@ -613,7 +614,7 @@ export function useStaffNumbers(period: Period, level: "staff" | "branches", bra
         const rs = data.rows.filter((r) => r.branch_code === code);
         const keys = new Set(rs.map(key));
         const m = measure(rs, data.extra.filter((x) => x.branch_code === code), data.gold.filter((x) => x.branch_code === code), data.capture.filter((x) => keys.has(key(x))), data.loyal && data.loyal.filter((x) => x.branch_code === code), data.detail.filter((x) => x.branch_code === code));
-        return { id: code, name: rs[0].branch_name, sub: `${rs.length} بائع`, m: { ...m, b18: m.p18, b21: m.p21, share: null } };
+        return { id: code, name: rs[0].branch_name, sub: `${rs.filter((r) => r.sman).length} بائع`, m: { ...m, b18: m.p18, b21: m.p21, share: null } };
       });
     }
     // البائعين: اللي باسم موظف واحد بس — البيعات المشتركة تبقى في مجموع الفرع (فوق).

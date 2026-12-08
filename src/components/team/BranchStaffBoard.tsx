@@ -2,7 +2,7 @@
 //  1. الفروع: جدول واحد لكل الفروع بنقاطها وأرقامها.
 //  2. كل الموظفين: جدول واحد لكل الموظفين في كل الفروع — كل واحد ترتيبه بين الكل (3 من 12) وترتيبه في فرعه.
 //  3. كل فرع وموظفينه: الفرع بملاحظاته، وتحته موظفينه بترتيبهم بين الكل.
-// ترتيب واحد (النقاط، الوزن، القيمة، الربح، السعر، تسجيل الزبون، الولاء، في وقتها، الملاحظات) يمشي على الكل.
+// ترتيب واحد (النقاط، الوزن، الفواتير، القيمة، الربح، السعر، تسجيل الزبون، الولاء، في وقتها، الملاحظات) يمشي على الكل.
 // نقاط الفرع: ترتيبه بين الفروع؛ نقاط الموظف: ترتيبه بين كل البائعين — بنفس مقاييس وأوزان «أرقام البائعين».
 // على اللابتوب كل الأعمدة باينة؛ على التليفون أعمدة أقل (والكرت الكامل بالضغط على الموظف).
 import { Fragment, useMemo, useState, type ReactNode } from "react";
@@ -18,9 +18,9 @@ import type { Block } from "@/components/team/teamBlocks";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import { fmtMin, waLevel } from "@/lib/waReplies";
 
-type SortKey = "score" | "grams" | "lyd" | "profit" | "price" | "cust" | "card" | "entry" | "issues";
+type SortKey = "score" | "grams" | "inv" | "lyd" | "profit" | "price" | "cust" | "card" | "entry" | "issues";
 const SORTS: { key: SortKey; label: string }[] = [
-  { key: "score", label: "النقاط" }, { key: "grams", label: "الوزن" }, { key: "lyd", label: "القيمة" }, { key: "profit", label: "الربح" },
+  { key: "score", label: "النقاط" }, { key: "grams", label: "الوزن" }, { key: "inv", label: "الفواتير" }, { key: "lyd", label: "القيمة" }, { key: "profit", label: "الربح" },
   { key: "price", label: "السعر" }, { key: "cust", label: "تسجيل الزبون" }, { key: "card", label: "الولاء" }, { key: "entry", label: "في وقتها" },
   { key: "issues", label: "الملاحظات" },
 ];
@@ -128,7 +128,7 @@ function StaffTable({ rows, overall, inBranch, total, showBranch, avgGrams, open
               </Fragment>
             );
           })}
-          {!rows.length && <tr><td colSpan={cols} className="p-3 text-center text-muted-foreground">ما فيش بيع باسم موظف (كله على الحساب المشترك).</td></tr>}
+          {!rows.length && <tr><td colSpan={cols} className="p-3 text-center text-muted-foreground">ما فيش بيع باسم موظف في الفترة هذي.</td></tr>}
         </tbody>
       </table>
     </div>
@@ -151,7 +151,7 @@ function BranchTable({ rows, entry, ops, blocks, staffCount, onPick }: {
             <th className={TH}>التغيير</th>
             <th className={`${TH} ${MD}`}>القيمة</th>
             <th className={`${TH} ${LG}`}>الربح</th>
-            <th className={`${TH} ${LG}`}>الفواتير</th>
+            <th className={TH}>الفواتير</th>
             <th className={TH}>الجرام 18</th>
             <th className={`${TH} ${LG}`}>الجرام 21</th>
             <th className={`${TH} ${MD}`}>اسم ورقم</th>
@@ -176,7 +176,7 @@ function BranchTable({ rows, entry, ops, blocks, staffCount, onPick }: {
                 <td className={TD}><Delta c={chg(m.grams, r.prev?.grams)} big={10} /></td>
                 <td className={`${TD} ${MD}`}>{f(lyd(m))}</td>
                 <td className={`${TD} ${LG}`}>{f(m.profitLyd)}</td>
-                <td className={`${TD} ${LG}`}>{f(m.invoices)}</td>
+                <td className={TD}>{f(m.invoices)}</td>
                 <td className={TD}>{f(m.p18)}</td>
                 <td className={`${TD} ${LG}`}>{f(m.p21)}</td>
                 <td className={`${TD} ${MD} ${m.invoices >= 10 && custOf(m) < 40 ? BAD : custOf(m) >= 70 ? GOOD : ""}`}>{f(custOf(m))}%</td>
@@ -218,6 +218,7 @@ export default function BranchStaffBoard() {
     switch (sort) {
       case "score": return r.score;
       case "grams": return m.grams;
+      case "inv": return m.invoices;
       case "lyd": return lyd(m);
       case "profit": return m.profitLyd ?? -Infinity;
       case "price": return m.p18 ?? -Infinity;
@@ -232,6 +233,7 @@ export default function BranchStaffBoard() {
     switch (sort) {
       case "score": return r.score;
       case "grams": return m.grams;
+      case "inv": return m.invoices;
       case "lyd": return lyd(m);
       case "profit": return m.profitLyd ?? -Infinity;
       case "price": return priceVs(m) ?? -Infinity;
@@ -248,6 +250,8 @@ export default function BranchStaffBoard() {
   for (const b of branches) people.filter((p) => p.id.startsWith(`${b.id}|`)).forEach((p, i) => inBranch.set(p.id, i));
   const staffOf = (code: string) => people.filter((p) => p.id.startsWith(`${code}|`));
   const loading = staff.q.isLoading || br.q.isLoading;
+  // قبل نوفمبر 2026 الفواتير ما فيهاش البائع: أرقام الفروع بس.
+  const noSellers = !people.length;
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   const sortLabel = SORTS.find((s) => s.key === sort)!.label;
 
@@ -279,13 +283,19 @@ export default function BranchStaffBoard() {
         : !branches.length ? <Card className="p-4 text-center text-sm text-muted-foreground">ما فيش مبيعات في الفترة هذي.</Card>
         : (
         <>
-          <Section id="rank-branches" title="1. الفروع" sub={`مرتّبة بـ«${sortLabel}». نقاط الفرع = ترتيبه بين الفروع (الأحسن 100). اضغط على فرع تنزل لموظفينه.`}>
+          <Section id="rank-branches" title="1. الفروع" sub={`مرتّبة بـ«${sortLabel}». نقاط الفرع = ترتيبه بين الفروع في البيع والأسعار (الأحسن 100) — الوزن والفواتير فيها كل بيع الفرع حتى المشترك. جايزة «أحسن فرع» تنحسب في الاجتماع بقواعدها. اضغط على فرع تنزل لموظفينه.`}>
             <BranchTable rows={branches} entry={entry.data} ops={ops.data} blocks={blocks} staffCount={(c) => staffOf(c).length} onPick={(c) => jump(`rank-b-${c}`)} />
           </Section>
 
-          <Section id="rank-staff" title="2. كل الموظفين" sub={`كل البائعين في كل الفروع مرتّبين بـ«${sortLabel}» — كل واحد ترتيبه بين الكل وفي فرعه. اضغط على موظف تفتح كرته الكامل.`}>
+          {noSellers && (
+            <Card className="p-3 text-sm text-muted-foreground">
+              الفترة هذي قبل ما أمارسوفت يبعت اسم البائع مع الفاتورة (بدا في نوفمبر 2026) — أرقام الفروع بس، بلا موظفين.
+            </Card>
+          )}
+
+          {!noSellers && <Section id="rank-staff" title="2. كل الموظفين" sub={`كل البائعين في كل الفروع مرتّبين بـ«${sortLabel}» — كل واحد ترتيبه بين الكل وفي فرعه. اضغط على موظف تفتح كرته الكامل.`}>
             <StaffTable rows={people} overall={overall} inBranch={inBranch} total={people.length} showBranch avgGrams={avgGrams} open={open} setOpen={setOpen} />
-          </Section>
+          </Section>}
 
           <Section id="rank-each" title="3. كل فرع وموظفينه" sub="الفرع بملاحظاته، وتحته موظفينه — والترتيب جنب كل واحد بين كل الموظفين.">
             <div className="grid grid-cols-1 gap-3">
@@ -313,7 +323,7 @@ export default function BranchStaffBoard() {
                         {notes.map((x) => <span key={x.text} className={`rounded-full px-2 py-0.5 text-[11px] font-semibold leading-tight ${NOTE_CLS[x.tone]}`}>{x.text}</span>)}
                       </div>
                     )}
-                    <StaffTable rows={staffOf(r.id)} overall={overall} inBranch={inBranch} total={people.length} showBranch={false} avgGrams={avgGrams} open={openEach} setOpen={setOpenEach} />
+                    {!noSellers && <StaffTable rows={staffOf(r.id)} overall={overall} inBranch={inBranch} total={people.length} showBranch={false} avgGrams={avgGrams} open={openEach} setOpen={setOpenEach} />}
                     {!!unsold.length && <p className="text-[11px] text-muted-foreground">ما عندهمش بيع باسمهم: {unsold.join("، ")}</p>}
                   </Card>
                 );

@@ -164,15 +164,16 @@ export default function MeetingBoard() {
   }, [staff.team.blocks]);
   const awardBranches: AwardBranch[] = branches.map((b) => ({
     code: b.code, name: b.name.replace(/^\d+\s*-\s*/, ""), grams: q.data?.trend.get(b.code)?.grams ?? 0, prevGrams: q.data?.trend.get(b.code)?.prev ?? 0,
-    invoices: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.invoices, 0),
-    rec: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.with_both, 0),
+    // أرقام الفرع: كل بيعه حتى المشترك (المشترك يطلع من الموظفين بس، مش من الفرع).
+    invoices: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.invoices, 0),
+    rec: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.with_both, 0),
     onTime: br.who.find((x) => x.id === b.code)?.m.entryPct ?? null,
     waPct: wa?.branches.find((x) => x.code === b.code)?.pct ?? null,
     team: people.filter((p) => p.branch_code === b.code && !isShared(p)).map((p) => p.salesman_name),
-    cards: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.cards, 0),
-    customers: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.customers, 0),
-    returners: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + p.returners, 0),
-    old: people.filter((p) => p.branch_code === b.code && !isShared(p)).reduce((a, p) => a + (q.data?.oldAward.get(p.id) ?? 0), 0),
+    cards: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.cards, 0),
+    customers: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.customers, 0),
+    returners: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.returners, 0),
+    old: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + (q.data?.oldAward.get(p.id) ?? 0), 0),
   }));
   const gramsOf = (id: string) => staff.who.find((w) => w.id === id)?.m.grams ?? 0;
   // «اشرف و محمد»: البيعة المشتركة اللي فيها أسماء — نصيب كل واحد يبان معاه لحاله (مش في وزنه ولا في الجوايز:
@@ -354,7 +355,7 @@ function AwardsCard({ branches, people, label, open, noWa }: {
         </div>
       ) : <p className="rounded-lg bg-card/60 p-2 text-xs">✓ كل الموظفين والمشرفين اتقيّموا الشهر هذا.</p>}
       <p className="text-xs leading-relaxed text-muted-foreground">
-        قواعد ثابتة: الفرع ينقارن بنفسه (الشهر قدام متوسط الثلاث شهور اللي قبله، بلا بيعات الجملة)؛ «أكثر فرع تطوّر» لازم يسجّل الزبون في {MIN_REC * 100}% من فواتيره؛
+        قواعد ثابتة: الفرع ينقارن بنفسه (الشهر قدام متوسط الثلاث شهور اللي قبله، كل بيع الفرع حتى المشترك، بلا المسبوك والكسر)؛ «أكثر فرع تطوّر» لازم يسجّل الزبون في {MIN_REC * 100}% من فواتيره؛
         المشرفين ينقارنوا ببعض بس؛ وكل موظف جايزة وحدة بس، والتوزيع من الأكبر للأصغر (أحسن موظف، بعدها الفواتير، بعدها المبيعات) باش الأعلى نتيجة ياخذ الأكبر.
         عدد الفواتير {Math.round(EMP_INV_SHARE * 100)}% من «أحسن موظف» (قدام الأكثر فواتير بين الموظفين).
         الوزن داخل بنسبة صغيرة باش جهد البيعات الكبيرة ينحسب: {Math.round(EMP_WEIGHT_SHARE * 100)}% في «أحسن موظف» و{Math.round(SALES_WEIGHT_SHARE * 100)}% في «أحسن موظف مبيعات» —
@@ -377,7 +378,7 @@ function AwardsCard({ branches, people, label, open, noWa }: {
       <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
         📦 <b>البضاعة القديمة داخلة في الجوايز</b> (كم قطعة باع قعدت في المحل أكثر من سنة): {OLD_POINTS === 0.5 ? "نص نقطة" : `${OLD_POINTS} نقطة`} في «أحسن فرع» و«أحسن مشرف»،
         و{Math.round(OLD_SHARE * 100)}% في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). في الجوايز «قديمة» = أكثر من سنة دايماً، مهما كان الزر فوق.
-        <br />🤝 <b>البيعة المشتركة</b> («اشرف و محمد») لحالها: مش في وزن حد ولا في الجوايز — تبان مع أصحابها في «كل واحد وشن دار».
+        <br />🤝 <b>البيعة المشتركة</b> («اشرف و محمد») لحالها: مش في وزن موظف ولا في جوايز الموظفين — تبان مع أصحابها في «كل واحد وشن دار». لكنها تقعد في وزن الفرع وفواتيره (أحسن فرع، التطوّر).
         <br />🔁 <b>قطعة فرع ثاني</b> (جت لفرعك من فرع ثاني قبل البيعة بأسبوع ولا أقل، وانباعت عندك): وزنها يقعد للفرع اللي كانت عنده ويتقسم بالتساوي على موظفينه،
         والفرع اللي باعها ما ياخذش وزنها — الفاتورة نفسها (العدد، الزبون، الولاء، الوقت) تقعد للبياع. القطع اللي تحوّلت من زمان تقعد للفرع اللي باعها.
       </p>
