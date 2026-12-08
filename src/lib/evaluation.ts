@@ -36,8 +36,9 @@ export const EVAL_FLAGS = { self: SELF_EVAL_ENABLED };
 /** بنود تقييم الموظف (يقيّمها المشرف). الفواتير في وقتها/الممسوحة/المعدّلة مش هنا — تبان في الفواتير والأرقام. */
 export const EMPLOYEE_CRITERIA = [
   { key: "attendance", label: "الالتزام بالدوام والمواعيد" },
-  { key: "appearance", label: "المظهر والانضباط" },
+  { key: "appearance", label: "الانضباط والسلوك" },
   { key: "customers", label: "التعامل مع الزبائن" },
+  { key: "ask_phone", label: "يسأل الزبون على رقمه" },
   { key: "sales", label: "البيع والمبادرة" },
   { key: "knowledge", label: "معرفة البضاعة والأسعار" },
   { key: "cleanliness", label: "نظافة وصيانة المحل والقطع وسلامتها" },
@@ -45,7 +46,7 @@ export const EMPLOYEE_CRITERIA = [
   { key: "uniform", label: "الالتزام بالزي" },
   { key: "teamwork", label: "التعاون مع الزملاء" },
   { key: "system", label: "الاهتمام بالمنظومة وتسجيل اسم ورقم الزبون" },
-  { key: "loyalty", label: "الاهتمام بولاء الزبائن" },
+  { key: "loyalty", label: "يعرض بطاقة الولاء على كل زبون" },
 ] as const;
 
 /** بنود تقييم المشرف (يقيّمها موظفينه). «ضبط البضاعة والجرد» للمشرف بس — مش شغل الموظف. */
@@ -57,8 +58,9 @@ export const MANAGER_CRITERIA = [
   { key: "stock", label: "ضبط البضاعة والجرد" },
   { key: "uniform", label: "الالتزام بالزي" },
   { key: "reporting", label: "التواصل مع الإدارة" },
+  { key: "whatsapp", label: "الرد في قروب الواتساب" },
   { key: "system", label: "الاهتمام بالمنظومة وتسجيل اسم ورقم الزبون" },
-  { key: "loyalty", label: "الاهتمام بولاء الزبائن" },
+  { key: "loyalty", label: "يتابع إن فريقه يعرض بطاقة الولاء على كل زبون" },
 ] as const;
 
 /** تقييم المدير العام موقّف لين يقرروا يرجّعوه — خلّيها true ترجع الخانة والبنود. */
