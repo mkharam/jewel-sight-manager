@@ -1,0 +1,162 @@
+﻿# amarsoft-typer.ps1 — «كاتب الفواتير»: يجيب بيعات التلفون ويكتبها في أمارسوفت (Remote Desktop) زي الموظف.
+# الوضع (config.json → mode):
+#   review = يكتب الفاتورة ويتأكد منها خانة خانة، ويخليها مفتوحة: الموظف يراجع ويحفظ ويطبع.
+#   auto   = نفس الشي، وكان كل خانة مطابقة يحفظها وحده. لو أي فرق: يوقف، يخلي الفاتورة للموظف، ويبلّغ التطبيق.
+# ما يكتبش في ملفات أمارسوفت أبداً — الشاشة بس. ما يفتحش Remote Desktop: يخدم على النافذة المفتوحة.
+param([switch]$NoAuto)
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+. (Join-Path $PSScriptRoot 'auth.ps1')
+. (Join-Path $PSScriptRoot 'amarsoft.ps1')
+$ErrorActionPreference = 'Continue'
+
+if (-not ('ATIdle' -as [type])) {
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class ATIdle {
+  [StructLayout(LayoutKind.Sequential)] struct LII { public uint cbSize; public uint dwTime; }
+  [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LII p);
+  public static uint IdleMs() { LII l = new LII(); l.cbSize = (uint)Marshal.SizeOf(l); GetLastInputInfo(ref l); return (uint)Environment.TickCount - l.dwTime; }
+}
+'@
+}
+
+$cfg = Get-ATConfig
+$mode = if ($cfg.mode) { [string]$cfg.mode } else { 'review' }
+if ($NoAuto) { $mode = 'review' }
+$script:busy = $false
+$script:paused = $false
+$script:feed = $null
+$script:lastInputBefore = 0
+
+# ---------------- window ----------------
+$form = New-Object Windows.Forms.Form
+$form.Text = 'كاتب الفواتير'
+$form.RightToLeft = 'Yes'; $form.RightToLeftLayout = $true
+$form.TopMost = $true; $form.FormBorderStyle = 'FixedToolWindow'
+$form.Font = New-Object Drawing.Font('Segoe UI', 11)
+$form.Size = New-Object Drawing.Size(470, 330)
+$wa = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+$form.StartPosition = 'Manual'; $form.Location = New-Object Drawing.Point(($wa.Right - 480), ($wa.Bottom - 340))
+
+$status = New-Object Windows.Forms.Label
+$status.Dock = 'Top'; $status.Height = 54; $status.Padding = '6,4,6,4'
+$status.Font = New-Object Drawing.Font('Segoe UI', 11, [Drawing.FontStyle]::Bold)
+$form.Controls.Add($status)
+
+$list = New-Object Windows.Forms.ListView
+$list.View = 'Details'; $list.FullRowSelect = $true; $list.Dock = 'Fill'; $list.RightToLeftLayout = $true
+[void]$list.Columns.Add('الوقت', 60); [void]$list.Columns.Add('البياع', 90); [void]$list.Columns.Add('الزبون', 110)
+[void]$list.Columns.Add('القطع', 60); [void]$list.Columns.Add('الصافي', 80)
+$form.Controls.Add($list)
+
+$bar = New-Object Windows.Forms.FlowLayoutPanel
+$bar.Dock = 'Bottom'; $bar.Height = 44; $bar.FlowDirection = 'RightToLeft'
+$btnType = New-Object Windows.Forms.Button; $btnType.Text = 'اكتب في أمارسوفت'; $btnType.AutoSize = $true
+$btnUndo = New-Object Windows.Forms.Button; $btnUndo.Text = 'رجّعها'; $btnUndo.AutoSize = $true
+$btnPause = New-Object Windows.Forms.Button; $btnPause.AutoSize = $true
+$btnLogin = New-Object Windows.Forms.Button; $btnLogin.Text = 'دخول'; $btnLogin.AutoSize = $true
+$bar.Controls.AddRange(@($btnType, $btnUndo, $btnPause, $btnLogin))
+$form.Controls.Add($bar)
+$status.BringToFront()
+
+function Set-Status([string]$t, [string]$color = 'Black') { $status.Text = $t; $status.ForeColor = [Drawing.Color]::FromName($color); [Windows.Forms.Application]::DoEvents() }
+function Update-PauseButton { $btnPause.Text = if ($script:paused) { 'كمّل' } else { 'وقّف' }; $btnPause.Visible = ($mode -eq 'auto') }
+Update-PauseButton
+
+function Mask-Phone($p) { if (-not $p) { return '' }; $d = ($p -replace '\D', ''); if ($d.Length -le 3) { return $d }; '***' + $d.Substring($d.Length - 3) }
+
+function Refresh-Feed {
+  if ($script:busy) { return }
+  try {
+    $script:feed = Get-ATFeed
+    $list.Items.Clear()
+    foreach ($s in @($script:feed.sales)) {
+      $it = New-Object Windows.Forms.ListViewItem(($s.at -split ' ')[-1])
+      [void]$it.SubItems.Add([string]$(if ($s.sman_name) { $s.sman_name } else { $s.seller }))
+      [void]$it.SubItems.Add([string]$s.customer_name)
+      [void]$it.SubItems.Add([string](@($s.items).Count))
+      [void]$it.SubItems.Add([string]$s.net_ld)
+      $it.Tag = $s
+      if ($s.typer_state -eq 'needs_employee') { $it.BackColor = [Drawing.Color]::LightYellow }
+      elseif ($s.typed_at) { $it.BackColor = [Drawing.Color]::LightBlue }
+      [void]$list.Items.Add($it)
+    }
+    $n = @($script:feed.sales).Count
+    if (-not $script:busy) {
+      $m = if ($mode -eq 'auto') { if ($script:paused) { 'موقوف' } else { 'يكتب ويحفظ وحده' } } else { 'يكتب والموظف يحفظ' }
+      Set-Status "$($script:feed.user) · فرع $($script:feed.branch) · $n بيعة تستنى · $m"
+    }
+  } catch {
+    $msg = $_.Exception.Message
+    if ($msg -like 'NOT_SIGNED_IN*') { Set-Status 'لازم تدخل بحساب التطبيق — اضغط «دخول»' 'DarkRed' }
+    else { Set-Status "ما قدرتش نجيب البيعات: $msg" 'DarkRed' }
+  }
+}
+
+function Report($sale, [string]$state, [string]$message, [string]$invoiceNo) {
+  try { [void](Invoke-ATRpc 'phone_sale_typer_result' @{ p_id = $sale.id; p_state = $state; p_message = $message; p_invoice_no = $invoiceNo }) }
+  catch { AM-Log "report failed: $($_.Exception.Message)" }
+}
+
+# Types one sale. $save: true = auto mode. Returns $true when it went all the way.
+function Type-Sale($sale, [bool]$save) {
+  $script:busy = $true
+  $form.WindowState = 'Minimized'; [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 400
+  try {
+    $amMode = if ($save) { 'save' } else { 'type' }
+    # the salesman list is recognised by this branch's codes
+    $codes = @($script:feed.salesmen | ForEach-Object { [string]$_.code } | Where-Object { $_ -match '^\d\d$' })
+    if ($codes.Count) { $script:AM_SmanCodes = $codes }
+    $r = AM-TypeSale $sale $amMode
+    if ($r.gold -and $r.gold -gt 0) { try { [void](Invoke-ATRpc 'phone_sale_set_rate' @{ p_branch = $script:feed.branch; p_gold = $r.gold }) } catch {} }
+    if ($save) {
+      Report $sale 'saved' $null $r.invoice_no
+      AM-Log "SAVED sale $($sale.id) as invoice $($r.invoice_no)"
+      $form.WindowState = 'Normal'; Set-Status "✅ انحفظت فاتورة $($r.invoice_no)" 'DarkGreen'
+    } else {
+      try { [void](Set-ATTyped $sale.id) } catch {}
+      AM-Log "TYPED sale $($sale.id) (waiting for the employee to save)"
+      $form.WindowState = 'Normal'; Set-Status 'راجع الفاتورة في أمارسوفت، احفظها واطبعها' 'DarkBlue'
+    }
+    return $true
+  } catch {
+    $raw = $_.Exception.Message
+    $msg = if ($raw -like 'AMFAIL|*') { ($raw -split '\|', 3)[2] } else { $raw }
+    AM-Log "STOPPED sale $($sale.id): $raw"
+    Report $sale 'needs_employee' $msg $null
+    $script:paused = $true; Update-PauseButton
+    $form.WindowState = 'Normal'
+    Set-Status "⚠️ وقفت: $msg — كمّلها بيدك ولا ألغيها، وبعدين اضغط «كمّل»" 'DarkRed'
+    [Windows.Media.SystemSounds]::Exclamation.Play() 2>$null
+    return $false
+  } finally { $script:busy = $false; Refresh-Feed }
+}
+
+$btnType.Add_Click({
+  if ($script:busy) { return }
+  $sel = $list.SelectedItems | Select-Object -First 1
+  if (-not $sel) { Set-Status 'اختار بيعة من القائمة' 'DarkRed'; return }
+  [void](Type-Sale $sel.Tag $false)
+})
+$btnUndo.Add_Click({
+  $sel = $list.SelectedItems | Select-Object -First 1
+  if (-not $sel) { return }
+  try { [void](Undo-ATTyped $sel.Tag.id); Refresh-Feed } catch { Set-Status $_.Exception.Message 'DarkRed' }
+})
+$btnPause.Add_Click({ $script:paused = -not $script:paused; Update-PauseButton; Refresh-Feed })
+$btnLogin.Add_Click({ Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'login.ps1')`"" })
+
+# ---------------- auto mode ----------------
+# Starts a sale only when: auto mode, not paused, nothing running, the PC untouched for 45 s (nobody is working in
+# Amarsoft), and the sale wasn't already stopped once (those wait for the employee).
+$tick = New-Object Windows.Forms.Timer; $tick.Interval = 20000
+$tick.Add_Tick({
+  Refresh-Feed
+  if ($mode -ne 'auto' -or $script:paused -or $script:busy -or -not $script:feed) { return }
+  if ([ATIdle]::IdleMs() -lt 45000) { return }
+  $next = @($script:feed.sales) | Where-Object { -not $_.typer_state -and -not $_.typed_at } | Select-Object -First 1
+  if ($next) { [void](Type-Sale $next $true) }
+})
+$form.Add_Shown({ Refresh-Feed; $tick.Start() })
+[void]$form.ShowDialog()
