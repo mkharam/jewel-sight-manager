@@ -1,6 +1,6 @@
 // تقييم الموظفين: البنود، والدرجات، وأدوات الفترات. مشتركة بين الاستمارة (الرابط) واللوحة.
-// الإيقاع: المشرف يقيّم موظفينه كل يوم؛ الموظف يقيّم مشرفه كل أسبوع (آخر الأسبوع) ونفسه مرتين في الشهر (1–15، 16–آخر الشهر)؛
-// المشرف يقيّم نفسه برضو مرتين في الشهر. اللوحة تجمع كل شي شهر بشهر.
+// الإيقاع: المشرف يقيّم موظفينه كل يوم؛ الموظف يقيّم مشرفه كل أسبوع (آخر الأسبوع). يقيّموا بعض بس — التقييم الذاتي
+// موقّف (SELF_EVAL_ENABLED). اللوحة تجمع كل شي شهر بشهر.
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -28,30 +28,36 @@ export type Catchup = { month: string; until: string };
 /** أسباب جاهزة للغياب — والمشرف يقدر يكتب سبب ثاني. */
 export const ABSENCE_REASONS = ["مرض", "إجازة بإذن", "غياب بدون إذن", "ظرف طارئ"] as const;
 
-/** بنود تقييم الموظف (يقيّمها المشرف، والموظف يقيّم بيها نفسه). */
+/** يقيّموا بعض بس: «قيّم نفسك» مخفي، والتقييمات الذاتية القديمة ما تبانش في اللوحة. true ترجّعها. */
+export const SELF_EVAL_ENABLED = false;
+/** نفس المفتاح وقت التشغيل (حسبة اللوحة) — الاختبارات تشغّله باش حسبة الذاتي تقعد مجرّبة لو رجع. */
+export const EVAL_FLAGS = { self: SELF_EVAL_ENABLED };
+
+/** بنود تقييم الموظف (يقيّمها المشرف). الفواتير في وقتها/الممسوحة/المعدّلة مش هنا — تبان في الفواتير والأرقام. */
 export const EMPLOYEE_CRITERIA = [
   { key: "attendance", label: "الالتزام بالدوام والمواعيد" },
   { key: "appearance", label: "المظهر والانضباط" },
   { key: "customers", label: "التعامل مع الزبائن" },
   { key: "sales", label: "البيع والمبادرة" },
   { key: "knowledge", label: "معرفة البضاعة والأسعار" },
-  { key: "cleanliness", label: "نظافة وصيانة المحل" },
+  { key: "cleanliness", label: "نظافة وصيانة المحل والقطع وسلامتها" },
   { key: "display", label: "ترتيب الفترينة والعروض" },
-  { key: "goods_care", label: "سلامة البضاعة والتبليغ عن أي كسر في القطع" },
+  { key: "uniform", label: "الالتزام بالزي" },
   { key: "teamwork", label: "التعاون مع الزملاء" },
-  { key: "system", label: "الاهتمام بالمنظومة وإنشاء الفواتير أول بأول" },
+  { key: "system", label: "الاهتمام بالمنظومة وتسجيل اسم ورقم الزبون" },
   { key: "loyalty", label: "الاهتمام بولاء الزبائن" },
 ] as const;
 
-/** بنود تقييم المشرف (يقيّمها موظفينه، وهو يقيّم بيها نفسه). */
+/** بنود تقييم المشرف (يقيّمها موظفينه). «ضبط البضاعة والجرد» للمشرف بس — مش شغل الموظف. */
 export const MANAGER_CRITERIA = [
   { key: "leadership", label: "قيادة الفريق وتوزيع الشغل" },
   { key: "followup", label: "المتابعة اليومية للفرع" },
   { key: "fairness", label: "العدل والتعامل مع الموظفين" },
   { key: "problems", label: "حل المشاكل والشكاوي" },
   { key: "stock", label: "ضبط البضاعة والجرد" },
+  { key: "uniform", label: "الالتزام بالزي" },
   { key: "reporting", label: "التواصل مع الإدارة" },
-  { key: "system", label: "الاهتمام بالمنظومة وإنشاء الفواتير أول بأول" },
+  { key: "system", label: "الاهتمام بالمنظومة وتسجيل اسم ورقم الزبون" },
   { key: "loyalty", label: "الاهتمام بولاء الزبائن" },
 ] as const;
 
@@ -70,9 +76,11 @@ export const GM_CRITERIA = [
   { key: "growth", label: "التطوّر والاستعداد للتعلّم" },
 ] as const;
 
-export const ALL_CRITERIA: Record<string, string> = Object.fromEntries(
-  [...EMPLOYEE_CRITERIA, ...MANAGER_CRITERIA, ...GM_CRITERIA].map((c) => [`${c.key}`, c.label]),
-);
+export const ALL_CRITERIA: Record<string, string> = {
+  // بنود اتشالت — أسماءها تقعد للتقييمات القديمة.
+  goods_care: "سلامة البضاعة والتبليغ عن أي كسر في القطع",
+  ...Object.fromEntries([...EMPLOYEE_CRITERIA, ...MANAGER_CRITERIA, ...GM_CRITERIA].map((c) => [`${c.key}`, c.label])),
+};
 
 export const SCALE = [
   { v: 1, label: "ضعيف", cls: "bg-red-500" },

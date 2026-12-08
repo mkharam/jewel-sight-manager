@@ -14,6 +14,7 @@ import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import {
+  SELF_EVAL_ENABLED,
   db, ABSENCE_REASONS, EMPLOYEE_CRITERIA, GM_CRITERIA, MANAGER_CRITERIA, SCALE, addDaysYmd, dayLabel, defaultMonth, halfLabel, halfStart, isYmd, monthLabel,
   prevHalfDay, shiftMonth, weekKey, weekLabel, weekOpen, type Catchup, type EvalStaff, type Kind, type Role,
 } from "@/lib/evaluation";
@@ -149,8 +150,8 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
     : [halfStart(d) !== halfStart(today) ? halfLabel(d) : "", weekKey(d) !== weekKey(today) ? weekLabel(d) : ""].filter(Boolean).join(" · ");
   const periodText = !today ? "" : wholeMonth ? `شهر ${monthLabel(catchup!.month)} كامل` : gm ? `شهر ${monthLabel(curMonth ?? today)}` : isManager ? `يوم ${dayLabel(day, today)}` : weekOpen(day) ? `${halfLabel(day)} · مشرفك: ${weekLabel(day)}` : halfLabel(day);
 
-  // البطاقات حسب الدور: نفسه دايماً، وموظفين فرعه (للمشرف) ولا مشرف فرعه (للموظف).
-  const cards = useMemo<Card_[]>(() => {
+  // البطاقات حسب الدور: موظفين فرعه (للمشرف) ولا مشرف فرعه (للموظف). «قيّم نفسك» موقّفة (SELF_EVAL_ENABLED).
+  const allCards = useMemo<Card_[]>(() => {
     if (!me || !data) return [];
     if (gm) {
       return [{ key: `by_gm:${me.id}`, kind: "by_gm" as Kind, subject: me, title: `تقييم المدير العام لـ ${me.name}`, criteria: GM_CRITERIA, required: true }];
@@ -216,6 +217,7 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
       }),
     ];
   }, [me, data, gm, status.data, monthStatus.data, wholeMonth, day, today, usedHere]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cards = useMemo(() => (SELF_EVAL_ENABLED ? allCards : allCards.filter((c) => c.kind !== "self")), [allCards]);
 
   const entry = (k: string) => entries[k] ?? blank();
   const lastKey = (c: Card_) => `${gm ? gmId : me?.id}|${c.kind}|${c.subject?.id ?? me?.id}`;

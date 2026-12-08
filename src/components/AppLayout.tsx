@@ -3,6 +3,7 @@ import { ArrowRight, House, LogOut, MoreHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import NavMenu from "@/components/NavMenu";
+import HeaderSearch from "@/components/HeaderSearch";
 import { currentPage, navFor, type NavItem, type Role } from "@/lib/nav";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -273,6 +274,7 @@ export default function AppLayout() {
           </div>
 
           <div className="flex items-center gap-1 sm:gap-2">
+            <HeaderSearch sections={sections} />
             <NotificationsBell />
             <div className="hidden sm:block text-left">
               <p className="text-sm font-semibold leading-tight">{profile?.full_name ?? "—"}</p>

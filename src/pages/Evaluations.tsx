@@ -20,7 +20,7 @@ import { BranchesCard, CriteriaCard, Kpis, ResultCard, SelfCompare, TrendCard, W
 import { EvalDetail } from "@/components/evaluations/EvalDetail";
 import type { Detail } from "@/components/evaluations/bits";
 import { businessToday } from "@/lib/dates";
-import { GM_EVAL_ENABLED, db, defaultMonth, isYmd, monthLabel, monthStart, shiftMonth, type EvalStaff, type Evaluation, useIsEvalAdmin } from "@/lib/evaluation";
+import { GM_EVAL_ENABLED, SELF_EVAL_ENABLED, db, defaultMonth, isYmd, monthLabel, monthStart, shiftMonth, type EvalStaff, type Evaluation, useIsEvalAdmin } from "@/lib/evaluation";
 import { buildBoard } from "@/lib/evalBoard";
 
 type Tab = "board" | "record" | "settings";
@@ -132,7 +132,7 @@ export default function Evaluations() {
           </div>
           <section id="ev-result" className="scroll-mt-24"><ResultCard b={b} open={open} /></section>
           <section id="ev-who" className="scroll-mt-24"><WhoEvaluated key={b.month} b={b} open={open} onRecord={() => setTab("record")} /></section>
-          <section id="ev-self" className="scroll-mt-24"><SelfCompare b={b} open={open} /></section>
+          {SELF_EVAL_ENABLED && <section id="ev-self" className="scroll-mt-24"><SelfCompare b={b} open={open} /></section>}
           <div className="grid gap-4 sm:grid-cols-2">
             <section id="ev-branches" className="scroll-mt-24"><BranchesCard b={b} open={open} /></section>
             <section id="ev-criteria" className="scroll-mt-24"><CriteriaCard b={b} open={open} /></section>

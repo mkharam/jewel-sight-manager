@@ -225,11 +225,9 @@ const SECTIONS: { key: string; label: string; intro: string; cols: Col[] }[] = [
     ],
   },
   {
-    key: "discipline", label: "الانضباط", intro: "يسجّل الفاتورة وقت البيع؟ يمسح ولا يعدّل فواتير؟ يبيع بالباركود؟ والمرتجعات والآجل.",
+    key: "discipline", label: "الانضباط", intro: "يسجّل الفاتورة وقت البيع؟ يبيع بالباركود؟ والمرتجعات والآجل.",
     cols: [
       { key: "entryPct", label: "في وقتها", explain: "نسبة فواتيره اللي تسجّلت في أمارسوفت يوم البيع وانطبعت للزبون في دقايق. اللي ما انطبعتش ولا تسجّلت في يوم بعده = تسجّلت بعد ما مشى الزبون (من الورق). تحته كم وحدة تسجّلت بعدين.", get: (m) => m.entryPct, fmt: (m) => (m.entryPct === null ? "—" : `${f(m.entryPct)}%`), sub: (m) => (m.entryLater ? `(${m.entryLater} بعدين)` : null) },
-      { key: "deleted", label: "ممسوحة", explain: "فواتير بيع باسمه انمسحت. تحتها كم وحدة انمسحت بعد ما انطبعت — يعني الزبون خذا الفاتورة وبعدين انمسحت (لازم تكون فاتورة رجوع مش مسح).", get: (m) => m.deleted, fmt: (m) => f(m.deleted), sub: (m) => (m.deletedPrinted ? `(${m.deletedPrinted} بعد الطباعة)` : null), lowerBetter: true },
-      { key: "edited", label: "معدّلة", explain: "فواتير تفتحت وتعدّلت بعد تسجيلها بأكثر من 10 دقايق.", get: (m) => m.edited, fmt: (m) => f(m.edited), lowerBetter: true },
       { key: "untaggedPct", label: "بلا باركود", explain: "نسبة البيع بالكود العام (18K GEN) بدل باركود القطعة. الأقل أحسن، لأن البيع بلا باركود يخرب الجرد.", get: (m) => m.untaggedPct, fmt: (m) => `${f(m.untaggedPct)}%`, lowerBetter: true },
       { key: "returnPct", label: "المرتجعات", explain: "نسبة الفواتير اللي رجعت. الأقل أحسن.", get: (m) => m.returnPct, fmt: (m) => `${f(m.returnPct)}%`, sub: (m) => `(${m.returns})`, lowerBetter: true },
       { key: "creditInv", label: "آجل", explain: "فواتير بالآجل (الزبون ما دفعش كامل). تحتها القيمة بالدينار. للمعلومة — تتابعها في «الديون».", get: (m) => m.creditInv, fmt: (m) => f(m.creditInv), sub: (m) => (m.creditLyd ? f(m.creditLyd) : null), neutral: true },
@@ -480,8 +478,6 @@ export function PersonCard({ r, rank, notes, showEval }: { r: Who; rank: number;
       ]} />
       <StatGrid title="الانضباط" items={[
         { label: "في وقتها", value: pctS(m.entryPct), sub: m.entryLater ? `${m.entryLater} بعدين` : null, tone: m.entryPct === null || m.invoices < 5 ? "" : m.entryPct >= 80 ? "good" : m.entryPct < 50 ? "bad" : "" },
-        { label: "ممسوحة", value: f(m.deleted), sub: m.deletedPrinted ? `${m.deletedPrinted} بعد الطباعة` : null, tone: m.deletedPrinted ? "bad" : "" },
-        { label: "معدّلة", value: f(m.edited), tone: m.edited >= 2 ? "bad" : "" },
         { label: "بلا باركود", value: pctS(m.untaggedPct), tone: m.untaggedPct > 10 ? "bad" : "" },
         { label: "مرتجعات", value: f(m.returns), sub: pctS(m.returnPct), tone: m.returnPct > 10 ? "bad" : "" },
         { label: "آجل", value: f(m.creditInv), sub: m.creditLyd ? `${f(m.creditLyd)} د.ل` : null },

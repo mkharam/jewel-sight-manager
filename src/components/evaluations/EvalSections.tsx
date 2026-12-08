@@ -6,7 +6,7 @@ import { AlertTriangle, ChevronLeft, Copy, MessageCircle, Plus, ShieldAlert, Sta
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { GM_EVAL_ENABLED, dayLabel, grade, monthLabel } from "@/lib/evaluation";
+import { GM_EVAL_ENABLED, SELF_EVAL_ENABLED, dayLabel, grade, monthLabel } from "@/lib/evaluation";
 import { avg, f1, isWhole, per, selfDoneIn, wk, signed1, summaryText, type Board, type Person } from "@/lib/evalBoard";
 import { Badges, Bar, DAY_CLS, EntryBadge, FlagBadge, roleLabel, weekdayOf, type Detail, type OpenFn } from "./bits";
 import { useEntryLagByBranchId } from "@/lib/entryLag";
@@ -58,7 +58,7 @@ export function ResultCard({ b, open }: { b: Board; open: OpenFn }) {
         )}
       </div>
       <p className="mb-2 text-xs leading-relaxed text-muted-foreground">
-        من تقييمهم <b>لبعض</b> بس{GM_EVAL_ENABLED ? " (ومن المدير العام)" : ""} — تقييم الواحد لنفسه <b>ما يدخلش</b>، تلقاه لوحده تحت في «التقييم الذاتي». اضغط على أي اسم للتفاصيل.
+        من تقييمهم <b>لبعض</b> بس{GM_EVAL_ENABLED ? " (ومن المدير العام)" : ""}{SELF_EVAL_ENABLED ? <> — تقييم الواحد لنفسه <b>ما يدخلش</b>، تلقاه لوحده تحت في «التقييم الذاتي».</> : null} اضغط على أي اسم للتفاصيل.
       </p>
       {!b.rated.length
         ? <p className="py-6 text-center text-muted-foreground">ما حد اتقيّم من غيره في هذا الشهر لين توا.</p>

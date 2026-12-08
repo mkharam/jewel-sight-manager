@@ -5,7 +5,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { ChevronLeft } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import {
+import { SELF_EVAL_ENABLED,
   ALL_CRITERIA, EMPLOYEE_CRITERIA, GM_CRITERIA, MANAGER_CRITERIA, KIND_LABEL, dayLabel, grade, monthLabel, shiftMonth,
   type EvalStaff, type Evaluation,
 } from "@/lib/evaluation";
@@ -81,12 +81,13 @@ function PersonDetail({ p, b, open, nameOf }: { p: Person; b: Board; open: OpenF
       {p.flag && <FlagBanner flag={p.flag} />}
       {p.final == null && p.whyNot && !p.flag && <p className="rounded-lg bg-muted p-2 text-sm">ما عندهش درجة لين توا: {p.whyNot}.</p>}
 
-      <div className="grid grid-cols-3 gap-2 text-center">
+      <div className={`grid ${SELF_EVAL_ENABLED ? "grid-cols-3" : "grid-cols-1"} gap-2 text-center`}>
         <Card className="p-2">
           <div className="text-[11px] text-muted-foreground">الدرجة (من {who})</div>
           <div className={`text-2xl font-bold ${g.text}`}>{f1(p.final)}</div>
           <div className="text-[11px]">{g.label}</div>
         </Card>
+{SELF_EVAL_ENABLED && <>
         <Card className="p-2">
           <div className="text-[11px] text-muted-foreground">قيّم نفسه</div>
           <div className={`text-2xl font-bold ${p.selfAll5 ? "text-red-600" : ""}`}>{f1(p.self)}</div>
@@ -97,6 +98,7 @@ function PersonDetail({ p, b, open, nameOf }: { p: Person; b: Board; open: OpenF
           <div dir="ltr" className={`text-2xl font-bold ${gap == null ? "" : gap >= 1 ? "text-red-600" : gap >= 0.5 ? "text-amber-600" : ""}`}>{gap == null ? "—" : signed1(gap)}</div>
           <div className="text-[11px] text-muted-foreground">نفسه − غيره</div>
         </Card>
+        </>}
       </div>
       <p className="text-xs text-muted-foreground">{howRated(p)}{p.prev != null ? ` · الشهر اللي فات ${f1(p.prev)}` : ""}</p>
 
@@ -203,7 +205,7 @@ function WholeMonthBlock({ p, b, nameOf }: { p: Person; b: Board; nameOf: (id: s
     for (const t of p.team) if (!gave.some((e) => e.subject_id === t.id)) missing.push(`ما قيّمش ${t.name}`);
   } else if (p.manager && !got.some((e) => e.kind === "by_manager")) missing.push(`مشرفه ${p.manager.name} ما قيّمهوش`);
   if (p.manager && p.role !== "manager" && !gave.some((e) => e.kind === "of_manager")) missing.push(`ما قيّمش مشرفه ${p.manager.name}`);
-  if (!self) missing.push("ما قيّمش نفسه");
+  if (SELF_EVAL_ENABLED && !self) missing.push("ما قيّمش نفسه");
   const row = (e: Evaluation, label: string) => (
     <div key={e.id}>
       <button type="button" onClick={() => setExp(exp === e.id ? null : e.id)} className="flex w-full items-center justify-between gap-2 py-1 text-right text-sm active:bg-muted/40">
@@ -426,10 +428,10 @@ function BranchDetail({ br, b, open }: { br: Branch; b: Board; open: OpenFn }) {
   return (
     <div className="space-y-4">
       <Title title={br.name} sub={monthLabel(b.month)} />
-      <div className="grid grid-cols-3 gap-2 text-center">
+      <div className={`grid ${SELF_EVAL_ENABLED ? "grid-cols-3" : "grid-cols-2"} gap-2 text-center`}>
         <Card className="p-2"><div className="text-[11px] text-muted-foreground">متوسط الفرع</div><div className={`text-2xl font-bold ${g.text}`}>{f1(br.avg)}</div><div className="text-[11px]">{g.label}</div></Card>
         <Card className="p-2"><div className="text-[11px] text-muted-foreground">اتقيّموا</div><div className="text-2xl font-bold">{br.rated}/{br.people.length}</div></Card>
-        <Card className="p-2"><div className="text-[11px] text-muted-foreground">قيّموا نفسهم</div><div className="text-2xl font-bold text-muted-foreground">{f1(self)}</div><div className="text-[11px] text-muted-foreground">للمقارنة</div></Card>
+{SELF_EVAL_ENABLED && <Card className="p-2"><div className="text-[11px] text-muted-foreground">قيّموا نفسهم</div><div className="text-2xl font-bold text-muted-foreground">{f1(self)}</div><div className="text-[11px] text-muted-foreground">للمقارنة</div></Card>}
       </div>
       {br.managers.length > 0 && (
         <Card className="p-3">

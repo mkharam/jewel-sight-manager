@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { buildBoard, selfDoneIn, summaryText } from "@/lib/evalBoard";
 import type { EvalStaff, Evaluation } from "@/lib/evaluation";
+import { EVAL_FLAGS } from "@/lib/evaluation";
+// حسبة التقييم الذاتي تقعد مجرّبة (موقّفة في البرنامج — SELF_EVAL_ENABLED)؛ اختبار «موقّف» في الآخر.
+EVAL_FLAGS.self = true;
 
 const B1 = "b1";
 const staff: EvalStaff[] = [
@@ -159,5 +162,22 @@ describe("تقييم الشهر كامل", () => {
   it("التقييم الذاتي على الشهر يحسب للنصين", () => {
     expect(b.halves.every((h) => selfDoneIn(p("e1"), h.key))).toBe(true);
     expect(b.halves.some((h) => selfDoneIn(p("e2"), h.key))).toBe(false);
+  });
+});
+
+describe("التقييم الذاتي موقّف — يقيّموا بعض بس", () => {
+  it("تقييم الواحد لنفسه ما يبانش ولا يعطي علامة، والدرجة من غيره بس", () => {
+    EVAL_FLAGS.self = false;
+    try {
+      const b = buildBoard(staff, evals, "2026-11-01", "2026-11-03");
+      for (const p of b.people) {
+        expect(p.selfs).toEqual([]);
+        expect(p.self).toBeNull();
+        expect(p.selfAll5).toBe(false);
+      }
+      expect(b.all5).toEqual([]);
+    } finally {
+      EVAL_FLAGS.self = true;
+    }
   });
 });

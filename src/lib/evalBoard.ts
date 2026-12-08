@@ -4,7 +4,7 @@
 // للمقارنة، وعليه علامة لو عطى نفسه 5 في كل البنود (حمرا لو اللي يقيّموه عطوه أقل بوضوح).
 // والمشرف: التزامه بالتقييم اليومي لموظفينه (كم يوم قيّمهم كاملين وكم فوّت)، وعلامة 📱 لو تقييم
 // موظفينه ليه اتبعت من نفس التليفون اللي يقيّم منه هو (ممكن هو اللي عبّاه ولا شافه).
-import { weekKey, ALL_CRITERIA, addDaysYmd, grade, monthLabel, shiftMonth, ymd, type EvalStaff, type Evaluation } from "@/lib/evaluation";
+import { EVAL_FLAGS, weekKey, ALL_CRITERIA, addDaysYmd, grade, monthLabel, shiftMonth, ymd, type EvalStaff, type Evaluation } from "@/lib/evaluation";
 
 export const avg = (xs: (number | null | undefined)[]) => {
   const v = xs.filter((x): x is number => x != null).map(Number);
@@ -204,7 +204,7 @@ export function buildBoard(staff: EvalStaff[], evals: Evaluation[], month: strin
     s.branch_id == null ? [] : active.filter((t) => t.role !== "manager" && t.branch_id === s.branch_id && t.id !== s.id);
 
   const scoreOf = (s: EvalStaff, m: string) => {
-    const es = inMonth(m).filter((e) => e.subject_id === s.id);
+    const es = inMonth(m).filter((e) => e.subject_id === s.id && (EVAL_FLAGS.self || e.kind !== "self"));
     // الدرجة: التقييم على الشهر كامل ياخذ مكان اليومي/الأسبوعي/النص من نفس اللي قيّم.
     const counted = supersede(es);
     const others = counted.filter((e) => e.kind !== "self" && !e.absent && e.overall != null);
