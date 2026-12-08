@@ -23,24 +23,25 @@ const EntryLag = lazy(() => import("@/components/amarsoft/EntryLag"));
 const WhatsAppReplies = lazy(() => import("@/components/team/WhatsAppReplies"));
 const LateEntryNote = lazy(() => import("@/components/amarsoft/EntryLag").then((m) => ({ default: m.LateEntryNote })));
 
+// الأساسي قدام (اليوم، الفروع، الفواتير، المقارنة)؛ الباقي تحت «أكثر» باش الشريط يقعد خفيف.
 const TABS: PageTab[] = [
   { key: "today", label: "اليوم", render: () => <><LateEntryNote /><DailySummary /></>,
     hint: "شن صار اليوم في كل المحلات: المبيعات، كل فاتورة، الولاء، الإقفال، ونشاط الموظفين." },
+  { key: "branches", label: "الفروع", render: () => <Branches />,
+    hint: "اضغط على فرع: أرقامه، وتدوّر في فواتيره بالرقم ولا الزبون ولا الباركود ولا الوزن، وموظفينه." },
+  { key: "invoices", label: "الفواتير", render: () => <PosSales key="invoices" embedded />,
+    hint: "كل فواتير البيع — دوّر برقم الفاتورة ولا اسم الزبون ولا الباركود ولا الوزن." },
   { key: "overview", label: "المقارنة", render: () => <AmarsoftReports />,
     hint: "كل الفروع مقارنة بالفترة اللي قبلها، والتنبيهات، والمبيعات يوم بيوم." },
-  { key: "ranking", label: "ترتيب الفروع", render: () => <BranchStaffBoard />,
+  { key: "ranking", label: "ترتيب الفروع", more: true, render: () => <BranchStaffBoard />,
     hint: "كل فرع بنقاطه وأرقامه وتحته موظفينه بنقاطهم — رتّب بالنقاط ولا الوزن ولا السعر ولا أي حاجة." },
-  { key: "branches", label: "كل فرع", render: () => <Branches />,
-    hint: "اضغط على فرع تفتح صفحته: مبيعاته، موظفينه وتقييمهم، مخزونه، وفواتيره." },
-  { key: "invoices", label: "الفواتير", render: () => <PosSales key="invoices" embedded />,
-    hint: "كل فواتير البيع — دوّر برقم الفاتورة ولا اسم الزبون ولا الباركود." },
-  { key: "log", label: "الممسوح والمعدّل", render: () => <PosSales key="log" embedded />,
+  { key: "log", label: "الممسوح والمعدّل", more: true, render: () => <PosSales key="log" embedded />,
     hint: "الفواتير اللي انمسحت ولا تعدّلت بعد ما تسجلت." },
-  { key: "entry", label: "التسجيل", render: () => <EntryLag />,
+  { key: "entry", label: "التسجيل", more: true, render: () => <EntryLag />,
     hint: "كل فرع: قداش من فواتيره تسجّلت في أمارسوفت وقت البيع، وقداش تسجّلت بعدين من الورق." },
-  { key: "replies", label: "سرعة الرد", render: () => <WhatsAppReplies />,
+  { key: "replies", label: "سرعة الرد", more: true, render: () => <WhatsAppReplies />,
     hint: "قروب الواتساب: كل فرع وكل موظف كم طلب رد عليه وفي كم دقيقة — ارفع ملف «تصدير الدردشة»." },
-  { key: "appsales", label: "البيع من التطبيق", render: () => <Sales />,
+  { key: "appsales", label: "البيع من التطبيق", more: true, render: () => <Sales />,
     hint: "المبيعات المسجّلة من داخل التطبيق (زر «بيع» في صفحة القطعة)." },
 ];
 

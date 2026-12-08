@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { sb, periodDays, daysToRange, formatLD, formatTripoli, tripoliToday, type Period } from "@/lib/amarsoft";
+import { weightRange } from "@/lib/weightRange";
 
 type Item = {
   code?: string; tag?: string; desc?: string; pcs?: number; grams?: number; pure_grams?: number; purity?: number;
@@ -61,19 +62,27 @@ const CHIPS: { key: Period; label: string }[] = [
   { key: "week", label: "هذا الأسبوع" }, { key: "month", label: "هذا الشهر" },
 ];
 
-/** embedded: داخل صفحة «أمارسوفت» — الخانات (الفواتير / الممسوح والمعدّل) فوق في الصفحة نفسها. */
-export default function PosSales({ embedded = false }: { embedded?: boolean } = {}) {
+/**
+ * embedded: داخل صفحة «المحلات» — الخانات (الفواتير / الممسوح والمعدّل) فوق في الصفحة نفسها.
+ * fixedBranch + range: داخل صفحة الفرع — بحث خفيف (رقم، زبون، باركود، وزن) في فواتير الفرع بس، بلا الفلاتر والملخّص.
+ */
+export default function PosSales({ embedded = false, fixedBranch, range }: { embedded?: boolean; fixedBranch?: string; range?: { from: string; to: string } } = {}) {
+  const compact = !!fixedBranch;
   const today = tripoliToday();
   // ?q= من صفحات أخرى (المخزون، العملاء): ابحث في كل التاريخ بدل اليوم فقط.
   const [params] = useSearchParams();
   const initialQ = params.get("q") ?? "";
   // ?sman=<branch>|<code> من لوحة المتصدرين: فواتير بائع واحد لهذا الشهر.
   const initialSman = params.get("sman") ?? ALL;
-  const [from, setFrom] = useState(initialQ ? "2024-01-01" : initialSman !== ALL ? periodDays("month").from : today);
-  const [to, setTo] = useState(today);
-  const [branch, setBranch] = useState(params.get("branch") ?? ALL);
-  const [sman, setSman] = useState(initialSman);
-  const [search, setSearch] = useState(initialQ);
+  const [from0, setFrom] = useState(initialQ ? "2024-01-01" : initialSman !== ALL ? periodDays("month").from : today);
+  const [to0, setTo] = useState(today);
+  const from = range?.from ?? from0, to = range?.to ?? to0;
+  const [branch0, setBranch] = useState(params.get("branch") ?? ALL);
+  const branch = fixedBranch ?? branch0;
+  const [sman, setSman] = useState(compact ? ALL : initialSman);
+  const [search, setSearch] = useState(compact ? "" : initialQ);
+  const [weight, setWeight] = useState("");
+  const wr = weightRange(weight);
   const [tab, setTab] = useState<"invoices" | "log">(params.get("tab") === "log" ? "log" : "invoices");
   const [open, setOpen] = useState<Invoice | null>(null);
   const [smenOpen, setSmenOpen] = useState(false);
@@ -129,7 +138,10 @@ export default function PosSales({ embedded = false }: { embedded?: boolean } = 
   const applyFilters = (q: any) => {
     // لو فيه بحث: ندوّروا في كل الفواتير من البداية — التاريخ ما يحدّش البحث.
     q = q.eq("is_deleted", false);
-    if (!search.trim()) { const { start, end } = daysToRange(from, to); q = q.gte("sold_at", start).lt("sold_at", end); }
+    // بحث ولا وزن: في كل الفواتير من البداية (الزبون يرجع بعد شهور) — التاريخ ما يحدّش.
+    if (!search.trim() && !wr) { const { start, end } = daysToRange(from, to); q = q.gte("sold_at", start).lt("sold_at", end); }
+    // الوزن الكلي للفاتورة (details.grams رقم في json) بين min و max.
+    if (wr) q = q.gte("details->grams", wr.min).lte("details->grams", wr.max);
     if (branch !== ALL) q = q.eq("branch_code", branch);
     if (sman === NONE) q = q.is("sman", null);
     else if (sman !== ALL) { const [bc, s] = sman.split("|"); q = q.eq("branch_code", bc).eq("sman", s); }
@@ -142,7 +154,7 @@ export default function PosSales({ embedded = false }: { embedded?: boolean } = 
     }
     return q;
   };
-  const filterKey = [from, to, branch, sman, search.trim()];
+  const filterKey = [from, to, branch, sman, search.trim(), wr?.min ?? null, wr?.max ?? null];
 
   const list = useInfiniteQuery({
     queryKey: ["amarsoft-invoices", ...filterKey],
@@ -159,6 +171,7 @@ export default function PosSales({ embedded = false }: { embedded?: boolean } = 
   // ملخّص النطاق كاملاً (أعمدة خفيفة فقط، بدفعات من 1000)
   const summary = useQuery({
     queryKey: ["amarsoft-summary", ...filterKey],
+    enabled: !compact,
     queryFn: async () => {
       let total = 0, sales = 0, returns = 0, noSman = 0, n = 0;
       for (let off = 0; ; off += 1000) {
@@ -180,8 +193,8 @@ export default function PosSales({ embedded = false }: { embedded?: boolean } = 
   const activeChip = CHIPS.find((c) => { const r = periodDays(c.key); return r.from === from && r.to === to; })?.key;
 
   return (
-    <div className="max-w-3xl mx-auto space-y-4">
-      <div className="flex items-start justify-between gap-2 flex-wrap">
+    <div className={compact ? "space-y-2" : "max-w-3xl mx-auto space-y-4"}>
+      {!compact && <div className="flex items-start justify-between gap-2 flex-wrap">
         <div>
           <h1 className="hub-title text-2xl font-bold flex items-center gap-2"><Receipt className="size-6 text-primary" />مبيعات أمارسوفت</h1>
           <p className={`text-xs mt-1 flex items-center gap-1 ${stale ? "text-amber-600" : "text-muted-foreground"}`}>
@@ -190,24 +203,15 @@ export default function PosSales({ embedded = false }: { embedded?: boolean } = 
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => setSmenOpen(true)}><Users className="size-4 ml-1" />البائعون</Button>
-      </div>
+      </div>}
 
-      {!embedded && (
+      {!embedded && !compact && (
         <div className="grid grid-cols-2 gap-1.5">
           {TABS.map((t) => (
             <Button key={t.key} size="lg" variant={tab === t.key ? "default" : "outline"} onClick={() => setTab(t.key)} className="text-base">{t.label}</Button>
           ))}
         </div>
       )}
-
-      {/* الفروع قابلة للضغط: صفحة الفرع فيها مبيعاته ومخزونه وموظفوه والممسوح والمعدّل. */}
-      <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {branchMap.data?.map((b) => (
-          <Link key={b.code} to={`/branches/${b.code}`} className="shrink-0 rounded-full border border-primary/40 px-3 py-1.5 text-sm font-semibold text-primary">
-            {branchName(b.code)} ←
-          </Link>
-        ))}
-      </div>
 
       {tab === "log" ? (
         <div className="space-y-4">
@@ -218,23 +222,24 @@ export default function PosSales({ embedded = false }: { embedded?: boolean } = 
           </details>
         </div>
       ) : (<>
-      <div className="flex gap-2 flex-wrap">
+      {!compact && <div className="flex gap-2 flex-wrap">
         {CHIPS.map((c) => (
           <Button key={c.key} size="sm" variant={activeChip === c.key ? "default" : "outline"} onClick={() => pick(c.key)}>{c.label}</Button>
         ))}
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <Input type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
-        <Input type="date" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} />
+      </div>}
+      <div className="grid grid-cols-3 gap-2">
+        {!compact && <>
+        <Input type="date" className="col-span-3 sm:col-span-1" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+        <Input type="date" className="col-span-3 sm:col-span-1" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} />
         <Select value={branch} onValueChange={(v) => { setBranch(v); setSman(ALL); }}>
-          <SelectTrigger><SelectValue placeholder="الفرع" /></SelectTrigger>
+          <SelectTrigger className="col-span-3 sm:col-span-1"><SelectValue placeholder="الفرع" /></SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL}>كل الفروع</SelectItem>
             {branchMap.data?.map((b) => <SelectItem key={b.code} value={b.code}>{branchName(b.code)}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={sman} onValueChange={setSman}>
-          <SelectTrigger><SelectValue placeholder="البائع" /></SelectTrigger>
+          <SelectTrigger className="col-span-3 sm:col-span-1"><SelectValue placeholder="البائع" /></SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL}>كل البائعين</SelectItem>
             <SelectItem value={NONE}>بدون بائع</SelectItem>
@@ -245,23 +250,29 @@ export default function PosSales({ embedded = false }: { embedded?: boolean } = 
             ))}
           </SelectContent>
         </Select>
-        <Input className="col-span-2" placeholder="بحث: رقم الفاتورة، رقم القطعة، اسم الزبون أو هاتفه" value={search} onChange={(e) => setSearch(e.target.value)} />
-        {!!search.trim() && <p className="col-span-2 text-xs text-muted-foreground">البحث في كل الفواتير من البداية — التاريخ ما يأثرش. امسح البحث باش ترجع للفترة.</p>}
+        </>}
+        <Input className="col-span-2" placeholder="رقم، باركود، زبون، هاتف" aria-label="بحث في الفواتير" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input inputMode="decimal" dir="ltr" placeholder="الوزن جم" aria-label="الوزن بالجرام" value={weight} onChange={(e) => setWeight(e.target.value)} />
+        {(!!search.trim() || wr) && (
+          <p className="col-span-3 text-xs text-muted-foreground">
+            {wr ? `فواتير وزنها من ${wr.min} لـ ${wr.max} جم · ` : ""}في كل الفواتير من البداية — امسح البحث باش ترجع للفترة.
+          </p>
+        )}
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      {!compact && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <Stat label="صافي المبيعات" value={summary.data ? formatLD(summary.data.total) : "…"} />
         <Stat label="عدد المبيعات" value={summary.data?.sales ?? "…"} />
         <Stat label="المرتجعات" value={summary.data?.returns ?? "…"} />
         <Stat label="بدون بائع" value={summary.data ? `${summary.data.noSmanPct}%` : "…"} />
-      </div>
+      </div>}
 
       {list.isLoading ? (
         <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>
       ) : list.error ? (
         <Card className="p-6 text-center text-sm text-destructive">تعذّر تحميل الفواتير: {(list.error as Error).message}</Card>
       ) : !rows.length ? (
-        <Card className="p-6 text-center text-sm text-muted-foreground">لا توجد فواتير في هذه الفترة.</Card>
+        <Card className="p-6 text-center text-sm text-muted-foreground">{search.trim() || wr ? "ما لقيناش فاتورة بالبحث هذا." : "ما فيش فواتير في الفترة هذي."}</Card>
       ) : (
         <div className="space-y-2">
           {rows.map((r) => (
@@ -273,7 +284,7 @@ export default function PosSales({ embedded = false }: { embedded?: boolean } = 
                     {r.kind === "return" && <Badge variant="destructive" className="text-[10px]">مرتجع</Badge>}
                   </div>
                   <div className="text-xs text-muted-foreground truncate">
-                    {branchName(r.branch_code)} · {r.invoice_date} {r.invoice_time ?? ""} · {smanName(r.branch_code, r.sman)}
+                    {compact ? "" : `${branchName(r.branch_code)} · `}{r.invoice_date} {r.invoice_time ?? ""} · {smanName(r.branch_code, r.sman)}
                   </div>
                   <div className="text-xs text-muted-foreground truncate">
                     {[r.details?.customer, grams(r.details?.grams ?? r.items?.reduce((s, it) => s + Number(it.grams ?? 0), 0)),

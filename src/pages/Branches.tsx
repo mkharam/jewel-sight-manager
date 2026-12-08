@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import InvoiceChanges from "@/components/amarsoft/InvoiceChanges";
+import PosSales from "@/pages/PosSales";
 import { BranchCard } from "@/components/team/TeamCompare";
 import { useTeamBlocks } from "@/components/team/teamBlocks";
 import { monthLabel } from "@/lib/evaluation";
@@ -60,6 +61,9 @@ function useOverview(period: Sel) {
 function PeriodTabs({ period, setPeriod }: { period: Sel; setPeriod: (p: Sel) => void }) {
   const day = dayOf(period);
   const today = tripoliToday();
+  // الشهور (12 زر) تبان لما تضغط «شهر…» بس — ولا لو شهر معيّن هو المختار.
+  const monthSel = String(period).startsWith("m:");
+  const [months, setMonths] = useState(monthSel);
   return (
     <div className="space-y-2">
       <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -69,8 +73,9 @@ function PeriodTabs({ period, setPeriod }: { period: Sel; setPeriod: (p: Sel) =>
         <Button size="sm" variant={day ? "default" : "outline"} onClick={() => setPeriod(`day:${day ?? shiftDay(today, -1)}`)} className="shrink-0 rounded-full gap-1">
           <CalendarDays className="size-4" />يوم…
         </Button>
+        <Button size="sm" variant={monthSel ? "default" : "outline"} onClick={() => setMonths((v) => !v)} className="shrink-0 rounded-full">شهر…</Button>
       </div>
-      <MonthPicker value={period} onChange={setPeriod} />
+      {(months || monthSel) && <MonthPicker value={period} onChange={(p) => { setPeriod(p); setMonths(false); }} />}
       {day && (
         <Card className="p-2 space-y-1.5">
           <div className="flex items-center gap-1.5">
@@ -141,6 +146,22 @@ function BranchList() {
   );
 }
 
+/** قسم يتفتح بضغطة (مقفول من الأول) — باش الصفحة تقعد خفيفة. note: سطر صغير يبان حتى وهو مقفول. */
+function Fold({ title, note, bad, children }: { title: string; note?: string; bad?: boolean; children: React.ReactNode }) {
+  return (
+    <details className="group rounded-xl border bg-card">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-3 font-bold [&::-webkit-details-marker]:hidden">
+        <span>{title}</span>
+        <span className="flex items-center gap-2">
+          {note && <span className={`text-xs font-normal ${bad ? "text-destructive" : "text-muted-foreground"}`}>{note}</span>}
+          <ChevronLeft className="size-4 text-muted-foreground transition-transform group-open:-rotate-90" />
+        </span>
+      </summary>
+      <div className="space-y-1 px-3 pb-3">{children}</div>
+    </details>
+  );
+}
+
 function Stat({ label, value, tone }: { label: string; value: React.ReactNode; tone?: "bad" | "good" }) {
   return (
     <Card className="p-3">
@@ -196,41 +217,35 @@ function BranchDetail({ code }: { code: string }) {
           {!o ? (
             <Card className="p-4 text-center text-sm text-muted-foreground">ما فيش مبيعات لهذا الفرع في الفترة هذي.</Card>
           ) : (
+          <>
+          {/* الأساسي بس قدام؛ الباقي تحت «كل الأرقام». */}
           <div className="grid grid-cols-2 gap-2">
             <Stat label="المبيعات" value={formatLD(o.sales_dirhams)} tone="good" />
             <Stat label="الوزن المباع" value={formatGrams(o.grams)} />
             <Stat label="الفواتير" value={`${o.invoices}${o.returns ? ` (+${o.returns} مرتجع)` : ""}`} />
             <Stat label="متوسط سعر الغرام" value={`${n0(perGram(o))} د.ل`} />
-            <Stat label="المصنعية المحصّلة" value={formatLD(o.making_dirhams)} />
-            <Stat label="تكلفة المصنعية (المورّد)" value={formatLD(o.making_cost_dirhams)} />
-            <Stat label="المخزون الآن" value={`${n0(Number(o.stock_pieces))} قطعة · ${formatGrams(o.stock_grams)}`} />
-            <Stat label="زبائن اشتروا" value={n0(Number(o.customers))} />
-            <Stat label="ممسوحة" value={o.deleted} tone={Number(o.deleted) ? "bad" : undefined} />
-            <Stat label="فُتحت للتعديل" value={o.edited} />
           </div>
+          <Fold title="كل الأرقام" note={Number(o.deleted) ? `${o.deleted} ممسوحة` : undefined} bad={!!Number(o.deleted)}>
+            <div className="grid grid-cols-2 gap-2">
+              <Stat label="المصنعية المحصّلة" value={formatLD(o.making_dirhams)} />
+              <Stat label="تكلفة المصنعية (المورّد)" value={formatLD(o.making_cost_dirhams)} />
+              <Stat label="المخزون الآن" value={`${n0(Number(o.stock_pieces))} قطعة · ${formatGrams(o.stock_grams)}`} />
+              <Stat label="زبائن اشتروا" value={n0(Number(o.customers))} />
+              <Stat label="ممسوحة" value={o.deleted} tone={Number(o.deleted) ? "bad" : undefined} />
+              <Stat label="فُتحت للتعديل" value={o.edited} />
+            </div>
+          </Fold>
+          </>
           )}
 
-          <div className="grid grid-cols-2 gap-2">
-            <Button asChild size="lg" variant="outline" className="h-14 text-base"><Link to={`/shops?tab=invoices&branch=${code}`}>فواتير الفرع</Link></Button>
-            <Button asChild size="lg" variant="outline" className="h-14 text-base"><Link to={`/stock?tab=amarsoft&branch=${code}`}>مخزون الفرع</Link></Button>
-          </div>
-
-          {!!extra.data?.days.length && (
-            <Card className="p-3">
-              <h2 className="font-bold mb-2">المبيعات يوماً بيوم</h2>
-              <div className="space-y-1">
-                {[...extra.data.days].reverse().slice(0, 31).map((d) => (
-                  <div key={d.day} className="flex items-center gap-2 text-xs">
-                    <span className="w-16 shrink-0 text-muted-foreground" dir="ltr">{d.day.slice(5)}</span>
-                    <div className="flex-1 h-4 bg-muted rounded overflow-hidden">
-                      <div className="h-full bg-primary/80" style={{ width: `${Math.round((Number(d.sales_dirhams) / maxDay) * 100)}%` }} />
-                    </div>
-                    <span className="w-24 shrink-0 text-left">{formatLD(d.sales_dirhams)}</span>
-                  </div>
-                ))}
-              </div>
-            </Card>
-          )}
+          {/* فواتير الفرع: تدوّر وانت في الصفحة — رقم، زبون، باركود، ولا الوزن. */}
+          <Card className="space-y-2 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-bold">فواتير الفرع</h2>
+              <Link to={`/stock?tab=amarsoft&branch=${code}`} className="text-xs font-semibold text-primary">مخزون الفرع ←</Link>
+            </div>
+            <PosSales fixedBranch={code} range={{ from, to }} />
+          </Card>
 
           {/* الموظفين: كل واحد بمبيعاته وربحه فوق الذهب وتسجيله للزبون وتقييمه — الضغط يفتح تفاصيله. */}
           {block ? (
@@ -252,21 +267,35 @@ function BranchDetail({ code }: { code: string }) {
             </Card>
           )}
 
+          {!!extra.data?.days.length && (
+            <Fold title="المبيعات يوم بيوم">
+              <div className="space-y-1">
+                {[...extra.data.days].reverse().slice(0, 31).map((d) => (
+                  <div key={d.day} className="flex items-center gap-2 text-xs">
+                    <span className="w-16 shrink-0 text-muted-foreground" dir="ltr">{d.day.slice(5)}</span>
+                    <div className="flex-1 h-4 bg-muted rounded overflow-hidden">
+                      <div className="h-full bg-primary/80" style={{ width: `${Math.round((Number(d.sales_dirhams) / maxDay) * 100)}%` }} />
+                    </div>
+                    <span className="w-24 shrink-0 text-left">{formatLD(d.sales_dirhams)}</span>
+                  </div>
+                ))}
+              </div>
+            </Fold>
+          )}
+
           {!!extra.data?.stock.length && (
-            <Card className="p-3">
-              <h2 className="font-bold mb-2">المخزون حسب العيار</h2>
+            <Fold title="المخزون حسب العيار">
               {extra.data.stock.map((s) => (
                 <div key={s.karat ?? "?"} className="flex justify-between py-1 text-sm">
                   <span>عيار {s.karat ?? "?"}</span><span>{n0(Number(s.pieces))} قطعة · {formatGrams(s.grams)}</span>
                 </div>
               ))}
-            </Card>
+            </Fold>
           )}
 
-          <div>
-            <h2 className="font-bold mb-2">الممسوح والمعدّل</h2>
+          <Fold title="الممسوح والمعدّل" note={o && (Number(o.deleted) || Number(o.edited)) ? `${o.deleted} ممسوحة · ${o.edited} تعدّلت` : undefined} bad={!!Number(o?.deleted)}>
             <InvoiceChanges branch={code} compact />
-          </div>
+          </Fold>
         </>
       )}
     </div>
