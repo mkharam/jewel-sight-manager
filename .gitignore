@@ -23,7 +23,8 @@ dist-ssr
 *.sln
 *.sw?
 
-.claude/
+.claude/*
+!.claude/skills/
 supabase/.temp/
 
 # ملفات اختبار مؤقتة (تحوي رموز جلسات)
