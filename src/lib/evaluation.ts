@@ -36,7 +36,6 @@ export const EVAL_FLAGS = { self: SELF_EVAL_ENABLED };
 /** بنود تقييم الموظف (يقيّمها المشرف). الفواتير في وقتها/الممسوحة/المعدّلة مش هنا — تبان في الفواتير والأرقام. */
 export const EMPLOYEE_CRITERIA = [
   { key: "attendance", label: "الالتزام بالدوام والمواعيد" },
-  { key: "appearance", label: "الانضباط والسلوك" },
   { key: "customers", label: "التعامل مع الزبائن" },
   { key: "ask_phone", label: "يسأل الزبون على رقمه" },
   { key: "sales", label: "البيع والمبادرة" },
@@ -45,6 +44,7 @@ export const EMPLOYEE_CRITERIA = [
   { key: "display", label: "ترتيب الفترينة والعروض" },
   { key: "uniform", label: "الالتزام بالزي" },
   { key: "teamwork", label: "التعاون مع الزملاء" },
+  { key: "whatsapp", label: "الرد في قروب الواتساب" },
   { key: "system", label: "الاهتمام بالمنظومة وتسجيل اسم ورقم الزبون" },
   { key: "loyalty", label: "يعرض بطاقة الولاء على كل زبون" },
 ] as const;
@@ -58,7 +58,6 @@ export const MANAGER_CRITERIA = [
   { key: "stock", label: "ضبط البضاعة والجرد" },
   { key: "uniform", label: "الالتزام بالزي" },
   { key: "reporting", label: "التواصل مع الإدارة" },
-  { key: "whatsapp", label: "الرد في قروب الواتساب" },
   { key: "system", label: "الاهتمام بالمنظومة وتسجيل اسم ورقم الزبون" },
   { key: "loyalty", label: "يتابع إن فريقه يعرض بطاقة الولاء على كل زبون" },
 ] as const;
@@ -81,6 +80,7 @@ export const GM_CRITERIA = [
 export const ALL_CRITERIA: Record<string, string> = {
   // بنود اتشالت — أسماءها تقعد للتقييمات القديمة.
   goods_care: "سلامة البضاعة والتبليغ عن أي كسر في القطع",
+  appearance: "المظهر والانضباط",
   ...Object.fromEntries([...EMPLOYEE_CRITERIA, ...MANAGER_CRITERIA, ...GM_CRITERIA].map((c) => [`${c.key}`, c.label])),
 };
 
