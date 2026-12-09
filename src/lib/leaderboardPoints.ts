@@ -1,9 +1,10 @@
 // نقاط «المتصدرون» = نقاط «أحسن موظف» في الجوايز (employeeScorer — نفس الحسبة بالضبط): 65% الجودة (سجّل الزبون،
-// بطاقة الولاء، نسبة الزباين اللي رجعوا، الفاتورة في وقتها) + 10% عدد الفواتير + 10% الوزن + 5% كم زبون رجع
-// + 5% كم زبون جديد + 5% قطع قديمة — كل بند قدام الأحسن بين الموظفين. الفرق الوحيد: تقييم المشرف ما يدخلش هنا
-// (يبان في الاجتماع بس). المشرفين لحالهم (بيناتهم) زي الجوايز. لكل بند كم نقطة ضاعت عليه («اللي منزّله»).
+// بطاقة الولاء، الفاتورة في وقتها) + 10% عدد الفواتير + 10% الوزن + 5% كم زبون رجع + 5% كم زبون جديد + 5% قطع
+// قديمة — كل بند قدام الأحسن بين الموظفين. الفرق الوحيد: تقييم المشرف ما يدخلش هنا (يبان في الاجتماع بس).
+// المشرفين لحالهم (بيناتهم) زي الجوايز. لكل بند كم نقطة ضاعت عليه («ضعفه»).
+// الوزن للموظفين بالكلام بس، بلا جرامات: «أكثر واحد في الوزن» ولا «أقل من فلان في الوزن».
 import {
-  MIN_INV, computeAwards, employeeRaces, employeeScorer, everyone, improvements, thanksList,
+  INV_AWARD_MIN, MIN_INV, computeAwards, employeeRaces, employeeScorer, everyone, improvements, thanksList,
   type Award, type AwardBranch, type AwardPerson, type EmpPart, type EmpPartKey, type RaceKey,
 } from "@/lib/awards";
 
@@ -17,10 +18,13 @@ export type ShowPart = { key: EmpPartKey; label: string; text: string; lost: num
 export type BoardItem = QualityRow & { id: string; score: number | null; parts: ShowPart[]; weakest: ShowPart[] };
 
 export const PART_LABEL: Record<EmpPartKey, string> = {
-  rec: "📝 سجّل الزبون (اسم ورقم)", cards: "💳 بطاقة الولاء", retRate: "🔁 نسبة الزباين اللي رجعوا", onTime: "⏱️ الفاتورة في وقتها",
-  eval: "⭐ تقييم المشرف", invoices: "🧾 عدد الفواتير", grams: "⚖️ الوزن", returners: "👥 كم زبون رجعله", new: "🆕 زباين جدد",
+  rec: "📝 سجّل الزبون (اسم ورقم)", cards: "💳 بطاقة الولاء", onTime: "⏱️ الفاتورة في وقتها",
+  eval: "⭐ تقييم المشرف", invoices: "🧾 عدد الفواتير", grams: "⚖️ الوزن", returners: "👥 زباين رجعوله", new: "🆕 زباين جدد",
   old: "📦 قطع قديمة (أكثر من سنة)",
 };
+
+const idOf = (r: { branch_code: string; sman: string }) => `${r.branch_code}|${r.sman}`;
+const defaultName = (r: QualityRow) => r.salesman_name || r.sman;
 
 /** الأرقام من القاعدة توصل نصوص أحياناً (bigint/numeric). */
 export function toQualityRow(x: Record<string, unknown>): QualityRow {
@@ -33,7 +37,7 @@ export function toQualityRow(x: Record<string, unknown>): QualityRow {
 }
 
 const personOf = (r: QualityRow): AwardPerson => ({
-  id: `${r.branch_code}|${r.sman}`, name: r.salesman_name ?? r.sman, code: r.branch_code, manager: r.is_manager,
+  id: idOf(r), name: r.salesman_name ?? r.sman, code: r.branch_code, manager: r.is_manager,
   invoices: r.invoices, grams: r.grams, rec: r.rec, cards: r.cards, customers: r.customers, returners: r.returners,
   // «في وقتها» نسبة مقرّبة — نفس اللي يوصل للجوايز من «أرقام البائعين».
   onTime: r.entry_known > 0 ? Math.round((r.on_time / r.entry_known) * 100) : null,
@@ -49,15 +53,24 @@ function wholeParts(xs: number[], total: number): number[] {
   return fl;
 }
 
-function textOf(key: EmpPartKey, r: QualityRow, sc: ReturnType<typeof employeeScorer>): string {
+/** ترتيب الوزن في المجموعة (اللي باعوا بس) — للوصف بلا جرامات. */
+function weightOrder(rs: QualityRow[]) {
+  return rs.filter((r) => r.invoices > 0).sort((a, b) => b.grams - a.grams);
+}
+/** «أكثر واحد في الوزن» ولا «أقل من فلان في الوزن» (اللي فوقه مباشرة). */
+function weightWords(rs: QualityRow[], nameOf: (r: QualityRow) => string): Map<string, string> {
+  const xs = weightOrder(rs);
+  return new Map(xs.map((r, i) => [idOf(r), i === 0 ? "أكثر واحد في الوزن" : `أقل من ${nameOf(xs[i - 1])} في الوزن`]));
+}
+
+function textOf(key: EmpPartKey, r: QualityRow, sc: ReturnType<typeof employeeScorer>, weight: string): string {
   const newC = Math.max(0, r.customers - r.returners);
   switch (key) {
     case "rec": return `${r.rec} من ${r.invoices} فاتورة`;
     case "cards": return `${r.cards} من ${r.invoices} فاتورة`;
-    case "retRate": return `${r.returners} من ${r.customers} زبون`;
     case "onTime": return `${r.on_time} من ${r.entry_known} فاتورة`;
     case "invoices": return `${r.invoices} فاتورة — الأكثر ${sc.maxI}`;
-    case "grams": return `${Math.round(Math.min(1, r.grams / sc.maxG) * 100)}% من وزن الأكثر`;
+    case "grams": return weight;
     case "returners": return `${r.returners} زبون — الأكثر ${sc.maxRet}`;
     case "new": return `${newC} زبون — الأكثر ${sc.maxNew}`;
     case "old": return `${r.old_pieces} قطعة — الأكثر ${sc.maxOld}`;
@@ -67,19 +80,22 @@ function textOf(key: EmpPartKey, r: QualityRow, sc: ReturnType<typeof employeeSc
 
 /**
  * اللوحة: الموظفين بيناتهم والمشرفين بيناتهم (زي الجوايز)، كل واحد بنقاطه (0–100، null = أقل من 5 فواتير)،
- * وبنوده بكم نقطة ضاعت على كل واحد، و«اللي منزّله» = أكثر بندين ضاع عليهم (لو فيه).
+ * وبنوده بكم نقطة ضاعت على كل واحد، و«ضعفه» = أكثر بندين ضاع عليهم (لو فيه). nameOf: الاسم اللي يبان.
  */
-export function buildBoard(rows: QualityRow[]): { employees: BoardItem[]; managers: BoardItem[] } {
+export function buildBoard(rows: QualityRow[], nameOf: (r: QualityRow) => string = defaultName): { employees: BoardItem[]; managers: BoardItem[] } {
   const group = (rs: QualityRow[]) => {
     const pool = rs.filter((r) => r.invoices >= MIN_INV).map(personOf);
     const sc = employeeScorer(pool);
+    const words = weightWords(rs, nameOf);
     const items: BoardItem[] = rs.map((r) => {
       const p = personOf(r);
       const raw = r.invoices >= MIN_INV ? sc.score(p) : null;
       const ps: EmpPart[] = raw == null ? [] : sc.parts(p) ?? [];
       const score = raw == null ? null : Math.round(raw * 100);
       const lostWhole = score == null ? [] : wholeParts(ps.map((x) => (1 - x.v) * x.share * 100), 100 - score);
-      const parts: ShowPart[] = ps.map((x, i) => ({ key: x.key, label: PART_LABEL[x.key], text: textOf(x.key, r, sc), lost: lostWhole[i] ?? 0 }));
+      const parts: ShowPart[] = ps.map((x, i) => ({
+        key: x.key, label: PART_LABEL[x.key], text: textOf(x.key, r, sc, words.get(p.id) ?? ""), lost: lostWhole[i] ?? 0,
+      }));
       const weakest = [...parts].filter((x) => x.lost > 0).sort((a, b) => b.lost - a.lost).slice(0, 2);
       return { ...r, id: p.id, score, parts, weakest };
     });
@@ -97,9 +113,9 @@ export const RACES: { key: RaceKey; icon: string; title: string }[] = [
 export type RaceView = BoardItem & {
   name: string;
   races: Record<RaceKey, { score: number | null; rank: number | null }>;
-  /** 🥇🥈🥉 في كل حاجة كان فيها من الأوائل — نقاط قوته بالأرقام. */
+  /** 🥇🥈🥉 في كل حاجة كان فيها من الأوائل — نقاط قوته بالأرقام (الوزن بالكلام). */
   medals: string[];
-  /** نقاط ضعفه بالكلام (اللي ما هوش ماشي الأول). */
+  /** نقاط ضعفه بالكلام (اللي ما هوش ماشي ياخذ جايزة). */
   problems: string[];
   /** باش يربح كل جايزة: الهدف بالأرقام. */
   toWin: string[];
@@ -108,20 +124,25 @@ export type RaceView = BoardItem & {
   /** لو ماشي ياخذ جايزة: قريب من جايزة ثانية. */
   notes: string[];
 };
+/** جايزة في «لو الشهر يقفل توا»: الأول والثاني بنقاطهم (كل واحد جايزة وحدة — زي الجوايز). */
+export type RaceAward = { key: RaceKey; icon: string; title: string; winner: string | null; score: number | null; second: string | null; secondScore: number | null };
+
+const ORD = ["الأول", "الثاني", "الثالث"];
 
 /**
  * سباق جوايز الموظفين لشهر، بحسبة الجوايز نفسها (computeAwards، improvements، everyone): مين ماشي ياخذ كل جايزة
  * (كل واحد جايزة وحدة)، والثاني، ولكل موظف مركزه في كل جايزة وقوته وضعفه وشن ناقصه. بلا تقييم المشرف (ما يبانش
  * للموظفين) — «أحسن موظف» في الاجتماع ممكن يتبدّل شوية بيه. name: الاسم اللي يبان (من التطبيق ولا أمارسوفت).
+ * الوزن في كل الكلام بالوصف بس (بلا جرامات).
  */
 export function raceBoard(rows: QualityRow[], name: (r: QualityRow) => string, branchName: (code: string) => string) {
-  const base = buildBoard(rows);
   // نفس الاسم في فرعين: نزيدوا الفرع باش الجوايز ما تتلخبطش (زي الاجتماع).
-  const raw = new Map(rows.map((r) => [`${r.branch_code}|${r.sman}`, name(r)]));
+  const raw = new Map(rows.map((r) => [idOf(r), name(r)]));
   const nm = (r: QualityRow) => {
-    const n = raw.get(`${r.branch_code}|${r.sman}`)!;
-    return rows.some((o) => o !== r && raw.get(`${o.branch_code}|${o.sman}`) === n) ? `${n} (${branchName(r.branch_code)})` : n;
+    const n = raw.get(idOf(r))!;
+    return rows.some((o) => o !== r && raw.get(idOf(o)) === n) ? `${n} (${branchName(r.branch_code)})` : n;
   };
+  const base = buildBoard(rows, nm);
   const people: AwardPerson[] = rows.map((r) => ({ ...personOf(r), name: nm(r) }));
   const codes = [...new Set(rows.map((r) => r.branch_code))];
   const branches: AwardBranch[] = codes.map((code) => ({
@@ -133,18 +154,43 @@ export function raceBoard(rows: QualityRow[], name: (r: QualityRow) => string, b
   const all = everyone(branches, people, awards).filter((x) => x.kind === "employee");
   const { winners } = thanksList(empAwards, { people, branches, imp });
   const races = employeeRaces(people);
+
+  // الوزن بالكلام: ميدالية «الوزن» = «الأول/الثاني/الثالث في الوزن (بعد فلان)»، و«🏋️ أكثر وزن» بلا جرامات.
+  const wOrder = weightOrder(rows.filter((r) => !r.is_manager));
+  const wMedal = (id: string) => {
+    const i = wOrder.findIndex((r) => idOf(r) === id);
+    return i === 0 ? "أكثر واحد في الوزن" : `${ORD[i] ?? ""} في الوزن (بعد ${nm(wOrder[i - 1])})`;
+  };
+  const medalWords = (id: string, m: string) => (/^\S+ الوزن: /.test(m) ? `${m.split(" ")[0]} ${wMedal(id)}` : m);
+  const noteWords = (t: string) => (t.startsWith("🏋️")
+    ? `🏋️ أكثر واحد في الوزن الشهر هذا${wOrder[1] ? ` (بعده ${nm(wOrder[1])})` : ""}` : t);
+
   const view = (it: BoardItem): RaceView => {
     const p = people.find((x) => x.id === it.id)!;
     const lead = empAwards.find((a) => a.winner === p.name);
     return {
       ...it, name: p.name,
       races: races.get(it.id) ?? { employee: { score: null, rank: null }, invoices: { score: null, rank: null }, sales: { score: null, rank: null } },
-      medals: all.find((x) => x.name === p.name)?.medals ?? [],
+      medals: (all.find((x) => x.name === p.name)?.medals ?? []).map((m) => medalWords(it.id, m)),
       problems: imp.find((x) => x.name === p.name)?.problems ?? [],
       toWin: imp.find((x) => x.name === p.name)?.toWin ?? [],
       leads: lead ? `${lead.icon} ${lead.title}` : null,
-      notes: winners.find((w) => w.name === p.name)?.notes ?? [],
+      notes: (winners.find((w) => w.name === p.name)?.notes ?? []).map(noteWords),
     };
   };
-  return { awards: empAwards, employees: base.employees.map(view), managers: base.managers };
+  const employees = base.employees.map(view);
+
+  // الأول والثاني في كل جايزة: اللي خذا جايزة قبلها (أحسن موظف، بعدها الفواتير، بعدها المبيعات) ما يدخلش.
+  const used = new Set<string>();
+  const summary: RaceAward[] = RACES.map((r) => {
+    const a = empAwards.find((x) => x.key === r.key);
+    const eligible = employees.filter((e) => e.races[r.key].rank != null && !used.has(e.name))
+      .sort((x, y) => x.races[r.key].rank! - y.races[r.key].rank!);
+    const w = eligible.find((e) => e.name === a?.winner) ?? null;
+    const second = eligible.find((e) => e !== w) ?? null;
+    if (w) used.add(w.name);
+    return { key: r.key, icon: r.icon, title: r.title, winner: w?.name ?? null, score: w?.races[r.key].score ?? null,
+      second: second?.name ?? null, secondScore: second?.races[r.key].score ?? null };
+  });
+  return { awards: summary, employees, managers: base.managers, invMin: INV_AWARD_MIN };
 }

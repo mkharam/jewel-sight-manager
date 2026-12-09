@@ -18,10 +18,10 @@
 //    و5 نقاط لزباين فريقه اللي رجعوا و5 للجدد.
 //  * الموظفين (بلا المشرفين، 5 فواتير على الأقل)، وكل واحد جايزة وحدة بس — والتوزيع من الجايزة الأكبر للأصغر
 //    (أحسن موظف، بعدها الفواتير، بعدها المبيعات)، باش الأعلى نتيجة ياخذ الأكبر:
-//    أحسن موظف = 65% متوسط (سجّل الزبون، بطاقة الولاء، نسبة الزباين الراجعين، في وقتها، تقييم مشرفه) + 10% عدد
+//    أحسن موظف = 65% متوسط (سجّل الزبون، بطاقة الولاء، في وقتها، تقييم مشرفه) + 10% عدد
 //      الفواتير + 10% الوزن اللي باعه + 5% كم زبون رجعله + 5% كم زبون جديد + 5% قطع قديمة (قدام الأكبر بين الموظفين) —
 //      اللي يبيع أكثر ينحسبله، لكن بنسبة صغيرة باش الجودة تقعد هي الأساس، والبيعات الكبيرة غالباً ياخذها المشرف.
-//    أحسن فواتير = متوسط: سجّل الزبون، سجّلها في وقتها، بطاقة الولاء.
+//    أحسن فواتير = متوسط: سجّل الزبون، سجّلها في وقتها، بطاقة الولاء — من 15 فاتورة وفوق (INV_AWARD_MIN).
 //    أحسن موظف مبيعات = 55% عدد الفواتير + 15% الوزن + 15% بطاقة الولاء + 5% زباين رجعوا + 5% زباين جدد
 //      + 5% قطع قديمة (كلهم قدام الأحسن بين الموظفين).
 //  * مكافأة الجمعة مش هنا: خاصة وبرّا الميزانية (الصفحة تحسبها لحالها — مبلغ واحد لكل اللي خدموا).
@@ -111,6 +111,8 @@ export const MIN_INV = 5;
 export const EMP_WEIGHT_SHARE = 0.1;
 /** نصيب عدد الفواتير في «أحسن موظف» (قدام الأكثر فواتير بين الموظفين) — اللي يبيع أكثر ينحسبله. */
 export const EMP_INV_SHARE = 0.1;
+/** «أحسن فواتير» (نسب بس) تنفتح من كم فاتورة. */
+export const INV_AWARD_MIN = 15;
 export const SALES_WEIGHT_SHARE = 0.15;
 /** نصيب بطاقة الولاء في «أحسن موظف مبيعات» (الباقي عدد الفواتير). */
 export const SALES_LOYALTY_SHARE = 0.15;
@@ -156,12 +158,12 @@ const moreThan = (top: number, max: number, f: (v: number) => string) => (top >=
 /** نسبة التطوّر (1.5) تنكتب «+50%». */
 const sgR = (v: number | null) => (v == null ? "—" : sg((v - 1) * 100));
 
-export type EmpPartKey = "rec" | "cards" | "retRate" | "onTime" | "eval" | "invoices" | "grams" | "returners" | "new" | "old";
+export type EmpPartKey = "rec" | "cards" | "onTime" | "eval" | "invoices" | "grams" | "returners" | "new" | "old";
 /** بند من «أحسن موظف»: share = نصيبه من 1 (من 100 نقطة)، v = قداش واخذ منه (0–1). */
 export type EmpPart = { key: EmpPartKey; share: number; v: number };
 
 /**
- * «أحسن موظف» — الحسبة الوحيدة (الجوايز والمتصدرون): 65% متوسط (سجّل الزبون، بطاقة الولاء، نسبة الزباين الراجعين،
+ * «أحسن موظف» — الحسبة الوحيدة (الجوايز والمتصدرون): 65% متوسط (سجّل الزبون، بطاقة الولاء،
  * في وقتها، تقييم مشرفه) + 10% عدد الفواتير + 10% الوزن + 5% كم زبون رجع + 5% كم زبون جديد + 5% قطع قديمة.
  * pool: اللي ينقارنوا ببعض (الموظفين بلا المشرفين، 5 فواتير وفوق) — الأكبر فيهم ياخذ البند كامل.
  * score: النتيجة من 1 (null = ما عندهش ولا بند جودة). parts: نفس الحسبة بند ببند (للعرض: شن اللي منزّله).
@@ -175,8 +177,9 @@ export function employeeScorer(pool: AwardPerson[]) {
   const maxOld = Math.max(0, ...pool.map((p) => p.old ?? 0)) || 1;
   const QUALITY = 1 - EMP_INV_SHARE - EMP_WEIGHT_SHARE - 2 * CUSTOMER_SHARE - OLD_SHARE;
   const quality = (p: AwardPerson): [EmpPartKey, number | null][] => [
+    // «نسبة الزباين الراجعين» طلعت من هنا (ديسمبر 2026): واطية عند الكل (زبون الذهب ما يرجعش كل شهر)، وكانت تدخل
+    // على اللي سجّل 5 زباين وفوق بس — يعني تعاقب اللي يسجّل الزباين. الراجعين يقعدوا بالعدد (5%) تحت.
     ["rec", rate(p.rec, p.invoices)], ["cards", rate(p.cards, p.invoices)],
-    ["retRate", p.customers >= MIN_INV ? rate(p.returners, p.customers) : null],
     ["onTime", p.onTime == null ? null : p.onTime / 100], ["eval", p.evalFinal == null ? null : p.evalFinal / 5],
   ];
   const custPart = (ret: number, nw: number) => CUSTOMER_SHARE * Math.min(1, ret / maxRet) + CUSTOMER_SHARE * Math.min(1, nw / maxNew);
@@ -463,12 +466,14 @@ export function computeAwards(branches: AwardBranch[], people: AwardPerson[]): A
       + `تقييم مشرفه ${be.evalFinal == null ? "—" : be.evalFinal.toFixed(1)} من 5، باع ${invTxt(be.invoices)} و${gTxt(be)}، وزباين رجعوله ${be.returners} وجدد ${newOf(be)}${oTxt(be)}.` : "—",
   });
 
-  const [bv, bv2] = best(emps(), invScore, (p) => p.rec);
+  // «أحسن فواتير» نسب بس — تنفتح من INV_AWARD_MIN فاتورة (باش 6 فواتير كاملين ما يغلبوش 40).
+  const invPool = () => emps().filter((p) => p.invoices >= INV_AWARD_MIN);
+  const [bv, bv2] = best(invPool(), invScore, (p) => p.rec);
   if (bv) used.add(bv.id);
   out.push({
     key: "invoices", title: "أحسن فواتير", icon: "🧾", winner: bv?.name ?? null, branch: bv ? bName(bv.code) : null, members: bv ? [bv.name] : [],
     runnerUp: bv2 ? `${bv2.name} (${invScore(bv2) ?? 0})` : null,
-    close: nearOf(emps(), invScore, bv, (p) => p.rec).map((p) => ({ name: p.name, branch: bName(p.code), award: "أحسن فواتير",
+    close: nearOf(invPool(), invScore, bv, (p) => p.rec).map((p) => ({ name: p.name, branch: bName(p.code), award: "أحسن فواتير",
       note: `سجّل الزبون في ${p.rec} من ${p.invoices}، في وقتها ${pc(p.onTime)} — ${invScore(p) ?? 0} من 100 والفايز ${(bv && invScore(bv)) ?? 0}${tieTxt(invScore(p), bv && invScore(bv), "الفايز سجّل زباين أكثر")}` })),
     why: bv ? `${invScore(bv) ?? 0} من 100: سجّل الزبون (اسمه ورقمه) في ${bv.rec} من ${bv.invoices} فاتورة، وفي وقتها ${pc(bv.onTime)}، و${bv.cards ? `${invTxt(bv.cards)} لزباين عندهم بطاقة الولاء` : "ولا فاتورة لزبون عنده بطاقة الولاء"}.` : "—",
   });
@@ -592,11 +597,11 @@ export function employeeRaces(people: AwardPerson[]): Map<string, Record<RaceKey
   const out = new Map<string, Record<RaceKey, { score: number | null; rank: number | null }>>();
   for (const k of ["employee", "invoices", "sales"] as RaceKey[]) {
     const sc = (p: AwardPerson) => { const v = fns[k](p); return v == null ? null : Math.round(v * 100); };
-    const order = ranked(S.pool, sc, (p) => p.invoices);
+    const order = ranked(k === "invoices" ? S.pool.filter((p) => p.invoices >= INV_AWARD_MIN) : S.pool, sc, (p) => p.invoices);
     for (const p of people.filter((x) => !x.manager)) {
       const e = out.get(p.id) ?? ({} as Record<RaceKey, { score: number | null; rank: number | null }>);
       const i = order.indexOf(p);
-      e[k] = { score: i >= 0 ? sc(p) : null, rank: i >= 0 ? i + 1 : null };
+      e[k] = { score: S.pool.includes(p) ? sc(p) : null, rank: i >= 0 ? i + 1 : null };
       out.set(p.id, e);
     }
   }
@@ -705,8 +710,11 @@ export function improvements(branches: AwardBranch[], people: AwardPerson[], awa
       if (p.evalFinal != null && p.evalFinal < WEAK.eval) problems.push(`تقييم مشرفه ${p.evalFinal.toFixed(1)} من 5`);
       const e = howTo(p, S.empScore, winnerOf("employee"));
       if (e) toWin.push(`«أحسن موظف»: ${e}`);
-      const v = howTo(p, S.invScore, winnerOf("invoices"));
-      if (v) toWin.push(`«أحسن فواتير»: ${v}`);
+      if (p.invoices < INV_AWARD_MIN) toWin.push(`«أحسن فواتير»: يدخلها من ${INV_AWARD_MIN} فاتورة (عنده ${invTxt(p.invoices)})`);
+      else {
+        const v = howTo(p, S.invScore, winnerOf("invoices"));
+        if (v) toWin.push(`«أحسن فواتير»: ${v}`);
+      }
       const sw = winnerOf("sales");
       if (sw) toWin.push(`«أحسن موظف مبيعات»: ${S.salesNeedTxt(p, sw) ?? "صعب الشهر هذا"}`);
     }

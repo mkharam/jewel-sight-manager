@@ -43,9 +43,9 @@ describe("ورق الاجتماع — كيف تنحسب", () => {
     ]);
   });
   it("الجودة: نفس حسبة الجداول، والمثال يبيّن الأجزاء", () => {
-    expect(quality({ invoices: 23, rec: 20, cards: 2, customers: 20, returners: 1, onTime: 87 }).score).toBe(47);
+    expect(quality({ invoices: 23, rec: 20, cards: 2, customers: 20, returners: 1, onTime: 87 }).score).toBe(61); // (20/23 + 2/23 + 0.87) ÷ 3 — بلا «نسبة الراجعين»
     expect(quality({ invoices: 3, rec: 1, cards: 0, customers: 1, returners: 0, onTime: 0 }).score).toBeNull();
-    expect(how["«الجودة» من 100 (في الجداول)"].examples[0]).toBe("احمد (حي الأندلس) جودته 47: سجّل الزبون 87% + بطاقة الولاء 9% + زباين رجعوله 5% + في وقتها 87% — متوسطهم 47.");
+    expect(how["«الجودة» من 100 (في الجداول)"].examples[0]).toBe("احمد (حي الأندلس) جودته 61: سجّل الزبون 87% + بطاقة الولاء 9% + في وقتها 87% — متوسطهم 61.");
   });
   it("بلا ملف واتساب: يقول ما انحسبتش", () => {
     const w = howCounted(branches, people, null).find((x) => x.title === "الرد في قروب الواتساب")!;

@@ -115,13 +115,16 @@ export default function Leaderboard() {
     return (c: string) => m.get(c) ?? c;
   }, [tagging.data]);
   // الاسم زي ما كان في اللوحة (من التطبيق)، ولا اسم أمارسوفت.
+  const displayName = useMemo(() => (r: QualityRow) => rowOf.get(`${r.branch_code}|${r.sman}`)?.salesman_name || r.salesman_name || r.sman, [rowOf]);
   const view = useMemo(() => rowsQ.data
-    ? raceBoard(rowsQ.data, (r) => rowOf.get(`${r.branch_code}|${r.sman}`)?.salesman_name || r.salesman_name || r.sman, (c) => bName(c).replace(/^\d+\s*-\s*/, ""))
-    : null, [rowsQ.data, rowOf, bName]);
+    ? raceBoard(rowsQ.data, displayName, (c) => bName(c).replace(/^\d+\s*-\s*/, ""))
+    : null, [rowsQ.data, displayName, bName]);
   const isMe = (it: BoardItem) => !!user && rowOf.get(it.id)?.profile_id === user.id;
   const inBranch = <T extends BoardItem>(xs: T[]) => xs.filter((x) => branch === ALL || x.branch_code === branch);
+  // الترتيب بمركزه في الجايزة المختارة (اللي ما دخلهاش تحت: أقل من 5 فواتير، ولا أقل من 15 في «أحسن فواتير»).
   const employees = inBranch(view?.employees ?? []).sort((a, b) =>
-    (b.races[race].score ?? -1) - (a.races[race].score ?? -1) || b.invoices - a.invoices);
+    (a.races[race].rank ?? Infinity) - (b.races[race].rank ?? Infinity)
+    || (b.races[race].score ?? -1) - (a.races[race].score ?? -1) || b.invoices - a.invoices);
   const managers = isAdmin ? inBranch(view?.managers ?? []) : [];
   const scopeTagging = (tagging.data ?? []).filter((t) => branch === ALL || t.branch_code === branch);
   const untaggedBranches = scopeTagging.filter((t) => Number(t.invoices) > 0 && Number(t.tagged) < Number(t.invoices));
@@ -161,21 +164,19 @@ export default function Leaderboard() {
           {/* الجوايز لو الشهر يقفل توا — الأول والثاني في كل وحدة. */}
           <Card className="p-4 bg-gold-soft border-primary/30 space-y-2">
             <p className="text-sm font-bold">🏆 لو الشهر يقفل توا</p>
-            {view.awards.map((a) => {
-              const w = view.employees.find((e) => e.name === a.winner);
-              return (
-                <div key={a.key} className="flex items-start justify-between gap-2 text-sm">
-                  <span className="shrink-0">{a.icon} {a.title}</span>
-                  <span className="text-left">
-                    <b>{a.winner ?? "—"}</b>
-                    {w && w.races[a.key as RaceKey]?.score != null && <span className="text-xs tabular-nums"> ({w.races[a.key as RaceKey].score})</span>}
-                    {a.runnerUp && <span className="block text-[11px] text-muted-foreground">بعده: {a.runnerUp}</span>}
-                  </span>
-                </div>
-              );
-            })}
+            {view.awards.map((a) => (
+              <div key={a.key} className="flex items-start justify-between gap-2 text-sm">
+                <span className="shrink-0">{a.icon} {a.title}</span>
+                <span className="text-left">
+                  <b>{a.winner ?? "—"}</b>
+                  {a.score != null && <span className="text-xs tabular-nums"> ({a.score})</span>}
+                  {a.second && <span className="block text-[11px] text-muted-foreground">بعده: {a.second}{a.secondScore != null ? ` (${a.secondScore})` : ""}</span>}
+                </span>
+              </div>
+            ))}
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               تتبدّل لين آخر يوم في الشهر، وكل واحد ياخذ جايزة وحدة بس. نفس حسبة الجوايز — إلا تقييم المشرف، يدخل في الاجتماع.
+              «أحسن فواتير» من {view.invMin} فاتورة وفوق.
               اضغط على أي واحد تشوف شن ناقصه باش يربح.
             </p>
           </Card>
@@ -280,7 +281,7 @@ export default function Leaderboard() {
         <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto" dir="rtl">
           {open && (
             <EmployeeStats item={open} name={"name" in open ? (open as RaceView).name : rowOf.get(open.id)?.salesman_name || open.salesman_name || open.sman}
-              branchName={bName(open.branch_code)} period={period} isAdmin={isAdmin} me={isMe(open)} />
+              branchName={bName(open.branch_code)} period={period} isAdmin={isAdmin} me={isMe(open)} nameOf={displayName} />
           )}
         </SheetContent>
       </Sheet>
@@ -313,8 +314,8 @@ function monthsUpTo(period: Period): Period[] {
 const isRace = (x: BoardItem): x is RaceView => "races" in x;
 
 // موظف واحد: الشهر هذا (مركزه في الجوايز، قوته، ضعفه، وشن ناقصه باش يربح بالأرقام)، وبعدها نقاطه شهر بشهر.
-function EmployeeStats({ item, name, branchName, period, isAdmin, me }: {
-  item: BoardItem; name: string; branchName: string; period: Period; isAdmin: boolean; me: boolean;
+function EmployeeStats({ item, name, branchName, period, isAdmin, me, nameOf }: {
+  item: BoardItem; name: string; branchName: string; period: Period; isAdmin: boolean; me: boolean; nameOf: (r: QualityRow) => string;
 }) {
   const qc = useQueryClient();
   const months = monthsUpTo(period);
@@ -322,7 +323,7 @@ function EmployeeStats({ item, name, branchName, period, isAdmin, me }: {
     queryKey: ["leaderboard-person", item.id, months.join(",")],
     // نفس كاش اللوحة — الشهر المفتوح ما يتعاودش.
     queryFn: async () => Promise.all(months.map(async (m) => {
-      const b = buildBoard(await qc.fetchQuery({ queryKey: rowsKey(m), queryFn: () => fetchRows(m) }));
+      const b = buildBoard(await qc.fetchQuery({ queryKey: rowsKey(m), queryFn: () => fetchRows(m) }), nameOf);
       const grp = item.is_manager ? b.managers : b.employees;
       const scored = grp.filter((x) => x.score != null);
       const mine = grp.find((x) => x.id === item.id) ?? null;

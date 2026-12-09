@@ -47,10 +47,12 @@ describe("buildBoard", () => {
     }
   });
 
-  it("بلا تقييم المشرف، والوزن بالنسبة بلا جرامات", () => {
+  it("بلا تقييم المشرف ولا «نسبة الراجعين»، والوزن بالكلام بلا جرامات", () => {
     const a = b.employees.find((x) => x.sman === "A")!;
     expect(a.parts.some((x) => x.key === "eval")).toBe(false);
-    expect(a.parts.find((x) => x.key === "grams")?.text).toBe("33% من وزن الأكثر");
+    expect(a.parts.map((x) => x.key)).not.toContain("retRate");
+    expect(a.parts.find((x) => x.key === "grams")?.text).toBe("أقل من سالم في الوزن");
+    expect(b.employees.find((x) => x.sman === "B")!.parts.find((x) => x.key === "grams")?.text).toBe("أكثر واحد في الوزن");
   });
 
   it("الأرقام من القاعدة نصوص → أرقام", () => {
@@ -83,5 +85,23 @@ describe("raceBoard — سباق جوايز الموظفين", () => {
     const rest = rb.employees.filter((e) => !e.leads && e.score != null);
     for (const e of rest) expect(e.toWin.length).toBeGreaterThan(0);
     expect(rb.employees.some((e) => e.is_manager)).toBe(false);
+  });
+
+  it("الموظفين ما يشوفوش جرامات: القوة والضعف وباش يربح والملاحظات كلهم بالكلام", () => {
+    const texts = rb.employees.flatMap((e) => [...e.medals, ...e.problems, ...e.toWin, ...e.notes, ...e.parts.map((p) => p.text)]);
+    expect(texts.filter((t) => /\d\s*جم/.test(t))).toEqual([]);
+    expect(rb.employees.find((e) => e.sman === "B")!.medals.join(" ")).toContain("أكثر واحد في الوزن");
+  });
+
+  it("«أحسن فواتير» من 15 فاتورة: اللي أقل بلا مركز فيها، وتتقاله", () => {
+    const a = rb.employees.find((e) => e.sman === "A")!; // 24 فاتورة
+    expect(a.races.invoices.rank).not.toBeNull();
+    // «سامي» يبيع هلبا بلا تسجيل: ياخذ المبيعات، فنوري (12 فاتورة) ما ياخذ حتى جايزة ويتقاله شن ناقصه.
+    const few = raceBoard([...rows,
+      row({ sman: "D", salesman_name: "نوري", invoices: 12, rec: 5, cards: 0, customers: 5, returners: 0, on_time: 4, entry_known: 12, grams: 90 }),
+      row({ sman: "E", salesman_name: "سامي", invoices: 50, rec: 0, cards: 0, customers: 0, returners: 0, on_time: 0, entry_known: 50, grams: 2000, old_pieces: 20 })],
+      (r) => r.salesman_name ?? r.sman, (c) => `فرع ${c}`).employees.find((e) => e.sman === "D")!;
+    expect(few.races.invoices.rank).toBeNull();
+    expect(few.toWin.join(" ")).toContain("يدخلها من 15 فاتورة");
   });
 });
