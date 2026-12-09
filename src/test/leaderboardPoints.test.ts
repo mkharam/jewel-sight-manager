@@ -73,7 +73,7 @@ describe("raceBoard — سباق جوايز الموظفين", () => {
   });
 
   it("المركز 1 في كل جايزة عنده أعلى نقاط، واللي فواتيره قليلة بلا مركز", () => {
-    for (const k of ["employee", "invoices", "sales"] as const) {
+    for (const k of ["employee", "sales"] as const) {
       const top = rb.employees.find((e) => e.races[k].rank === 1)!;
       const max = Math.max(...rb.employees.map((e) => e.races[k].score ?? -1));
       expect(top.races[k].score).toBe(max);
@@ -93,15 +93,24 @@ describe("raceBoard — سباق جوايز الموظفين", () => {
     expect(rb.employees.find((e) => e.sman === "B")!.medals.join(" ")).toContain("أكثر واحد في الوزن");
   });
 
-  it("«أحسن فواتير» من 15 فاتورة: اللي أقل بلا مركز فيها، وتتقاله", () => {
-    const a = rb.employees.find((e) => e.sman === "A")!; // 24 فاتورة
-    expect(a.races.invoices.rank).not.toBeNull();
-    // «سامي» يبيع هلبا بلا تسجيل: ياخذ المبيعات، فنوري (12 فاتورة) ما ياخذ حتى جايزة ويتقاله شن ناقصه.
-    const few = raceBoard([...rows,
-      row({ sman: "D", salesman_name: "نوري", invoices: 12, rec: 5, cards: 0, customers: 5, returners: 0, on_time: 4, entry_known: 12, grams: 90 }),
-      row({ sman: "E", salesman_name: "سامي", invoices: 50, rec: 0, cards: 0, customers: 0, returners: 0, on_time: 0, entry_known: 50, grams: 2000, old_pieces: 20 })],
-      (r) => r.salesman_name ?? r.sman, (c) => `فرع ${c}`).employees.find((e) => e.sman === "D")!;
-    expect(few.races.invoices.rank).toBeNull();
-    expect(few.toWin.join(" ")).toContain("يدخلها من 15 فاتورة");
+  it("📈 أكثر واحد تحسّن: كم زادت نقاطه على الشهر اللي فات (بلا تقييم)، وبلا شهر قبله ما فيش فايز", () => {
+    const more = [...rows,
+      row({ sman: "D", salesman_name: "نوري", invoices: 12, rec: 8, cards: 1, customers: 8, returners: 0, on_time: 9, entry_known: 12, grams: 90 }),
+      // «سامي» يبيع هلبا بلا تسجيل: ياخذ المبيعات، فنوري يقعد للتحسّن.
+      row({ sman: "E", salesman_name: "سامي", invoices: 50, rec: 0, cards: 0, customers: 0, returners: 0, on_time: 0, entry_known: 50, grams: 2000, old_pieces: 20 })];
+    const nm = (r: QualityRow) => r.salesman_name ?? r.sman, bn = (c: string) => `فرع ${c}`;
+    const none = raceBoard(more, nm, bn);
+    expect(none.hasPrev).toBe(false);
+    expect(none.awards.find((a) => a.key === "rising")!.winner).toBeNull();
+    // الشهر اللي فات نوري ما سجّلش حتى زبون — توا سجّل 8 من 12: هو اللي تحسّن.
+    const prev = more.map((r) => (r.sman === "D" ? { ...r, rec: 0, cards: 0, customers: 0, on_time: 0 } : r));
+    const rb2 = raceBoard(more, nm, bn, prev);
+    expect(rb2.hasPrev).toBe(true);
+    const nouri = rb2.employees.find((e) => e.sman === "D")!;
+    expect(nouri.races.rising.score).toBeGreaterThan(0);
+    expect(rb2.awards.find((a) => a.key === "rising")!.winner).toBe("نوري");
+    expect(nouri.leads).toContain("أكثر واحد تحسّن");
+    // كل واحد جايزة وحدة: «أحسن موظف» و«المبيعات» لغيره.
+    expect(rb2.awards.map((a) => a.winner)).toEqual(expect.arrayContaining(["سالم", "سامي", "نوري"]));
   });
 });

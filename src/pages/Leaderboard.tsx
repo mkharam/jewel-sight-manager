@@ -28,7 +28,13 @@ type Tagging = { branch_code: string; branch_name: string; invoices: number; tag
 
 const MEDALS = ["🥇", "🥈", "🥉"];
 const ALL = "all";
-const SHORT: Record<RaceKey, string> = { employee: "أحسن موظف", invoices: "أحسن فواتير", sales: "أحسن مبيعات" };
+const SHORT: Record<RaceKey, string> = { employee: "أحسن موظف", sales: "أحسن مبيعات", rising: "أكثر تحسّن" };
+/** النقاط للعرض: «أكثر واحد تحسّن» بإشارة (+5 / −3)، والباقي من 100. */
+const fmtRace = (k: RaceKey, v: number | null) => (v == null ? "—" : k === "rising" ? `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)}` : String(v));
+const raceCls = (k: RaceKey, v: number | null) => (k !== "rising" ? scoreCls(v)
+  : v == null ? "text-muted-foreground" : v > 0 ? "text-emerald-600" : v < 0 ? "text-red-600" : "text-muted-foreground");
+/** الشهر اللي قبل الشهر المختار (لـ«أكثر واحد تحسّن»). */
+const prevOf = (period: Period): Period => `m:${prevMonth(isMonthPeriod(String(period)) ? String(period).slice(2) : tripoliToday().slice(0, 7))}`;
 
 const rangeOf = (period: Period) => { const { from, to } = periodDays(period); return daysToRange(from, to); };
 
@@ -98,6 +104,8 @@ export default function Leaderboard() {
   const [open, setOpen] = useState<BoardItem | null>(null);
 
   const rowsQ = useQuery({ queryKey: rowsKey(period), queryFn: () => fetchRows(period) });
+  // الشهر اللي فات: لـ«أكثر واحد تحسّن» (نفس الحسبة للشهرين).
+  const prevQ = useQuery({ queryKey: rowsKey(prevOf(period)), queryFn: () => fetchRows(prevOf(period)) });
   const numbers = useQuery({ queryKey: ["amarsoft-leaderboard-v2", period, ALL], queryFn: () => fetchNumbers(period) });
   const tagging = useQuery({
     queryKey: ["amarsoft-branch-tagging", period],
@@ -117,8 +125,8 @@ export default function Leaderboard() {
   // الاسم زي ما كان في اللوحة (من التطبيق)، ولا اسم أمارسوفت.
   const displayName = useMemo(() => (r: QualityRow) => rowOf.get(`${r.branch_code}|${r.sman}`)?.salesman_name || r.salesman_name || r.sman, [rowOf]);
   const view = useMemo(() => rowsQ.data
-    ? raceBoard(rowsQ.data, displayName, (c) => bName(c).replace(/^\d+\s*-\s*/, ""))
-    : null, [rowsQ.data, displayName, bName]);
+    ? raceBoard(rowsQ.data, displayName, (c) => bName(c).replace(/^\d+\s*-\s*/, ""), prevQ.data)
+    : null, [rowsQ.data, prevQ.data, displayName, bName]);
   const isMe = (it: BoardItem) => !!user && rowOf.get(it.id)?.profile_id === user.id;
   const inBranch = <T extends BoardItem>(xs: T[]) => xs.filter((x) => branch === ALL || x.branch_code === branch);
   // الترتيب بمركزه في الجايزة المختارة (اللي ما دخلهاش تحت: أقل من 5 فواتير، ولا أقل من 15 في «أحسن فواتير»).
@@ -169,14 +177,14 @@ export default function Leaderboard() {
                 <span className="shrink-0">{a.icon} {a.title}</span>
                 <span className="text-left">
                   <b>{a.winner ?? "—"}</b>
-                  {a.score != null && <span className="text-xs tabular-nums"> ({a.score})</span>}
-                  {a.second && <span className="block text-[11px] text-muted-foreground">بعده: {a.second}{a.secondScore != null ? ` (${a.secondScore})` : ""}</span>}
+                  {a.score != null && <span className="text-xs tabular-nums"> ({fmtRace(a.key, a.score)})</span>}
+                  {a.second && <span className="block text-[11px] text-muted-foreground">بعده: {a.second}{a.secondScore != null ? ` (${fmtRace(a.key, a.secondScore)})` : ""}</span>}
                 </span>
               </div>
             ))}
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               تتبدّل لين آخر يوم في الشهر، وكل واحد ياخذ جايزة وحدة بس. نفس حسبة الجوايز — إلا تقييم المشرف، يدخل في الاجتماع.
-              «أحسن فواتير» من {view.invMin} فاتورة وفوق.
+              📈 «أكثر واحد تحسّن»: كم زادت نقاطه في «أحسن موظف» على الشهر اللي فات{view.hasPrev ? "" : " — تبدا لما يكون فيه شهر قبله بأسماء البائعين"}.
               اضغط على أي واحد تشوف شن ناقصه باش يربح.
             </p>
           </Card>
@@ -212,8 +220,8 @@ export default function Leaderboard() {
                         <div className="text-xs text-muted-foreground">{bName(it.branch_code)} · {it.invoices} فاتورة</div>
                       </div>
                       <div className="shrink-0 text-center">
-                        <div className={`text-2xl font-black leading-none tabular-nums ${scoreCls(sc.score)}`}>{sc.score ?? "—"}</div>
-                        <div className="text-[10px] text-muted-foreground">نقطة</div>
+                        <div className={`text-2xl font-black leading-none tabular-nums ${raceCls(race, sc.score)}`}>{fmtRace(race, sc.score)}</div>
+                        <div className="text-[10px] text-muted-foreground">{race === "rising" ? "على اللي فات" : "نقطة"}</div>
                       </div>
                     </div>
                     {/* مركزه في الثلاث جوايز، ولو ماشي ياخذ وحدة منهم. */}
@@ -344,7 +352,7 @@ function EmployeeStats({ item, name, branchName, period, isAdmin, me, nameOf }: 
           <div className="flex flex-wrap gap-1.5 text-xs">
             {RACES.map((x) => (
               <span key={x.key} className="rounded-full border px-2 py-1 tabular-nums">
-                {x.icon} {x.title}: {rv.races[x.key].rank ? `المركز ${rv.races[x.key].rank}` : "—"} ({rv.races[x.key].score ?? "—"})
+                {x.icon} {x.title}: {rv.races[x.key].rank ? `المركز ${rv.races[x.key].rank}` : "—"} ({fmtRace(x.key, rv.races[x.key].score)})
               </span>
             ))}
           </div>

@@ -14,14 +14,15 @@ import { Card } from "@/components/ui/card";
 import MonthPicker from "@/components/MonthPicker";
 import { usePeriodParam } from "@/hooks/usePeriodParam";
 import SortTable, { type Col } from "@/components/SortTable";
-import { daysToRange, periodDays, periodLabel, sb, tripoliToday, type Period } from "@/lib/amarsoft";
+import { daysToRange, periodDays, periodLabel, prevMonth, sb, tripoliToday, type Period } from "@/lib/amarsoft";
+import { riseFrom, toQualityRow } from "@/lib/leaderboardPoints";
 import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
-  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CRIT_POINTS, CUSTOMER_POINTS, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
+  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CRIT_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
   awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, lentShares, thanksList,
-  type AwardBranch, type AwardKey, type AwardPerson,
+  type AwardBranch, type AwardKey, type AwardPerson, type RiseMap,
 } from "@/lib/awards";
 import { AwardExtrasEditor, useAwardExtras } from "@/components/team/AwardExtras";
 import { TabLink } from "@/components/PageTabs";
@@ -69,6 +70,19 @@ export default function MeetingBoard() {
   // ورق الاجتماع PDF (التليفون): الصفحة نفسها تتصوّر بعرض الورقة — PaperButtons.
   const paperRef = useRef<HTMLDivElement>(null);
   const { from, to } = periodDays(period);
+  // 📈 «أكثر واحد تحسّن»: نقاط «أحسن موظف» (بلا تقييم المشرف) الشهر هذا والشهر اللي فات — نفس مصدر المتصدرين.
+  const riseQ = useQuery({
+    queryKey: ["meeting-rise", from, to],
+    queryFn: async () => {
+      const pm = periodDays(`m:${prevMonth(from.slice(0, 7))}`);
+      const [cur, prev] = await Promise.all([daysToRange(from, to), daysToRange(pm.from, pm.to)].map(async (r) => {
+        const { data, error } = await sb.rpc("leaderboard_quality", { p_start: r.start, p_end: r.end });
+        if (error) throw error;
+        return ((data ?? []) as Record<string, unknown>[]).map(toQualityRow);
+      }));
+      return riseFrom(prev, cur);
+    },
+  });
   const weights = useMemo(loadWeights, []);
   // الوزن والفواتير لكل فرع، والتسجيل في وقته، والمشرفين (من ربط البائع بالموظف) — من نفس حسبة «أرقام البائعين».
   const staff = useStaffNumbers(period, "staff", "all", weights);
@@ -303,8 +317,8 @@ export default function MeetingBoard() {
         : !people.length ? <Card className="p-4 text-sm">ما فيش بائعين في فواتير الفترة هذي — اسم البائع بدا يتسجّل من نوفمبر 2026. اختار نوفمبر ولا بعده.</Card>
         : (<>
           <FixCard items={fixList({ branches: awardBranches, people: awardPeople, open: to >= tripoliToday(), noWa: !wa, checks: checks.data, extras: extrasList })} />
-          <div id="m-awards" className="scroll-mt-20"><AwardsCard key={from} branches={awardBranches} people={awardPeople} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} /></div>
-          <div id="m-everyone" className="scroll-mt-20"><EveryoneCard branches={awardBranches} people={awardPeople} /></div>
+          <div id="m-awards" className="scroll-mt-20"><AwardsCard key={from} branches={awardBranches} people={awardPeople} rise={riseQ.data} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} /></div>
+          <div id="m-everyone" className="scroll-mt-20"><EveryoneCard branches={awardBranches} people={awardPeople} rise={riseQ.data} /></div>
           <Card id="m-tables" className="min-w-0 scroll-mt-20 space-y-2 p-3 print:break-before-page print:shadow-none">
             <h3 className="font-bold">الفروع</h3>
             <SortTable rows={branches} rowKey={(b) => b.code} initial="grams" cols={branchCols} />
@@ -340,20 +354,20 @@ export default function MeetingBoard() {
 const load = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } };
 const save = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
 const AWARD_LABEL: Record<AwardKey, string> = {
-  branch: "أحسن فرع", improved: "أكثر فرع تطوّر", manager: "أحسن مشرف", employee: "أحسن موظف", invoices: "أحسن فواتير", sales: "أحسن موظف مبيعات",
+  branch: "أحسن فرع", improved: "أكثر فرع تطوّر", manager: "أحسن مشرف", employee: "أحسن موظف", sales: "أحسن موظف مبيعات", rising: "أكثر واحد تحسّن",
 };
 const fmt = (v: number) => Math.round(v).toLocaleString("en-US");
 
 /** جوايز الشهر: الفايزين وليش، ويستحقوا الشكر (قربوا)، والفلوس وكشف الصرف. */
-function AwardsCard({ branches, people, label, open, noWa }: {
-  branches: AwardBranch[]; people: AwardPerson[]; label: string; open: boolean; noWa: boolean;
+function AwardsCard({ branches, people, rise, label, open, noWa }: {
+  branches: AwardBranch[]; people: AwardPerson[]; rise?: RiseMap; label: string; open: boolean; noWa: boolean;
 }) {
   const [budget, setBudgetS] = useState(() => load("meeting.awards.budget.v2", 10000));
   const [shares, setSharesS] = useState<Record<AwardKey, number>>(() => ({ ...AWARD_SHARES, ...load("meeting.awards.shares.v2", {}) }));
   const setBudget = (v: number) => { setBudgetS(v); save("meeting.awards.budget.v2", v); };
   const setShare = (k: AwardKey, v: number) => { const n = { ...shares, [k]: v }; setSharesS(n); save("meeting.awards.shares.v2", n); };
 
-  const awards = computeAwards(branches, people);
+  const awards = computeAwards(branches, people, { rise });
   const money = awardMoney(awards, budget, shares);
   // «برا الجوايز» (المحاسب والعمال): من برا الميزانية، وما يدخلوش في تقسيم جايزة الفرع.
   const extrasQ = useAwardExtras();
@@ -362,7 +376,7 @@ function AwardsCard({ branches, people, label, open, noWa }: {
   const extrasTotal = extraRows.reduce((a, x) => a + x.total, 0);
   const noEvalM = people.filter((p) => p.manager && p.evalFinal == null);
   const noEvalE = people.filter((p) => !p.manager && p.invoices >= MIN_INV && p.evalFinal == null);
-  const imp = improvements(branches, people, awards);
+  const imp = improvements(branches, people, awards, { rise });
   const { thanks, winners: winnerNotes } = thanksList(awards, { people, branches, imp });
   // اللي في «يستحقوا الشكر» ملاحظاتهم مكتوبة معاهم — ما يتعاودوش في «شن ناقص».
   const thanked = new Set(thanks.map((t) => t.name));
@@ -399,10 +413,12 @@ function AwardsCard({ branches, people, label, open, noWa }: {
           <p className="text-xs leading-relaxed text-muted-foreground">
             قواعد ثابتة: الفرع ينقارن بنفسه (الشهر قدام متوسط الثلاث شهور اللي قبله، كل بيع الفرع حتى المشترك، بلا المسبوك والكسر)؛ «أكثر فرع تطوّر» لازم يسجّل الزبون في {MIN_REC * 100}% من فواتيره؛
             المشرفين ينقارنوا ببعض بس؛ النقاط دايماً أرقام كاملة: في «أحسن فرع» و«أحسن مشرف» الأحسن في كل بند ياخذ {CRIT_POINTS} والباقي على قد رقمه من رقم الأحسن
-            (الفرق الصغير ياخذ نقاط قليلة)، والموظفين من 100 — واللي يتعادلوا القاعدة مكتوبة جنبهم؛ وكل موظف جايزة وحدة بس، والتوزيع من الأكبر للأصغر (أحسن موظف، بعدها الفواتير، بعدها المبيعات) باش الأعلى نتيجة ياخذ الأكبر.
+            (الفرق الصغير ياخذ نقاط قليلة)، والموظفين من 100 — واللي يتعادلوا القاعدة مكتوبة جنبهم؛ وكل موظف جايزة وحدة بس، والتوزيع من الأكبر للأصغر (أحسن موظف، بعدها المبيعات، بعدها أكثر واحد تحسّن) باش الأعلى نتيجة ياخذ الأكبر.
             عدد الفواتير {Math.round(EMP_INV_SHARE * 100)}% من «أحسن موظف» (قدام الأكثر فواتير بين الموظفين).
-            الوزن داخل بنسبة صغيرة باش جهد البيعات الكبيرة ينحسب: {Math.round(EMP_WEIGHT_SHARE * 100)}% في «أحسن موظف» و{Math.round(SALES_WEIGHT_SHARE * 100)}% في «أحسن موظف مبيعات» —
-            صغيرة لأن البيعات الكبيرة غالباً ياخذها المشرف.
+            الوزن: {Math.round(EMP_WEIGHT_SHARE * 100)}% بس في «أحسن موظف» (الجودة هي الأساس، والبيعات الكبيرة غالباً ياخذها المشرف)،
+            و{Math.round(SALES_WEIGHT_SHARE * 100)}% في «أحسن موظف مبيعات» (الوزن والفواتير هم الأهم فيها).
+            تقييم المشرف {Math.round(EMP_EVAL_SHARE * 100)}% بس في «أحسن موظف» — واللي ما اتقيّمش يبان في «قبل الاجتماع».
+            📈 «أكثر واحد تحسّن»: أكثر واحد زادت نقاطه في «أحسن موظف» على الشهر اللي فات (بلا تقييم المشرف) — كل واحد ينقارن بروحه.
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             ⚖️ <b>الوزن وعدد الفواتير داخلين في «أحسن فرع»</b>: {VOLUME_POINTS} نقاط لكل واحد زي باقي البنود
@@ -411,8 +427,8 @@ function AwardsCard({ branches, people, label, open, noWa }: {
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             💳 <b>بطاقة الولاء داخلة في كل الجوايز</b> (فاتورة لزبون عنده بطاقة المستويات ولا الخمس شريات): نقطة من نقاط «أحسن فرع» و«أحسن مشرف»،
-            جزء من «أحسن موظف» و«أحسن فواتير»، و{Math.round(SALES_LOYALTY_SHARE * 100)}% من «أحسن موظف مبيعات»
-            ({Math.round(SALES_INV_SHARE * 100)}% عدد الفواتير، {Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن). اللي ما يبيعش ببطاقة الولاء يخسر نقاط في كل جايزة.
+            جزء من «أحسن موظف»، و{Math.round(SALES_LOYALTY_SHARE * 100)}% من «أحسن موظف مبيعات»
+            ({Math.round(SALES_INV_SHARE * 100)}% عدد الفواتير و{Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن). اللي ما يبيعش ببطاقة الولاء يخسر نقاط في كل جايزة.
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             👥 <b>كم زبون رجع وكم زبون جديد</b> داخلين بنسبة صغيرة: {CUSTOMER_POINTS} نقاط لكل واحد (بدل {CRIT_POINTS}) في «أحسن فرع» و«أحسن مشرف»،
@@ -420,7 +436,7 @@ function AwardsCard({ branches, people, label, open, noWa }: {
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             📦 <b>البضاعة القديمة داخلة في الجوايز</b> (كم قطعة باع قعدت في المحل أكثر من سنة): {OLD_POINTS} نقاط (بدل {CRIT_POINTS}) في «أحسن فرع» و«أحسن مشرف»،
-            و{Math.round(OLD_SHARE * 100)}% في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). في الجوايز «قديمة» = أكثر من سنة دايماً، مهما كان الزر فوق.
+            و{Math.round(OLD_SHARE * 100)}% في «أحسن موظف» (قدام الأكثر بين الموظفين). في الجوايز «قديمة» = أكثر من سنة دايماً، مهما كان الزر فوق.
             <br />🤝 <b>البيعة المشتركة</b> («اشرف و محمد») لحالها: مش في وزن موظف ولا في جوايز الموظفين — تبان مع أصحابها في «كل واحد وشن دار». لكنها تقعد في وزن الفرع وفواتيره (أحسن فرع، التطوّر).
             <br />🔁 <b>قطعة فرع ثاني</b> (جت لفرعك من فرع ثاني قبل البيعة بأسبوع ولا أقل، وانباعت عندك): وزنها يقعد للفرع اللي كانت عنده ويتقسم بالتساوي على موظفينه،
             والفرع اللي باعها ما ياخذش وزنها — الفاتورة نفسها (العدد، الزبون، الولاء، الوقت) تقعد للبياع. القطع اللي تحوّلت من زمان تقعد للفرع اللي باعها.
@@ -609,13 +625,13 @@ function AwardsCard({ branches, people, label, open, noWa }: {
 }
 
 /** «كل واحد وشن دار»: كل فرع ومشرف وموظف — حتى اللي ما ربحوش ولا فواتيرهم قليلة — بترتيبه وأحسن حاجة دارها. */
-function EveryoneCard({ branches, people }: { branches: AwardBranch[]; people: AwardPerson[] }) {
-  const list = everyone(branches, people, computeAwards(branches, people));
+function EveryoneCard({ branches, people, rise }: { branches: AwardBranch[]; people: AwardPerson[]; rise?: RiseMap }) {
+  const list = everyone(branches, people, computeAwards(branches, people, { rise }));
   const groups = [
     { kind: "branch", title: "الفروع", how: "بنقاط «أحسن فرع»." },
     { kind: "manager", title: "المشرفين", how: "بنقاط «أحسن مشرف» (فريقهم) — وميدالياتهم على شغلهم هم وعلى فريقهم." },
     { kind: "employee", title: "الموظفين",
-      how: "الترتيب العام = متوسط الجوايز الثلاثة (أحسن موظف، أحسن فواتير، أحسن مبيعات)، كل وحدة قدام الأحسن فيها — الجودة والكمية مع بعض." },
+      how: "الترتيب العام = متوسط «أحسن موظف» و«أحسن موظف مبيعات»، كل وحدة قدام الأحسن فيها — الجودة والكمية مع بعض." },
   ] as const;
   return (
     <Card className="min-w-0 space-y-3 p-3 print:break-before-page print:shadow-none">

@@ -1,11 +1,11 @@
 // نقاط «المتصدرون» = نقاط «أحسن موظف» في الجوايز (employeeScorer — نفس الحسبة بالضبط): 65% الجودة (سجّل الزبون،
-// بطاقة الولاء، الفاتورة في وقتها) + 10% عدد الفواتير + 10% الوزن + 5% كم زبون رجع + 5% كم زبون جديد + 5% قطع
-// قديمة — كل بند قدام الأحسن بين الموظفين. الفرق الوحيد: تقييم المشرف ما يدخلش هنا (يبان في الاجتماع بس).
+// بطاقة الولاء، الفاتورة في وقتها — 60% + نصيب تقييم المشرف لأنه ما يدخلش هنا) + 10% عدد الفواتير + 10% الوزن + 5% كم
+// زبون رجع + 5% كم زبون جديد + 5% قطع قديمة — كل بند قدام الأحسن بين الموظفين. تقييم المشرف (5%) يبان في الاجتماع بس.
 // المشرفين لحالهم (بيناتهم) زي الجوايز. لكل بند كم نقطة ضاعت عليه («ضعفه»).
 // الوزن للموظفين بالكلام بس، بلا جرامات: «أكثر واحد في الوزن» ولا «أقل من فلان في الوزن».
 import {
-  INV_AWARD_MIN, MIN_INV, computeAwards, employeeRaces, employeeScorer, everyone, improvements, thanksList,
-  type Award, type AwardBranch, type AwardPerson, type EmpPart, type EmpPartKey, type RaceKey,
+  MIN_INV, computeAwards, employeeRaces, employeeScorer, everyone, improvements, thanksList,
+  type Award, type AwardBranch, type AwardPerson, type EmpPart, type EmpPartKey, type RaceKey, type RiseMap,
 } from "@/lib/awards";
 
 export type QualityRow = {
@@ -106,8 +106,20 @@ export function buildBoard(rows: QualityRow[], nameOf: (r: QualityRow) => string
 }
 
 export const RACES: { key: RaceKey; icon: string; title: string }[] = [
-  { key: "employee", icon: "⭐", title: "أحسن موظف" }, { key: "invoices", icon: "🧾", title: "أحسن فواتير" }, { key: "sales", icon: "💰", title: "أحسن موظف مبيعات" },
+  { key: "employee", icon: "⭐", title: "أحسن موظف" }, { key: "sales", icon: "💰", title: "أحسن موظف مبيعات" }, { key: "rising", icon: "📈", title: "أكثر واحد تحسّن" },
 ];
+
+/**
+ * 📈 «أكثر واحد تحسّن»: نقاط «أحسن موظف» (بلا تقييم المشرف) الشهر اللي فات والشهر هذا لكل موظف — من نفس المصدر
+ * (leaderboard_quality) للشهرين. يدخل اللي عنده نقاط في الاثنين (5 فواتير وفوق).
+ */
+export function riseFrom(prevRows: QualityRow[] | undefined, rows: QualityRow[]): RiseMap {
+  const m: RiseMap = new Map();
+  if (!prevRows?.length) return m;
+  const before = new Map(buildBoard(prevRows).employees.filter((x) => x.score != null).map((x) => [x.id, x.score!]));
+  for (const x of buildBoard(rows).employees) if (x.score != null && before.has(x.id)) m.set(x.id, { before: before.get(x.id)!, now: x.score });
+  return m;
+}
 
 /** موظف في سباق الجوايز: نقاطه ومركزه في كل جايزة، نقاط قوته (ميداليات)، ضعفه (بنود ضاعت فيها نقاط)، وشن ناقصه باش يربح. */
 export type RaceView = BoardItem & {
@@ -135,7 +147,7 @@ const ORD = ["الأول", "الثاني", "الثالث"];
  * للموظفين) — «أحسن موظف» في الاجتماع ممكن يتبدّل شوية بيه. name: الاسم اللي يبان (من التطبيق ولا أمارسوفت).
  * الوزن في كل الكلام بالوصف بس (بلا جرامات).
  */
-export function raceBoard(rows: QualityRow[], name: (r: QualityRow) => string, branchName: (code: string) => string) {
+export function raceBoard(rows: QualityRow[], name: (r: QualityRow) => string, branchName: (code: string) => string, prevRows?: QualityRow[]) {
   // نفس الاسم في فرعين: نزيدوا الفرع باش الجوايز ما تتلخبطش (زي الاجتماع).
   const raw = new Map(rows.map((r) => [idOf(r), name(r)]));
   const nm = (r: QualityRow) => {
@@ -148,12 +160,13 @@ export function raceBoard(rows: QualityRow[], name: (r: QualityRow) => string, b
   const branches: AwardBranch[] = codes.map((code) => ({
     code, name: branchName(code), grams: 0, prevGrams: 0, invoices: 0, rec: 0, onTime: null, waPct: null, team: [], cards: 0, customers: 0, returners: 0,
   }));
-  const awards = computeAwards(branches, people);
+  const rise = riseFrom(prevRows, rows);
+  const awards = computeAwards(branches, people, { rise });
   const empAwards: Award[] = RACES.map((r) => awards.find((a) => a.key === r.key)).filter((a): a is Award => !!a);
-  const imp = improvements(branches, people, awards).filter((x) => x.kind === "employee");
+  const imp = improvements(branches, people, awards, { rise }).filter((x) => x.kind === "employee");
   const all = everyone(branches, people, awards).filter((x) => x.kind === "employee");
   const { winners } = thanksList(empAwards, { people, branches, imp });
-  const races = employeeRaces(people);
+  const races = employeeRaces(people, rise);
 
   // الوزن بالكلام: ميدالية «الوزن» = «الأول/الثاني/الثالث في الوزن (بعد فلان)»، و«🏋️ أكثر وزن» بلا جرامات.
   const wOrder = weightOrder(rows.filter((r) => !r.is_manager));
@@ -170,7 +183,7 @@ export function raceBoard(rows: QualityRow[], name: (r: QualityRow) => string, b
     const lead = empAwards.find((a) => a.winner === p.name);
     return {
       ...it, name: p.name,
-      races: races.get(it.id) ?? { employee: { score: null, rank: null }, invoices: { score: null, rank: null }, sales: { score: null, rank: null } },
+      races: races.get(it.id) ?? { employee: { score: null, rank: null }, sales: { score: null, rank: null }, rising: { score: null, rank: null } },
       medals: (all.find((x) => x.name === p.name)?.medals ?? []).map((m) => medalWords(it.id, m)),
       problems: imp.find((x) => x.name === p.name)?.problems ?? [],
       toWin: imp.find((x) => x.name === p.name)?.toWin ?? [],
@@ -180,11 +193,13 @@ export function raceBoard(rows: QualityRow[], name: (r: QualityRow) => string, b
   };
   const employees = base.employees.map(view);
 
-  // الأول والثاني في كل جايزة: اللي خذا جايزة قبلها (أحسن موظف، بعدها الفواتير، بعدها المبيعات) ما يدخلش.
+  // الأول والثاني في كل جايزة: اللي خذا جايزة قبلها (أحسن موظف، بعدها المبيعات، بعدها التحسّن) ما يدخلش.
+  // «أكثر واحد تحسّن» للي زادت نقاطه بس.
   const used = new Set<string>();
   const summary: RaceAward[] = RACES.map((r) => {
     const a = empAwards.find((x) => x.key === r.key);
-    const eligible = employees.filter((e) => e.races[r.key].rank != null && !used.has(e.name))
+    const eligible = employees.filter((e) => e.races[r.key].rank != null && !used.has(e.name)
+      && (r.key !== "rising" || (e.races.rising.score ?? 0) > 0))
       .sort((x, y) => x.races[r.key].rank! - y.races[r.key].rank!);
     const w = eligible.find((e) => e.name === a?.winner) ?? null;
     const second = eligible.find((e) => e !== w) ?? null;
@@ -192,5 +207,5 @@ export function raceBoard(rows: QualityRow[], name: (r: QualityRow) => string, b
     return { key: r.key, icon: r.icon, title: r.title, winner: w?.name ?? null, score: w?.races[r.key].score ?? null,
       second: second?.name ?? null, secondScore: second?.races[r.key].score ?? null };
   });
-  return { awards: summary, employees, managers: base.managers, invMin: INV_AWARD_MIN };
+  return { awards: summary, employees, managers: base.managers, hasPrev: rise.size > 0 };
 }
