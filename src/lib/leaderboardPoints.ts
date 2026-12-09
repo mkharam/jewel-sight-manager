@@ -2,14 +2,17 @@
 // بطاقة الولاء، نسبة الزباين اللي رجعوا، الفاتورة في وقتها) + 10% عدد الفواتير + 10% الوزن + 5% كم زبون رجع
 // + 5% كم زبون جديد + 5% قطع قديمة — كل بند قدام الأحسن بين الموظفين. الفرق الوحيد: تقييم المشرف ما يدخلش هنا
 // (يبان في الاجتماع بس). المشرفين لحالهم (بيناتهم) زي الجوايز. لكل بند كم نقطة ضاعت عليه («اللي منزّله»).
-import { MIN_INV, employeeScorer, type AwardPerson, type EmpPart, type EmpPartKey } from "@/lib/awards";
+import {
+  MIN_INV, computeAwards, employeeRaces, employeeScorer, everyone, improvements, thanksList,
+  type Award, type AwardBranch, type AwardPerson, type EmpPart, type EmpPartKey, type RaceKey,
+} from "@/lib/awards";
 
 export type QualityRow = {
   branch_code: string; sman: string; salesman_name: string | null; is_manager: boolean;
   invoices: number; rec: number; cards: number; customers: number; returners: number; on_time: number; entry_known: number;
   grams: number; old_pieces: number;
 };
-/** بند للعرض: شنو، العدد بالكلام، وكم نقطة ضاعت عليه (أرقام كاملة، مجموعهم = 100 − النقاط). */
+/** بند للعرض: شن هو، العدد بالكلام، وكم نقطة ضاعت عليه (أرقام كاملة، مجموعهم = 100 − النقاط). */
 export type ShowPart = { key: EmpPartKey; label: string; text: string; lost: number };
 export type BoardItem = QualityRow & { id: string; score: number | null; parts: ShowPart[]; weakest: ShowPart[] };
 
@@ -84,4 +87,64 @@ export function buildBoard(rows: QualityRow[]): { employees: BoardItem[]; manage
     return items.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.invoices - a.invoices);
   };
   return { employees: group(rows.filter((r) => !r.is_manager)), managers: group(rows.filter((r) => r.is_manager)) };
+}
+
+export const RACES: { key: RaceKey; icon: string; title: string }[] = [
+  { key: "employee", icon: "⭐", title: "أحسن موظف" }, { key: "invoices", icon: "🧾", title: "أحسن فواتير" }, { key: "sales", icon: "💰", title: "أحسن موظف مبيعات" },
+];
+
+/** موظف في سباق الجوايز: نقاطه ومركزه في كل جايزة، نقاط قوته (ميداليات)، ضعفه (بنود ضاعت فيها نقاط)، وشن ناقصه باش يربح. */
+export type RaceView = BoardItem & {
+  name: string;
+  races: Record<RaceKey, { score: number | null; rank: number | null }>;
+  /** 🥇🥈🥉 في كل حاجة كان فيها من الأوائل — نقاط قوته بالأرقام. */
+  medals: string[];
+  /** نقاط ضعفه بالكلام (اللي ما هوش ماشي الأول). */
+  problems: string[];
+  /** باش يربح كل جايزة: الهدف بالأرقام. */
+  toWin: string[];
+  /** الجايزة اللي ماشي ياخذها لو الشهر يقفل توا. */
+  leads: string | null;
+  /** لو ماشي ياخذ جايزة: قريب من جايزة ثانية. */
+  notes: string[];
+};
+
+/**
+ * سباق جوايز الموظفين لشهر، بحسبة الجوايز نفسها (computeAwards، improvements، everyone): مين ماشي ياخذ كل جايزة
+ * (كل واحد جايزة وحدة)، والثاني، ولكل موظف مركزه في كل جايزة وقوته وضعفه وشن ناقصه. بلا تقييم المشرف (ما يبانش
+ * للموظفين) — «أحسن موظف» في الاجتماع ممكن يتبدّل شوية بيه. name: الاسم اللي يبان (من التطبيق ولا أمارسوفت).
+ */
+export function raceBoard(rows: QualityRow[], name: (r: QualityRow) => string, branchName: (code: string) => string) {
+  const base = buildBoard(rows);
+  // نفس الاسم في فرعين: نزيدوا الفرع باش الجوايز ما تتلخبطش (زي الاجتماع).
+  const raw = new Map(rows.map((r) => [`${r.branch_code}|${r.sman}`, name(r)]));
+  const nm = (r: QualityRow) => {
+    const n = raw.get(`${r.branch_code}|${r.sman}`)!;
+    return rows.some((o) => o !== r && raw.get(`${o.branch_code}|${o.sman}`) === n) ? `${n} (${branchName(r.branch_code)})` : n;
+  };
+  const people: AwardPerson[] = rows.map((r) => ({ ...personOf(r), name: nm(r) }));
+  const codes = [...new Set(rows.map((r) => r.branch_code))];
+  const branches: AwardBranch[] = codes.map((code) => ({
+    code, name: branchName(code), grams: 0, prevGrams: 0, invoices: 0, rec: 0, onTime: null, waPct: null, team: [], cards: 0, customers: 0, returners: 0,
+  }));
+  const awards = computeAwards(branches, people);
+  const empAwards: Award[] = RACES.map((r) => awards.find((a) => a.key === r.key)).filter((a): a is Award => !!a);
+  const imp = improvements(branches, people, awards).filter((x) => x.kind === "employee");
+  const all = everyone(branches, people, awards).filter((x) => x.kind === "employee");
+  const { winners } = thanksList(empAwards, { people, branches, imp });
+  const races = employeeRaces(people);
+  const view = (it: BoardItem): RaceView => {
+    const p = people.find((x) => x.id === it.id)!;
+    const lead = empAwards.find((a) => a.winner === p.name);
+    return {
+      ...it, name: p.name,
+      races: races.get(it.id) ?? { employee: { score: null, rank: null }, invoices: { score: null, rank: null }, sales: { score: null, rank: null } },
+      medals: all.find((x) => x.name === p.name)?.medals ?? [],
+      problems: imp.find((x) => x.name === p.name)?.problems ?? [],
+      toWin: imp.find((x) => x.name === p.name)?.toWin ?? [],
+      leads: lead ? `${lead.icon} ${lead.title}` : null,
+      notes: winners.find((w) => w.name === p.name)?.notes ?? [],
+    };
+  };
+  return { awards: empAwards, employees: base.employees.map(view), managers: base.managers };
 }

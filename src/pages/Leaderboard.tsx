@@ -1,8 +1,8 @@
-// لوحة المتصدرين — شهرية: الترتيب بنقاط «أحسن موظف» في الجوايز (نفس الحسبة، leaderboardPoints): الجودة (التسجيل،
-// الولاء، الزباين اللي رجعوا، الفاتورة في وقتها) + عدد الفواتير + الوزن + الزباين والقطع القديمة. بلا تقييم المشرف
-// (يبان في الاجتماع بس). المشرفين لحالهم زي الجوايز. تحت كل واحد «اللي منزّله» (أكثر بندين ضاعت فيهم نقاط)،
-// والضغط عليه يفتح كل بنوده بأعدادها، وكم نقطة ضاعت في كل واحد، للشهر هذا والشهرين اللي قبله.
-// الموظفين يشوفوا الأعداد والنقاط بس (الوزن نسبة من الأكثر، مش جرامات)؛ المدير العام يشوف الوزن والفلوس تحت كل واحد.
+// لوحة المتصدرين — شهرية، سباق جوايز الموظفين قبل ما تتعلن: «أحسن موظف» و«أحسن فواتير» و«أحسن موظف مبيعات»
+// بحسبة الجوايز نفسها (raceBoard: computeAwards/improvements/everyone) — مين ماشي ياخذ كل جايزة لو الشهر يقفل توا،
+// والترتيب بأي جايزة. تحت كل موظف: مركزه في الثلاثة، 💪 قوته (ميدالياته)، ⬇️ ضعفه (وين ضاعت نقاطه)، والضغط عليه
+// يورّي «باش يربح» بالأرقام. بلا تقييم المشرف (ما يبانش للموظفين؛ يدخل في الاجتماع).
+// المشرفين ما يبانوش للموظفين — المدير العام بس يشوفهم (لحالهم، بيناتهم)، ويشوف الوزن والفلوس تحت كل واحد.
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,11 +13,12 @@ import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useAuth, hasRole } from "@/hooks/useAuth";
 import { sb, periodDays, periodLabel, daysToRange, type Period, sharedSalesmen, isSoloSeller, isMonthPeriod, prevMonth, tripoliToday, DATA_START_MONTH } from "@/lib/amarsoft";
-import { MIN_INV } from "@/lib/awards";
-import { buildBoard, toQualityRow, type BoardItem } from "@/lib/leaderboardPoints";
+import { MIN_INV, type RaceKey } from "@/lib/awards";
+import { RACES, buildBoard, raceBoard, toQualityRow, type BoardItem, type QualityRow, type RaceView } from "@/lib/leaderboardPoints";
 import MonthPicker from "@/components/MonthPicker";
 import { usePeriodParam } from "@/hooks/usePeriodParam";
 import { TabLink } from "@/components/PageTabs";
+import { cn } from "@/lib/utils";
 
 type Row = {
   branch_code: string; branch_name: string | null; sman: string; salesman_name: string | null; profile_id: string | null;
@@ -27,6 +28,7 @@ type Tagging = { branch_code: string; branch_name: string; invoices: number; tag
 
 const MEDALS = ["🥇", "🥈", "🥉"];
 const ALL = "all";
+const SHORT: Record<RaceKey, string> = { employee: "أحسن موظف", invoices: "أحسن فواتير", sales: "أحسن مبيعات" };
 
 const rangeOf = (period: Period) => { const { from, to } = periodDays(period); return daysToRange(from, to); };
 
@@ -39,24 +41,24 @@ async function fetchNumbers(period: Period) {
   return ((data ?? []) as Row[]).filter((r) => isSoloSeller(shared, r));
 }
 
-/** النقاط: أعداد كل بائع (leaderboard_quality — تنفتح للموظفين) ← اللوحة بالحسبة متاع الجوايز. */
-async function fetchBoard(period: Period) {
+/** أعداد كل بائع للشهر (leaderboard_quality — تنفتح للموظفين، بلا فلوس ولا بيانات زباين). */
+async function fetchRows(period: Period): Promise<QualityRow[]> {
   const { start, end } = rangeOf(period);
   const { data, error } = await sb.rpc("leaderboard_quality", { p_start: start, p_end: end });
   if (error) throw error;
-  return buildBoard(((data ?? []) as Record<string, unknown>[]).map(toQualityRow));
+  return ((data ?? []) as Record<string, unknown>[]).map(toQualityRow);
 }
-const boardKey = (period: Period) => ["leaderboard-board", period] as const;
+const rowsKey = (period: Period) => ["leaderboard-rows", period] as const;
 
 const scoreCls = (s: number | null) => (s == null ? "text-muted-foreground" : s >= 60 ? "text-emerald-600" : s < 35 ? "text-red-600" : "text-amber-600");
 
-/** «اللي منزّله»: أكثر بندين ضاعت فيهم نقاط — ولو هو نفسه اللي يقرا: «منزّلك». */
+/** ⬇️ ضعفه: أكثر بندين ضاعت فيهم نقاط («أحسن موظف») — ولو هو نفسه اللي يقرا: «ضعفك». */
 function Weakest({ it, me }: { it: BoardItem; me: boolean }) {
-  if (it.score == null) return <p className="mt-1.5 text-xs text-muted-foreground">أقل من {MIN_INV} فواتير — النقاط تبدا من {MIN_INV}.</p>;
-  if (!it.weakest.length) return <p className="mt-1.5 text-xs font-semibold text-emerald-600">كامل في كل شي 👏</p>;
+  if (it.score == null) return <p className="mt-1.5 text-xs text-muted-foreground">أقل من {MIN_INV} فواتير — يدخل السباق من {MIN_INV}.</p>;
+  if (!it.weakest.length) return null;
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs">
-      <span className="font-semibold text-red-600">⬇️ {me ? "اللي منزّلك" : "اللي منزّله"}:</span>
+      <span className="font-semibold text-red-600">⬇️ {me ? "ضعفك" : "ضعفه"}:</span>
       {it.weakest.map((w) => (
         <span key={w.key} className="rounded-md border border-red-500/40 bg-red-500/10 px-1.5 py-0.5">
           {w.label} <b className="tabular-nums text-red-600">−{w.lost}</b>
@@ -92,9 +94,10 @@ export default function Leaderboard() {
   // شهري بس: «الشهر» (الشهر هذا) ولا أي شهر من اختيار الشهر.
   const [period, setPeriod] = usePeriodParam<Period>("month", { keys: ["month"] });
   const [branch, setBranch] = useState(ALL);
+  const [race, setRace] = useState<RaceKey>("employee");
   const [open, setOpen] = useState<BoardItem | null>(null);
 
-  const board = useQuery({ queryKey: boardKey(period), queryFn: () => fetchBoard(period) });
+  const rowsQ = useQuery({ queryKey: rowsKey(period), queryFn: () => fetchRows(period) });
   const numbers = useQuery({ queryKey: ["amarsoft-leaderboard-v2", period, ALL], queryFn: () => fetchNumbers(period) });
   const tagging = useQuery({
     queryKey: ["amarsoft-branch-tagging", period],
@@ -107,50 +110,21 @@ export default function Leaderboard() {
   });
 
   const rowOf = useMemo(() => new Map((numbers.data ?? []).map((r) => [`${r.branch_code}|${r.sman}`, r])), [numbers.data]);
-  /** الاسم زي ما كان في اللوحة (من التطبيق)، ولا اسم أمارسوفت. */
-  const nameOf = (it: BoardItem) => rowOf.get(it.id)?.salesman_name || it.salesman_name || it.sman;
+  const bName = useMemo(() => {
+    const m = new Map((tagging.data ?? []).map((t) => [t.branch_code, t.branch_name]));
+    return (c: string) => m.get(c) ?? c;
+  }, [tagging.data]);
+  // الاسم زي ما كان في اللوحة (من التطبيق)، ولا اسم أمارسوفت.
+  const view = useMemo(() => rowsQ.data
+    ? raceBoard(rowsQ.data, (r) => rowOf.get(`${r.branch_code}|${r.sman}`)?.salesman_name || r.salesman_name || r.sman, (c) => bName(c).replace(/^\d+\s*-\s*/, ""))
+    : null, [rowsQ.data, rowOf, bName]);
   const isMe = (it: BoardItem) => !!user && rowOf.get(it.id)?.profile_id === user.id;
-  const bName = (c: string) => tagging.data?.find((t) => t.branch_code === c)?.branch_name ?? c;
-  const inBranch = (xs: BoardItem[]) => xs.filter((x) => branch === ALL || x.branch_code === branch);
-  const employees = inBranch(board.data?.employees ?? []);
-  const managers = inBranch(board.data?.managers ?? []);
-  const first = employees[0]?.score != null ? employees[0] : null;
+  const inBranch = <T extends BoardItem>(xs: T[]) => xs.filter((x) => branch === ALL || x.branch_code === branch);
+  const employees = inBranch(view?.employees ?? []).sort((a, b) =>
+    (b.races[race].score ?? -1) - (a.races[race].score ?? -1) || b.invoices - a.invoices);
+  const managers = isAdmin ? inBranch(view?.managers ?? []) : [];
   const scopeTagging = (tagging.data ?? []).filter((t) => branch === ALL || t.branch_code === branch);
   const untaggedBranches = scopeTagging.filter((t) => Number(t.invoices) > 0 && Number(t.tagged) < Number(t.invoices));
-
-  const list = (xs: BoardItem[]) => (
-    <div className="space-y-2">
-      {xs.map((it, i) => {
-        const me = isMe(it);
-        const scored = it.score != null;
-        const r = rowOf.get(it.id);
-        return (
-          <button key={it.id} onClick={() => setOpen(it)} className="w-full text-right">
-            <Card className={`p-3 ${i < 3 && scored ? "border-primary/40" : ""} ${me ? "ring-2 ring-primary" : ""}`}>
-              <div className="flex items-center gap-3">
-                <div className="w-10 text-center text-2xl font-bold shrink-0">
-                  {scored && i < 3 ? MEDALS[i] : <span className="text-base text-muted-foreground">{scored ? i + 1 : "—"}</span>}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="font-bold truncate flex items-center gap-1.5">
-                    {nameOf(it)}
-                    {me && <Badge className="text-[10px]">أنت</Badge>}
-                  </div>
-                  <div className="text-xs text-muted-foreground">{bName(it.branch_code)} · {it.invoices} فاتورة</div>
-                </div>
-                <div className="shrink-0 text-center">
-                  <div className={`text-2xl font-black leading-none tabular-nums ${scoreCls(it.score)}`}>{it.score ?? "—"}</div>
-                  <div className="text-[10px] text-muted-foreground">نقطة</div>
-                </div>
-              </div>
-              <Weakest it={it} me={me} />
-              {isAdmin && r && <Numbers r={r} />}
-            </Card>
-          </button>
-        );
-      })}
-    </div>
-  );
 
   return (
     <div className="max-w-2xl mx-auto space-y-4">
@@ -174,31 +148,118 @@ export default function Leaderboard() {
         ))}
       </div>
 
-      {board.isLoading ? (
+      {rowsQ.isLoading ? (
         <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>
-      ) : board.error ? (
-        <Card className="p-6 text-center text-sm text-destructive">تعذّر تحميل اللوحة: {(board.error as Error).message}</Card>
-      ) : !employees.length && !managers.length ? (
+      ) : rowsQ.error ? (
+        <Card className="p-6 text-center text-sm text-destructive">تعذّر تحميل اللوحة: {(rowsQ.error as Error).message}</Card>
+      ) : !view || (!employees.length && !managers.length) ? (
         <Card className="p-6 text-center text-sm text-muted-foreground leading-relaxed">
           لم يتم تسجيل أي بائع على الفواتير في هذه الفترة. اختر اسم الموظف في خانة "الناقل" في أمارسوفت عند كل بيع.
         </Card>
       ) : (
         <>
-          <Card className="p-4 bg-gold-soft border-primary/30 space-y-1">
-            {first && <p className="text-base"><b>{nameOf(first)}</b> الأول بـ <b>{first.score}</b> نقطة 👏</p>}
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              النقاط من 100 بنفس حسبة «أحسن موظف» في الجوايز: 65 للجودة (تسجيل اسم ورقم الزبون، بطاقة الولاء، الزباين اللي
-              رجعولك، والفاتورة في وقتها)، 10 لعدد الفواتير، 10 للوزن، و15 للزباين اللي رجعوا والجدد والقطع القديمة — كل بند
-              قدام الأحسن. تقييم المشرف يبان في الاجتماع بس. الأحمر تحت كل واحد: وين ضاعت نقاطه — اضغط عليه تشوف الكل.
+          {/* الجوايز لو الشهر يقفل توا — الأول والثاني في كل وحدة. */}
+          <Card className="p-4 bg-gold-soft border-primary/30 space-y-2">
+            <p className="text-sm font-bold">🏆 لو الشهر يقفل توا</p>
+            {view.awards.map((a) => {
+              const w = view.employees.find((e) => e.name === a.winner);
+              return (
+                <div key={a.key} className="flex items-start justify-between gap-2 text-sm">
+                  <span className="shrink-0">{a.icon} {a.title}</span>
+                  <span className="text-left">
+                    <b>{a.winner ?? "—"}</b>
+                    {w && w.races[a.key as RaceKey]?.score != null && <span className="text-xs tabular-nums"> ({w.races[a.key as RaceKey].score})</span>}
+                    {a.runnerUp && <span className="block text-[11px] text-muted-foreground">بعده: {a.runnerUp}</span>}
+                  </span>
+                </div>
+              );
+            })}
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              تتبدّل لين آخر يوم في الشهر، وكل واحد ياخذ جايزة وحدة بس. نفس حسبة الجوايز — إلا تقييم المشرف، يدخل في الاجتماع.
+              اضغط على أي واحد تشوف شن ناقصه باش يربح.
             </p>
           </Card>
 
-          {list(employees)}
+          {/* الترتيب بأي جايزة. */}
+          <div className="grid grid-cols-3 gap-1.5" role="tablist">
+            {RACES.map((r) => (
+              <button key={r.key} type="button" role="tab" aria-selected={race === r.key} onClick={() => setRace(r.key)}
+                className={cn("rounded-full border px-2 py-2 text-xs font-semibold transition-colors",
+                  race === r.key ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:bg-secondary")}>
+                {r.icon} {SHORT[r.key]}
+              </button>
+            ))}
+          </div>
 
+          <div className="space-y-2">
+            {employees.map((it) => {
+              const me = isMe(it);
+              const sc = it.races[race];
+              const r = rowOf.get(it.id);
+              return (
+                <button key={it.id} onClick={() => setOpen(it)} className="w-full text-right">
+                  <Card className={`p-3 ${sc.rank && sc.rank <= 3 ? "border-primary/40" : ""} ${me ? "ring-2 ring-primary" : ""}`}>
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 text-center text-2xl font-bold shrink-0">
+                        {sc.rank && sc.rank <= 3 ? MEDALS[sc.rank - 1] : <span className="text-base text-muted-foreground">{sc.rank ?? "—"}</span>}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="font-bold truncate flex items-center gap-1.5">
+                          {it.name}
+                          {me && <Badge className="text-[10px]">أنت</Badge>}
+                        </div>
+                        <div className="text-xs text-muted-foreground">{bName(it.branch_code)} · {it.invoices} فاتورة</div>
+                      </div>
+                      <div className="shrink-0 text-center">
+                        <div className={`text-2xl font-black leading-none tabular-nums ${scoreCls(sc.score)}`}>{sc.score ?? "—"}</div>
+                        <div className="text-[10px] text-muted-foreground">نقطة</div>
+                      </div>
+                    </div>
+                    {/* مركزه في الثلاث جوايز، ولو ماشي ياخذ وحدة منهم. */}
+                    {it.score != null && (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px]">
+                        {RACES.map((x) => (
+                          <span key={x.key} className={cn("rounded-full border px-2 py-0.5 tabular-nums", x.key === race && "border-primary/60 font-semibold")}>
+                            {x.icon} {it.races[x.key].rank ?? "—"}
+                          </span>
+                        ))}
+                        {it.leads && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">🏆 ماشي ياخذ {it.leads}</span>}
+                      </div>
+                    )}
+                    {it.medals.length > 0 && (
+                      <p className="mt-1.5 text-xs text-emerald-700 dark:text-emerald-300">💪 {me ? "قوتك" : "قوته"}: {it.medals.slice(0, 2).join(" · ")}</p>
+                    )}
+                    <Weakest it={it} me={me} />
+                    {isAdmin && r && <Numbers r={r} />}
+                  </Card>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* المشرفين: للمدير العام بس — ما يتقارنوش بالموظفين قدامهم. */}
           {managers.length > 0 && (
             <div className="space-y-2 pt-2">
-              <p className="px-1 text-sm font-bold">المشرفين — لحالهم <span className="text-xs font-normal text-muted-foreground">(ياخذوا البيعات الكبيرة، فينقارنوا ببعض بس)</span></p>
-              {list(managers)}
+              <p className="px-1 text-sm font-bold">المشرفين — ليك انت بس <span className="text-xs font-normal text-muted-foreground">(الموظفين ما يشوفوهمش؛ نقاطهم بيناتهم)</span></p>
+              {managers.map((it, i) => {
+                const r = rowOf.get(it.id);
+                return (
+                  <button key={it.id} onClick={() => setOpen(it)} className="w-full text-right">
+                    <Card className="p-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 text-center text-base text-muted-foreground shrink-0">{it.score != null ? i + 1 : "—"}</div>
+                        <div className="flex-1 min-w-0">
+                          <div className="font-bold truncate">{r?.salesman_name || it.salesman_name || it.sman}</div>
+                          <div className="text-xs text-muted-foreground">{bName(it.branch_code)} · {it.invoices} فاتورة</div>
+                        </div>
+                        <div className={`shrink-0 text-2xl font-black tabular-nums ${scoreCls(it.score)}`}>{it.score ?? "—"}</div>
+                      </div>
+                      <Weakest it={it} me={false} />
+                      {r && <Numbers r={r} />}
+                    </Card>
+                  </button>
+                );
+              })}
             </div>
           )}
         </>
@@ -217,7 +278,10 @@ export default function Leaderboard() {
 
       <Sheet open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
         <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto" dir="rtl">
-          {open && <EmployeeStats item={open} name={nameOf(open)} branchName={bName(open.branch_code)} period={period} isAdmin={isAdmin} me={isMe(open)} />}
+          {open && (
+            <EmployeeStats item={open} name={"name" in open ? (open as RaceView).name : rowOf.get(open.id)?.salesman_name || open.salesman_name || open.sman}
+              branchName={bName(open.branch_code)} period={period} isAdmin={isAdmin} me={isMe(open)} />
+          )}
         </SheetContent>
       </Sheet>
     </div>
@@ -246,7 +310,9 @@ function monthsUpTo(period: Period): Period[] {
   return out;
 }
 
-// موظف واحد شهر بشهر: نقاطه ومركزه، وكل بنوده بأعدادها وكم نقطة ضاعت في كل واحد.
+const isRace = (x: BoardItem): x is RaceView => "races" in x;
+
+// موظف واحد: الشهر هذا (مركزه في الجوايز، قوته، ضعفه، وشن ناقصه باش يربح بالأرقام)، وبعدها نقاطه شهر بشهر.
 function EmployeeStats({ item, name, branchName, period, isAdmin, me }: {
   item: BoardItem; name: string; branchName: string; period: Period; isAdmin: boolean; me: boolean;
 }) {
@@ -256,7 +322,7 @@ function EmployeeStats({ item, name, branchName, period, isAdmin, me }: {
     queryKey: ["leaderboard-person", item.id, months.join(",")],
     // نفس كاش اللوحة — الشهر المفتوح ما يتعاودش.
     queryFn: async () => Promise.all(months.map(async (m) => {
-      const b = await qc.fetchQuery({ queryKey: boardKey(m), queryFn: () => fetchBoard(m) });
+      const b = buildBoard(await qc.fetchQuery({ queryKey: rowsKey(m), queryFn: () => fetchRows(m) }));
       const grp = item.is_manager ? b.managers : b.employees;
       const scored = grp.filter((x) => x.score != null);
       const mine = grp.find((x) => x.id === item.id) ?? null;
@@ -264,20 +330,54 @@ function EmployeeStats({ item, name, branchName, period, isAdmin, me }: {
       return { period: m, mine, place: place >= 0 ? place + 1 : null, of: scored.length };
     })),
   });
+  const rv = isRace(item) ? item : null;
+  const you = (a: string, b: string) => (me ? a : b);
 
   return (
     <>
       <SheetHeader>
         <SheetTitle>{name} — {branchName}</SheetTitle>
       </SheetHeader>
-      <p className="text-xs text-muted-foreground mt-1">
-        نقاطه شهر بشهر، ومركزه بين {item.is_manager ? "المشرفين" : "الموظفين"}. الرقم الأحمر: كم نقطة ضاعت في البند.
+      {rv && rv.score != null && (
+        <div className="mt-3 space-y-2 text-sm">
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            {RACES.map((x) => (
+              <span key={x.key} className="rounded-full border px-2 py-1 tabular-nums">
+                {x.icon} {x.title}: {rv.races[x.key].rank ? `المركز ${rv.races[x.key].rank}` : "—"} ({rv.races[x.key].score ?? "—"})
+              </span>
+            ))}
+          </div>
+          {rv.leads && <p className="font-semibold text-emerald-700 dark:text-emerald-300">🏆 ماشي ياخذ {rv.leads} لو الشهر يقفل توا</p>}
+          {rv.medals.length > 0 && (
+            <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/5 p-2">
+              <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">💪 {you("قوتك", "قوته")}</p>
+              {rv.medals.map((m) => <p key={m} className="text-xs">{m}</p>)}
+            </div>
+          )}
+          {rv.problems.length > 0 && (
+            <div className="rounded-lg border border-red-500/40 bg-red-500/5 p-2">
+              <p className="text-xs font-bold text-red-600">⬇️ {you("ضعفك", "ضعفه")}</p>
+              {rv.problems.map((p) => <p key={p} className="text-xs">✗ {p}</p>)}
+            </div>
+          )}
+          {(rv.toWin.length > 0 || rv.notes.length > 0) && (
+            <div className="rounded-lg border border-primary/40 bg-primary/5 p-2">
+              <p className="text-xs font-bold">🎯 {you("باش تربح", "باش يربح")}</p>
+              {rv.toWin.map((t) => <p key={t} className="text-xs">→ {t}</p>)}
+              {rv.notes.map((t) => <p key={t} className="text-xs">→ {t}</p>)}
+            </div>
+          )}
+        </div>
+      )}
+      <p className="mt-3 text-xs text-muted-foreground">
+        نقاط «أحسن موظف» شهر بشهر، ومركزه بين {item.is_manager ? "المشرفين" : "الموظفين"} — الرقم الأحمر: كم نقطة ضاعت في البند.
+        {item.is_manager ? "" : " (المركز هنا في «أحسن موظف» بس.)"}
       </p>
       {isLoading ? (
         <div className="flex justify-center py-10"><Loader2 className="size-5 animate-spin text-primary" /></div>
       ) : (
-        <div className="mt-3 space-y-2">
-          {data?.map((d) => (
+        <div className="mt-2 space-y-2">
+          {data?.map((d, i) => (
             <Card key={d.period} className="p-3">
               <div className="flex justify-between items-center gap-2">
                 <span className="font-bold">{periodLabel(d.period)}</span>
@@ -289,7 +389,7 @@ function EmployeeStats({ item, name, branchName, period, isAdmin, me }: {
                   : <span className="text-xs text-muted-foreground">ما باعش في الشهر هذا</span>}
               </div>
               {d.mine && <Weakest it={d.mine} me={me} />}
-              {d.mine && <PartsTable it={d.mine} />}
+              {d.mine && i === 0 && <PartsTable it={d.mine} />}
             </Card>
           ))}
           {isAdmin && (

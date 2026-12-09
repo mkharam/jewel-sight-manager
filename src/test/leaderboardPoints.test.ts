@@ -1,6 +1,6 @@
 // نقاط المتصدرين = «أحسن موظف» في الجوايز (بلا تقييم المشرف)، والمشرفين لحالهم، وكم نقطة ضاعت في كل بند.
 import { describe, expect, it } from "vitest";
-import { buildBoard, toQualityRow, type QualityRow } from "@/lib/leaderboardPoints";
+import { buildBoard, raceBoard, toQualityRow, type QualityRow } from "@/lib/leaderboardPoints";
 import { computeAwards, employeeScorer, type AwardPerson } from "@/lib/awards";
 
 const row = (o: Partial<QualityRow>): QualityRow => ({
@@ -58,5 +58,30 @@ describe("buildBoard", () => {
       customers: "9", returners: "2", on_time: "10", entry_known: "12", grams: "55.5", old_pieces: "2" });
     expect(r.grams).toBe(55.5);
     expect(r.is_manager).toBe(true);
+  });
+});
+
+describe("raceBoard — سباق جوايز الموظفين", () => {
+  const rb = raceBoard(rows, (r) => r.salesman_name ?? r.sman, (c) => `فرع ${c}`);
+
+  it("كل جايزة لواحد، وكل واحد جايزة وحدة، والماشي ياخذها عنده «leads»", () => {
+    const winners = rb.awards.map((a) => a.winner).filter(Boolean);
+    expect(new Set(winners).size).toBe(winners.length);
+    for (const a of rb.awards) if (a.winner) expect(rb.employees.find((e) => e.name === a.winner)?.leads).toContain(a.title);
+  });
+
+  it("المركز 1 في كل جايزة عنده أعلى نقاط، واللي فواتيره قليلة بلا مركز", () => {
+    for (const k of ["employee", "invoices", "sales"] as const) {
+      const top = rb.employees.find((e) => e.races[k].rank === 1)!;
+      const max = Math.max(...rb.employees.map((e) => e.races[k].score ?? -1));
+      expect(top.races[k].score).toBe(max);
+    }
+    expect(rb.employees.find((e) => e.sman === "C")!.races.employee.rank).toBeNull();
+  });
+
+  it("اللي ما هوش ماشي ياخذ جايزة: عنده «باش يربح» بالأرقام، والمشرفين برا", () => {
+    const rest = rb.employees.filter((e) => !e.leads && e.score != null);
+    for (const e of rest) expect(e.toWin.length).toBeGreaterThan(0);
+    expect(rb.employees.some((e) => e.is_manager)).toBe(false);
   });
 });

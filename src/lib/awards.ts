@@ -580,6 +580,29 @@ export type Improve = {
   weak: boolean;
 };
 
+export type RaceKey = "employee" | "invoices" | "sales";
+/**
+ * سباق جوايز الموظفين (للمتصدرين): نقاط كل موظف في «أحسن موظف» و«أحسن فواتير» و«أحسن موظف مبيعات» — من 100،
+ * نفس الأرقام اللي في الجوايز (scoring) — وترتيبه في كل وحدة (المتعادلين: الأكثر فواتير قدام). المشرفين برا، واللي
+ * عنده أقل من MIN_INV فواتير بلا نقاط ولا ترتيب.
+ */
+export function employeeRaces(people: AwardPerson[]): Map<string, Record<RaceKey, { score: number | null; rank: number | null }>> {
+  const S = scoring([], people);
+  const fns: Record<RaceKey, (p: AwardPerson) => number | null> = { employee: S.empScore, invoices: S.invScore, sales: S.salesScore };
+  const out = new Map<string, Record<RaceKey, { score: number | null; rank: number | null }>>();
+  for (const k of ["employee", "invoices", "sales"] as RaceKey[]) {
+    const sc = (p: AwardPerson) => { const v = fns[k](p); return v == null ? null : Math.round(v * 100); };
+    const order = ranked(S.pool, sc, (p) => p.invoices);
+    for (const p of people.filter((x) => !x.manager)) {
+      const e = out.get(p.id) ?? ({} as Record<RaceKey, { score: number | null; rank: number | null }>);
+      const i = order.indexOf(p);
+      e[k] = { score: i >= 0 ? sc(p) : null, rank: i >= 0 ? i + 1 : null };
+      out.set(p.id, e);
+    }
+  }
+  return out;
+}
+
 /** لكل فرع ومشرف وموظف ما خذاش جايزته: نقاط الضعف، وشن كان يخلّيه يربح — بنفس حسبة الجوايز بالضبط. */
 export function improvements(branches: AwardBranch[], people: AwardPerson[], awards: Award[]): Improve[] {
   const S = scoring(branches, people);
