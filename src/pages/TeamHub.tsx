@@ -18,24 +18,25 @@ const Leaderboard = lazy(() => import("@/pages/Leaderboard"));
 const Staff = lazy(() => import("@/pages/Staff"));
 const Attendance = lazy(() => import("@/components/team/Attendance"));
 
+// الأساسي قدام (المقارنة، للاجتماع، التقييم، الحضور)؛ الباقي تحت «أكثر» باش الشريط يقعد خفيف.
 const TABS: PageTab[] = [
   { key: "compare", label: "المقارنة", render: () => <TeamCompare />,
     hint: "الفروع جنب بعض، وموظفين كل فرع مع بعض: المبيعات، الربح فوق الذهب، تسجيل الزبون، والتقييم." },
   { key: "meeting", label: "للاجتماع", render: () => <MeetingBoard />,
     hint: "تتعرض قدام الموظفين: بلا فلوس ولا أوزان لكل موظف — يسجّل الزبون، الولاء، زباين راجعين، ونوع البيع. المشرفين لحالهم." },
-  { key: "report", label: "تقرير الشهر", render: () => <MonthReport />,
-    hint: "كل شي يتقيّم على الفروع والموظفين لشهر في صفحة وحدة — تنسخها ولا تبعتها ولا تحمّلها Excel ولا تطبعها." },
-  { key: "numbers", label: "أرقام البائعين", render: () => <StaffEval />,
-    hint: "من فواتير أمارسوفت: الوزن، السعر فوق الذهب، الخصم، الزبائن، والنقاط من 100." },
-  { key: "customers", label: "تسجيل الزبائن", render: () => <CustomerCapture />,
-    hint: "كل فرع وكل بائع: يسجّل اسم ورقم الزبون في الفاتورة ولا لا." },
   { key: "evaluations", label: "التقييم", render: () => <Evaluations />,
     hint: "المشرف يقيّم موظفينه كل يوم، والموظفين مشرفهم مرتين في الشهر. التقييم الذاتي لوحده للمقارنة." },
   { key: "attendance", label: "الحضور", render: () => <Attendance />,
     hint: "من جهاز البصمة في كل فرع: الحضور والغياب والتأخير والخصم — واللي ما بصمش لكن عنده فواتير يبان «حضر بلا بصمة»." },
-  { key: "leaderboard", label: "المتصدرون", render: () => <Leaderboard />,
+  { key: "report", label: "تقرير الشهر", more: true, render: () => <MonthReport />,
+    hint: "كل شي يتقيّم على الفروع والموظفين لشهر في صفحة وحدة — تنسخها ولا تبعتها ولا تحمّلها Excel ولا تطبعها." },
+  { key: "numbers", label: "أرقام البائعين", more: true, render: () => <StaffEval />,
+    hint: "من فواتير أمارسوفت: الوزن، السعر فوق الذهب، الخصم، الزبائن، والنقاط من 100." },
+  { key: "customers", label: "تسجيل الزبائن", more: true, render: () => <CustomerCapture />,
+    hint: "كل فرع وكل بائع: يسجّل اسم ورقم الزبون في الفاتورة ولا لا." },
+  { key: "leaderboard", label: "المتصدرون", more: true, render: () => <Leaderboard />,
     hint: "الترتيب بالوزن — نفس اللي يشوفه الموظفين (بلا أرقام عندهم)." },
-  { key: "accounts", label: "الحسابات", render: () => <Staff />,
+  { key: "accounts", label: "الحسابات", more: true, render: () => <Staff />,
     hint: "حسابات الموظفين في التطبيق: الصلاحيات، الفروع، النشاط، والأجهزة." },
 ];
 
