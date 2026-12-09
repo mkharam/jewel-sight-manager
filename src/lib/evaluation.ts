@@ -122,6 +122,13 @@ export function defaultMonth(today: string) {
   return Number(today.slice(8, 10)) <= 10 ? shiftMonth(cur, -1) : cur;
 }
 
+/** شهور لوحة التقييم: الشهر الحالي و(n-1) قبله — الشهر الجديد يبان من أول يوم فيه، حتى لو الافتراضي
+ *  في أول 10 أيام (defaultMonth) هو الشهر اللي فات. */
+export function boardMonths(today: string, n = 6): string[] {
+  if (!isYmd(today)) return [];
+  return Array.from({ length: n }, (_, i) => shiftMonth(monthStart(today), -i));
+}
+
 /** لون ووصف لأي متوسط (1–5). */
 export function grade(v: number | null | undefined) {
   if (v == null) return { label: "—", text: "text-muted-foreground", bg: "bg-muted" };

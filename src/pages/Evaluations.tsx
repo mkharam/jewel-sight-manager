@@ -20,7 +20,7 @@ import { BranchesCard, CriteriaCard, Kpis, ResultCard, SelfCompare, TrendCard, W
 import { EvalDetail } from "@/components/evaluations/EvalDetail";
 import type { Detail } from "@/components/evaluations/bits";
 import { businessToday } from "@/lib/dates";
-import { GM_EVAL_ENABLED, SELF_EVAL_ENABLED, db, defaultMonth, isYmd, monthLabel, monthStart, shiftMonth, type EvalStaff, type Evaluation, useIsEvalAdmin } from "@/lib/evaluation";
+import { GM_EVAL_ENABLED, SELF_EVAL_ENABLED, boardMonths, db, defaultMonth, isYmd, monthLabel, monthStart, shiftMonth, type EvalStaff, type Evaluation, useIsEvalAdmin } from "@/lib/evaluation";
 import { buildBoard } from "@/lib/evalBoard";
 
 type Tab = "board" | "record" | "settings";
@@ -72,7 +72,8 @@ export default function Evaluations() {
   });
 
   const b = useMemo(() => (data ? buildBoard(data.staff, data.evals, month, businessToday()) : null), [data, month]);
-  const months = Array.from({ length: 6 }, (_, i) => shiftMonth(defaultMonth(businessToday()), -i));
+  // من الشهر الحالي لورا: ديسمبر يبان من 1 ديسمبر، لكن اللوحة تفتح على نوفمبر لين يوم 10 (يكمّلوا تقييمه).
+  const months = boardMonths(businessToday());
 
   if (allowed === undefined) return <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>;
   if (!allowed) return <Card className="max-w-md mx-auto p-6 text-center text-muted-foreground">هذي الصفحة للمدير العام ومسؤول التقييم بس.</Card>;
