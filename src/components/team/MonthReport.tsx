@@ -264,14 +264,15 @@ function BranchMatrix({ codes, names, rows }: { codes: string[]; names: Map<stri
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => {
+            {rows.map((r, ri) => {
               if (r.group) return <tr key={`g-${r.group}`} className="border-t bg-muted/30"><td colSpan={codes.length + 2} className="px-2 py-1 text-[11px] font-bold text-primary sm:text-xs">{r.group}</td></tr>;
               const vals = codes.map((c) => r.get(c));
               const valid = vals.filter((v): v is number => v !== null && Number.isFinite(v));
               const hi = r.better && valid.length > 1 ? Math.max(...valid) : null, lo = r.better && valid.length > 1 ? Math.min(...valid) : null;
               const tot = r.total === "none" ? null : typeof r.total === "function" ? r.total(codes) : valid.reduce((a, b) => a + b, 0);
               return (
-                <tr key={r.label} className="border-t">
+                // «الوزن (جم)» يتعاود (البيع والمخزون) — المفتاح برقم السطر.
+                <tr key={`${ri}-${r.label}`} className="border-t">
                   <td className="sticky right-0 z-10 whitespace-nowrap bg-card px-2 py-1.5 font-medium">{r.label}</td>
                   {vals.map((v, i) => {
                     const best = v !== null && hi !== lo && v === (r.better === "high" ? hi : lo);

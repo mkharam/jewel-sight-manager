@@ -452,53 +452,57 @@ function AwardsCard({ branches, people, label, open, noWa }: {
       )}
 
       {winnerNotes.length > 0 && (
-        <div className="space-y-1.5 rounded-xl border bg-card p-3">
-          <h4 className="font-bold">📝 ملاحظات للي خذوا جايزة — قربوا من جايزة ثانية</h4>
-          <p className="text-xs text-muted-foreground">خذوا جايزة (هم ولا فرعهم)، وكانوا قريبين من جايزة ثانية — باش يعرفوا شن ناقصهم.</p>
-          {winnerNotes.map((t) => (
-            <div key={t.name} className="border-t pt-1.5 text-sm">
-              <p className="font-semibold">
-                {t.name}{t.branch && t.branch !== t.name ? <span className="text-xs font-normal text-muted-foreground"> · {t.branch}</span> : null}
-                <span className="mr-1 rounded-full bg-emerald-500/15 px-1.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">خذا: {t.won.join("، ")}</span>
-              </p>
-              {t.notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
-            </div>
-          ))}
-        </div>
+        <PaperFold title={`📝 ملاحظات للي خذوا جايزة — ${winnerNotes.length}`} note="قربوا من جايزة ثانية — اضغط تفتح">
+          <div className="space-y-1.5 rounded-xl border bg-card p-3">
+            <h4 className="hidden font-bold print:block">📝 ملاحظات للي خذوا جايزة — قربوا من جايزة ثانية</h4>
+            <p className="text-xs text-muted-foreground">خذوا جايزة (هم ولا فرعهم)، وكانوا قريبين من جايزة ثانية — باش يعرفوا شن ناقصهم.</p>
+            {winnerNotes.map((t) => (
+              <div key={t.name} className="border-t pt-1.5 text-sm">
+                <p className="font-semibold">
+                  {t.name}{t.branch && t.branch !== t.name ? <span className="text-xs font-normal text-muted-foreground"> · {t.branch}</span> : null}
+                  <span className="mr-1 rounded-full bg-emerald-500/15 px-1.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">خذا: {t.won.join("، ")}</span>
+                </p>
+                {t.notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
+              </div>
+            ))}
+          </div>
+        </PaperFold>
       )}
 
       {impRest.length > 0 && (
-        <div className="space-y-2 rounded-xl border bg-card p-3">
-          <h4 className="font-bold">📋 شن ناقص اللي ما ربحوش</h4>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            لكل فرع ومشرف وموظف ما خذاش جايزته: <span className="font-semibold text-red-700 dark:text-red-400">✗ نقاط الضعف بالأرقام</span>
-            (⚠️ = عنده 2 وفوق — يحتاج يتحسّن)، و<span className="font-semibold text-emerald-800 dark:text-emerald-300">→ باش يربح</span>: الهدف اللي كان يخلّيه ياخذ الجايزة الشهر هذا، بنفس الحسبة بالضبط.
-            {thanked.size > 0 && " اللي في «يستحقوا الشكر» ملاحظاتهم فوق معاهم."}
-          </p>
-          {(["branch", "manager", "employee"] as const).map((kind) => {
-            const xs = impRest.filter((x) => x.kind === kind);
-            if (!xs.length) return null;
-            return (
-              <div key={kind} className="space-y-1.5">
-                <p className="text-sm font-bold text-muted-foreground">{{ branch: "الفروع", manager: "المشرفين", employee: "الموظفين" }[kind]}</p>
-                <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 print:grid-cols-2">
-                  {xs.map((x) => (
-                    <div key={`${x.kind}|${x.name}|${x.branch}`} className={`min-w-0 space-y-1 rounded-lg border p-2 ${x.weak ? "border-red-300 bg-red-50/60 dark:border-red-900 dark:bg-red-950/20" : ""}`}>
-                      <p className="flex flex-wrap items-center gap-1 text-sm font-semibold">
-                        {x.weak ? "⚠️ " : ""}{x.name}{x.branch ? <span className="text-xs font-normal text-muted-foreground">· {x.branch}</span> : null}
-                        {x.weak && <span className="rounded-full bg-red-500/15 px-1.5 text-[10px] font-bold text-red-700 dark:text-red-300">يحتاج يتحسّن</span>}
-                        {x.got.length > 0 && <span className="rounded-full bg-emerald-500/15 px-1.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">خذا: {x.got.join("، ")}</span>}
-                      </p>
-                      {x.problems.map((pr) => <p key={pr} className="text-xs text-red-700 dark:text-red-400">✗ {pr}</p>)}
-                      {!x.problems.length && <p className="text-xs text-muted-foreground">ما فيش نقاط ضعف واضحة — قريب.</p>}
-                      {x.toWin.map((t) => <p key={t} className="text-xs text-emerald-800 dark:text-emerald-300">→ باش يربح {t}</p>)}
-                    </div>
-                  ))}
+        <PaperFold title={`📋 شن ناقص اللي ما ربحوش — ${impRest.length}`} note="لكل فرع ومشرف وموظف: شن ناقصه وكيف يربح — اضغط تفتح">
+          <div className="space-y-2 rounded-xl border bg-card p-3">
+            <h4 className="hidden font-bold print:block">📋 شن ناقص اللي ما ربحوش</h4>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              لكل فرع ومشرف وموظف ما خذاش جايزته: <span className="font-semibold text-red-700 dark:text-red-400">✗ نقاط الضعف بالأرقام</span>
+              (⚠️ = عنده 2 وفوق — يحتاج يتحسّن)، و<span className="font-semibold text-emerald-800 dark:text-emerald-300">→ باش يربح</span>: الهدف اللي كان يخلّيه ياخذ الجايزة الشهر هذا، بنفس الحسبة بالضبط.
+              {thanked.size > 0 && " اللي في «يستحقوا الشكر» ملاحظاتهم فوق معاهم."}
+            </p>
+            {(["branch", "manager", "employee"] as const).map((kind) => {
+              const xs = impRest.filter((x) => x.kind === kind);
+              if (!xs.length) return null;
+              return (
+                <div key={kind} className="space-y-1.5">
+                  <p className="text-sm font-bold text-muted-foreground">{{ branch: "الفروع", manager: "المشرفين", employee: "الموظفين" }[kind]}</p>
+                  <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 print:grid-cols-2">
+                    {xs.map((x) => (
+                      <div key={`${x.kind}|${x.name}|${x.branch}`} className={`min-w-0 space-y-1 rounded-lg border p-2 ${x.weak ? "border-red-300 bg-red-50/60 dark:border-red-900 dark:bg-red-950/20" : ""}`}>
+                        <p className="flex flex-wrap items-center gap-1 text-sm font-semibold">
+                          {x.weak ? "⚠️ " : ""}{x.name}{x.branch ? <span className="text-xs font-normal text-muted-foreground">· {x.branch}</span> : null}
+                          {x.weak && <span className="rounded-full bg-red-500/15 px-1.5 text-[10px] font-bold text-red-700 dark:text-red-300">يحتاج يتحسّن</span>}
+                          {x.got.length > 0 && <span className="rounded-full bg-emerald-500/15 px-1.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">خذا: {x.got.join("، ")}</span>}
+                        </p>
+                        {x.problems.map((pr) => <p key={pr} className="text-xs text-red-700 dark:text-red-400">✗ {pr}</p>)}
+                        {!x.problems.length && <p className="text-xs text-muted-foreground">ما فيش نقاط ضعف واضحة — قريب.</p>}
+                        {x.toWin.map((t) => <p key={t} className="text-xs text-emerald-800 dark:text-emerald-300">→ باش يربح {t}</p>)}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </PaperFold>
       )}
 
       <p className="hidden text-sm print:block">
@@ -599,10 +603,12 @@ function EveryoneCard({ branches, people }: { branches: AwardBranch[]; people: A
   return (
     <Card className="min-w-0 space-y-3 p-3 print:break-before-page print:shadow-none">
       <h3 className="text-lg font-bold">🌟 كل واحد وشن دار — الترتيب الكامل</h3>
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        ما فيش حد يتنسى: كل واحد بترتيبه بنفس حسبة الجوايز، و🥇🥈🥉 في كل حاجة كان فيها من الأوائل (الموظفين: الثلاثة الأوائل؛ الفروع والمشرفين: الأول بس)،
-        وتحتها أرقامه كلها. «قطع قديمة» هنا = أكثر من سنة (نفس الجوايز)، و🤝 البيعة المشتركة مكتوبة لحالها.
-      </p>
+      <PaperFold title="ℹ️ كيف ينقرا الترتيب؟" note="🥇🥈🥉، القطع القديمة، والبيعة المشتركة">
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          ما فيش حد يتنسى: كل واحد بترتيبه بنفس حسبة الجوايز، و🥇🥈🥉 في كل حاجة كان فيها من الأوائل (الموظفين: الثلاثة الأوائل؛ الفروع والمشرفين: الأول بس)،
+          وتحتها أرقامه كلها. «قطع قديمة» هنا = أكثر من سنة (نفس الجوايز)، و🤝 البيعة المشتركة مكتوبة لحالها.
+        </p>
+      </PaperFold>
       {groups.map((g) => {
         const xs = list.filter((x) => x.kind === g.kind);
         if (!xs.length) return null;
