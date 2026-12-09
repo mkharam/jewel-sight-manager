@@ -33,6 +33,9 @@ Gold/jewellery shops management app (4 branches, Tripoli). React + Vite + TypeSc
 - No unauthenticated endpoint may expose customer data (names, phones).
 - No model names in commits or code.
 
+## Tasks
+- Shared task board for every session and account: `TASKS.md` — read it first, mark what you take, update when done.
+
 ## Workflows (skills)
 - `/ship` — check, commit, push branch + `main`, verify the deploy.
 - `/db-change` — migrations, RPC security, testing as admin.
