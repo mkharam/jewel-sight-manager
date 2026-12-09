@@ -164,7 +164,7 @@ export function fixList(o: {
     ...(noEvalE.length ? [`الموظفين: ${noEvalE.map((p) => `${p.name} (${bName(p.code)})`).join("، ")} — مشرفهم ما قيّمهمش، فالتقييم مش داخل في «أحسن موظف».`] : []),
     "كمّلوهم من لوحة التقييم ← «مين اتقيّم ومين لا»، والجوايز تتحسب من جديد وحدها.",
   ] });
-  if (o.noWa) out.push({ tone: "red", title: "ما فيش ملف واتساب للشهر", lines: ["«أحسن فرع» انحسب بلا سرعة الرد. ارفع ملف القروب من «المحلات ← سرعة الرد» قبل ما تطبع."] });
+  if (o.noWa) out.push({ tone: "red", title: "ما فيش ملف واتساب للشهر", lines: ["«أحسن فرع» انحسب بلا سرعة الرد. ارفع ملف القروب من «الموظفين ← الحضور ← سرعة الرد في الواتساب» قبل ما تطبع."] });
   for (const s of o.checks?.suspect ?? []) out.push({ tone: "amber", title: `فاتورة تبي مراجعة: ${bName(s.branch_code)} رقم ${s.invoice_no} (${dm(s.date)})`, lines: [
     `${s.lines > 1 ? `${s.lines} قطع` : "قطعة"} وزنها ${s.grams} جم، بلا اسم زبون، والجرام بـ ${g0(s.rate)} د.ل والمعتاد في الفرع ${g0(s.usual)} — غالباً بيعة جملة ولا مسبوك ما تكتبش اسمه.`,
     `توا محسوبة${s.seller ? ` على ${s.seller} و` : " "}على الفرع. لو هي جملة ولا مسبوك: اكتبوا في اسم الزبون في أمارسوفت «ذهب مسبوك» ولا «كسر» وتطلع من الحسبة وحدها.`,
@@ -175,7 +175,7 @@ export function fixList(o: {
     "البائع يختار اسمه في كل فاتورة في أمارسوفت؛ لو نسي، المشرف يصلّحها نفس اليوم.",
   ] });
   const placeholder = (o.extras ?? []).filter((x) => /^(عامل \d+|اسم جديد)$/.test(x.name.trim()));
-  if (placeholder.length) out.push({ tone: "amber", title: "«برا الجوايز» ناقصها أسماء", lines: [`${placeholder.map((x) => `«${x.name}»`).join("، ")} — اكتب أسماهم الصحيحة في صفحة الاجتماع (تحت الميزانية) باش يطلعوا صح في كشف الصرف.`] });
+  if (placeholder.length) out.push({ tone: "amber", title: "«برا الجوايز» ناقصها أسماء", lines: [`${placeholder.map((x) => `«${x.name}»`).join("، ")} — اكتب أسماهم الصحيحة في صفحة الاجتماع (افتح «الميزانية وبرا الجوايز» تحت الجوايز) باش يطلعوا صح في كشف الصرف.`] });
   const few = o.people.filter((p) => p.invoices > 0 && p.invoices < MIN_INV);
   if (few.length) out.push({ tone: "info", title: `أقل من ${MIN_INV} فواتير — ما دخلوش ترتيب الموظفين`, lines: [
     `${few.map((p) => `${p.name} (${bName(p.code)}) ${nInv(p.invoices)}`).join("، ")}. لو باعوا أكثر ومكتوب على اسم غيرهم ولا بلا اسم، صلّحوها في أمارسوفت.`,

@@ -1,5 +1,7 @@
-// «الاجتماع»: صفحة تتعرض قدام الموظفين، بالترتيب: تصليحات قبل الاجتماع، الجوايز (والشكر والملاحظات وشن ناقص)،
-// كل واحد وشن دار، الجداول، وآخر شي كيف تنحسب النقاط. الشرح الطويل مسكّر تحت «كيف تنقرا الأرقام؟».
+// «الاجتماع»: صفحة تتعرض قدام الإدارة والمشرفين والموظفين، بالترتيب: تصليحات قبل الاجتماع (سطر بالأعداد)، الجوايز
+// (والشكر والملاحظات وشن ناقص)، كل واحد وشن دار، الجداول، وآخر شي كيف تنحسب النقاط. في الشاشة تبان الحاجات المهمة
+// بس: التصليحات، قواعد الجوايز، الميزانية، كشف الصرف، والشرح الطويل مسكّرين (PaperFold — يتفتحوا بالضغط)؛ الورق
+// (الطباعة وPDF) فيه كل شي زي ما كان، إلا الإعدادات.
 // الجداول أعداد واضحة (مش نسب)، والجوايز فوقها (بفلوسها ووزن كل واحد):
 // كم فاتورة، كم فيها الزبون مسجّل، كم لزبون عنده بطاقة المستويات ولا بطاقة الخمس شريات، كم زبون رجع،
 // ونوع اللي يبيعه (قطع قديمة/جديدة، خفيفة/متوسطة/تقيلة). كل جدول يترتّب بأي عمود.
@@ -22,7 +24,8 @@ import {
   type AwardBranch, type AwardKey, type AwardPerson,
 } from "@/lib/awards";
 import { AwardExtrasEditor, useAwardExtras } from "@/components/team/AwardExtras";
-import { FixCard, HowCard, PaperButtons, PrintCover } from "@/components/team/MeetingPaper";
+import { TabLink } from "@/components/PageTabs";
+import { FixCard, HowCard, PaperButtons, PaperFold, PrintCover } from "@/components/team/MeetingPaper";
 import { fixList, howCounted, quality, type MeetingChecks } from "@/lib/meetingPaper";
 
 /** ترتيب الاجتماع (الأزرار فوق): الجوايز، الترتيب الكامل، الجداول، وآخر شي كيف تنحسب النقاط. */
@@ -365,44 +368,48 @@ function AwardsCard({ branches, people, label, open, noWa }: {
     <Card className="min-w-0 space-y-3 border-primary/40 bg-gold-soft p-3 print:break-before-page print:shadow-none">
       <h3 className="text-lg font-bold">🏅 جوايز {label}</h3>
       {open && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">الشهر هذا لسه ما كملش — الجوايز تتبدّل لين آخر يوم. أعلنها بعد ما يكمل.</p>}
-      {noWa && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">ما فيش ملف واتساب للشهر هذا — «أحسن فرع» انحسب بلا سرعة الرد. ارفعه من «المحلات ← سرعة الرد».</p>}
+      {noWa && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">ما فيش ملف واتساب للشهر هذا — «أحسن فرع» انحسب بلا سرعة الرد. ارفعه من <TabLink to="/team" tab="replies" className="underline">سرعة الرد في الواتساب</TabLink>.</p>}
       {noEvalM.length + noEvalE.length > 0 ? (
-        <div className="space-y-0.5 rounded-lg bg-red-500/10 p-2 text-xs text-red-800 dark:text-red-300 print:hidden">
-          <p className="font-bold">⚠️ قبل ما تعلن — ناقصهم تقييم الشهر هذا (التقييم داخل في «أحسن موظف» و«أحسن مشرف»):</p>
-          {noEvalM.length > 0 && <p>• المشرفين: <b>{noEvalM.map((p) => p.name).join("، ")}</b> — موظفينهم ما قيّموهمش، فياخذوا صفر في نقطة التقييم.</p>}
-          {noEvalE.length > 0 && <p>• الموظفين: <b>{noEvalE.map((p) => p.name).join("، ")}</b> — مشرفهم ما قيّمهمش، فالتقييم مش داخل في حسبتهم.</p>}
-          <p>كمّلوهم من لوحة التقييم ← «مين اتقيّم ومين لا»، والجوايز تتحسب من جديد وحدها.</p>
-        </div>
+        <p className="rounded-lg bg-red-500/10 p-2 text-xs font-semibold text-red-800 dark:text-red-300 print:hidden">
+          ⚠️ قبل ما تعلن: ناقصهم تقييم الشهر — {[
+            noEvalM.length ? `${noEvalM.length} ${noEvalM.length === 1 ? "مشرف" : "مشرفين"}` : "",
+            noEvalE.length ? `${noEvalE.length} ${noEvalE.length === 1 ? "موظف" : "موظفين"}` : "",
+          ].filter(Boolean).join(" و")}. الأسماء في «قبل الاجتماع» فوق، وكمّلوهم من لوحة التقييم.
+        </p>
       ) : <p className="rounded-lg bg-card/60 p-2 text-xs">✓ كل الموظفين والمشرفين اتقيّموا الشهر هذا.</p>}
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        قواعد ثابتة: الفرع ينقارن بنفسه (الشهر قدام متوسط الثلاث شهور اللي قبله، كل بيع الفرع حتى المشترك، بلا المسبوك والكسر)؛ «أكثر فرع تطوّر» لازم يسجّل الزبون في {MIN_REC * 100}% من فواتيره؛
-        المشرفين ينقارنوا ببعض بس؛ النقاط دايماً أرقام كاملة: في «أحسن فرع» و«أحسن مشرف» الأحسن في كل بند ياخذ {CRIT_POINTS} والباقي على قد رقمه من رقم الأحسن
-        (الفرق الصغير ياخذ نقاط قليلة)، والموظفين من 100 — واللي يتعادلوا القاعدة مكتوبة جنبهم؛ وكل موظف جايزة وحدة بس، والتوزيع من الأكبر للأصغر (أحسن موظف، بعدها الفواتير، بعدها المبيعات) باش الأعلى نتيجة ياخذ الأكبر.
-        عدد الفواتير {Math.round(EMP_INV_SHARE * 100)}% من «أحسن موظف» (قدام الأكثر فواتير بين الموظفين).
-        الوزن داخل بنسبة صغيرة باش جهد البيعات الكبيرة ينحسب: {Math.round(EMP_WEIGHT_SHARE * 100)}% في «أحسن موظف» و{Math.round(SALES_WEIGHT_SHARE * 100)}% في «أحسن موظف مبيعات» —
-        صغيرة لأن البيعات الكبيرة غالباً ياخذها المشرف.
-      </p>
-      <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
-        ⚖️ <b>الوزن وعدد الفواتير داخلين في «أحسن فرع»</b>: {VOLUME_POINTS} نقاط لكل واحد زي باقي البنود
-        (الأكثر وزن ياخذ {VOLUME_POINTS}، والباقي على قد وزنه منه) — جهد الفرع اللي يبيع أكثر ينحسب، والتسجيل والوقت والواتساب والولاء معاه.
-        و«التطوّر» يقعد زي ما هو: الفرع قدام عادته.
-      </p>
-      <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
-        💳 <b>بطاقة الولاء داخلة في كل الجوايز</b> (فاتورة لزبون عنده بطاقة المستويات ولا الخمس شريات): نقطة من نقاط «أحسن فرع» و«أحسن مشرف»،
-        جزء من «أحسن موظف» و«أحسن فواتير»، و{Math.round(SALES_LOYALTY_SHARE * 100)}% من «أحسن موظف مبيعات»
-        ({Math.round(SALES_INV_SHARE * 100)}% عدد الفواتير، {Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن). اللي ما يبيعش ببطاقة الولاء يخسر نقاط في كل جايزة.
-      </p>
-      <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
-        👥 <b>كم زبون رجع وكم زبون جديد</b> داخلين بنسبة صغيرة: {CUSTOMER_POINTS} نقاط لكل واحد (بدل {CRIT_POINTS}) في «أحسن فرع» و«أحسن مشرف»،
-        و{Math.round(CUSTOMER_SHARE * 100)}% لكل واحد في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). الزبون يتحسب لو رقمه مسجّل في الفاتورة.
-      </p>
-      <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
-        📦 <b>البضاعة القديمة داخلة في الجوايز</b> (كم قطعة باع قعدت في المحل أكثر من سنة): {OLD_POINTS} نقاط (بدل {CRIT_POINTS}) في «أحسن فرع» و«أحسن مشرف»،
-        و{Math.round(OLD_SHARE * 100)}% في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). في الجوايز «قديمة» = أكثر من سنة دايماً، مهما كان الزر فوق.
-        <br />🤝 <b>البيعة المشتركة</b> («اشرف و محمد») لحالها: مش في وزن موظف ولا في جوايز الموظفين — تبان مع أصحابها في «كل واحد وشن دار». لكنها تقعد في وزن الفرع وفواتيره (أحسن فرع، التطوّر).
-        <br />🔁 <b>قطعة فرع ثاني</b> (جت لفرعك من فرع ثاني قبل البيعة بأسبوع ولا أقل، وانباعت عندك): وزنها يقعد للفرع اللي كانت عنده ويتقسم بالتساوي على موظفينه،
-        والفرع اللي باعها ما ياخذش وزنها — الفاتورة نفسها (العدد، الزبون، الولاء، الوقت) تقعد للبياع. القطع اللي تحوّلت من زمان تقعد للفرع اللي باعها.
-      </p>
+      <PaperFold title="📜 قواعد الجوايز" note="كيف ينحسب كل شي: الفرع، المشرف، الموظف، الوزن، الولاء، الزبائن، والبضاعة القديمة — اضغط تقرا">
+        <div className="space-y-2">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            قواعد ثابتة: الفرع ينقارن بنفسه (الشهر قدام متوسط الثلاث شهور اللي قبله، كل بيع الفرع حتى المشترك، بلا المسبوك والكسر)؛ «أكثر فرع تطوّر» لازم يسجّل الزبون في {MIN_REC * 100}% من فواتيره؛
+            المشرفين ينقارنوا ببعض بس؛ النقاط دايماً أرقام كاملة: في «أحسن فرع» و«أحسن مشرف» الأحسن في كل بند ياخذ {CRIT_POINTS} والباقي على قد رقمه من رقم الأحسن
+            (الفرق الصغير ياخذ نقاط قليلة)، والموظفين من 100 — واللي يتعادلوا القاعدة مكتوبة جنبهم؛ وكل موظف جايزة وحدة بس، والتوزيع من الأكبر للأصغر (أحسن موظف، بعدها الفواتير، بعدها المبيعات) باش الأعلى نتيجة ياخذ الأكبر.
+            عدد الفواتير {Math.round(EMP_INV_SHARE * 100)}% من «أحسن موظف» (قدام الأكثر فواتير بين الموظفين).
+            الوزن داخل بنسبة صغيرة باش جهد البيعات الكبيرة ينحسب: {Math.round(EMP_WEIGHT_SHARE * 100)}% في «أحسن موظف» و{Math.round(SALES_WEIGHT_SHARE * 100)}% في «أحسن موظف مبيعات» —
+            صغيرة لأن البيعات الكبيرة غالباً ياخذها المشرف.
+          </p>
+          <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
+            ⚖️ <b>الوزن وعدد الفواتير داخلين في «أحسن فرع»</b>: {VOLUME_POINTS} نقاط لكل واحد زي باقي البنود
+            (الأكثر وزن ياخذ {VOLUME_POINTS}، والباقي على قد وزنه منه) — جهد الفرع اللي يبيع أكثر ينحسب، والتسجيل والوقت والواتساب والولاء معاه.
+            و«التطوّر» يقعد زي ما هو: الفرع قدام عادته.
+          </p>
+          <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
+            💳 <b>بطاقة الولاء داخلة في كل الجوايز</b> (فاتورة لزبون عنده بطاقة المستويات ولا الخمس شريات): نقطة من نقاط «أحسن فرع» و«أحسن مشرف»،
+            جزء من «أحسن موظف» و«أحسن فواتير»، و{Math.round(SALES_LOYALTY_SHARE * 100)}% من «أحسن موظف مبيعات»
+            ({Math.round(SALES_INV_SHARE * 100)}% عدد الفواتير، {Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن). اللي ما يبيعش ببطاقة الولاء يخسر نقاط في كل جايزة.
+          </p>
+          <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
+            👥 <b>كم زبون رجع وكم زبون جديد</b> داخلين بنسبة صغيرة: {CUSTOMER_POINTS} نقاط لكل واحد (بدل {CRIT_POINTS}) في «أحسن فرع» و«أحسن مشرف»،
+            و{Math.round(CUSTOMER_SHARE * 100)}% لكل واحد في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). الزبون يتحسب لو رقمه مسجّل في الفاتورة.
+          </p>
+          <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
+            📦 <b>البضاعة القديمة داخلة في الجوايز</b> (كم قطعة باع قعدت في المحل أكثر من سنة): {OLD_POINTS} نقاط (بدل {CRIT_POINTS}) في «أحسن فرع» و«أحسن مشرف»،
+            و{Math.round(OLD_SHARE * 100)}% في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). في الجوايز «قديمة» = أكثر من سنة دايماً، مهما كان الزر فوق.
+            <br />🤝 <b>البيعة المشتركة</b> («اشرف و محمد») لحالها: مش في وزن موظف ولا في جوايز الموظفين — تبان مع أصحابها في «كل واحد وشن دار». لكنها تقعد في وزن الفرع وفواتيره (أحسن فرع، التطوّر).
+            <br />🔁 <b>قطعة فرع ثاني</b> (جت لفرعك من فرع ثاني قبل البيعة بأسبوع ولا أقل، وانباعت عندك): وزنها يقعد للفرع اللي كانت عنده ويتقسم بالتساوي على موظفينه،
+            والفرع اللي باعها ما ياخذش وزنها — الفاتورة نفسها (العدد، الزبون، الولاء، الوقت) تقعد للبياع. القطع اللي تحوّلت من زمان تقعد للفرع اللي باعها.
+          </p>
+        </div>
+      </PaperFold>
 
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
         {money.map((a) => (
@@ -499,78 +506,82 @@ function AwardsCard({ branches, people, label, open, noWa }: {
         {AWARD_KEYS.filter((k) => activeKeys.includes(k)).map((k) => `${AWARD_LABEL[k]} ${shares[k]}%`).join(" · ")}. جايزة الفرع بالتساوي على بياعين فريقه؛
         المحاسب والعمال من برا الميزانية (في كشف الصرف).
       </p>
-      <div className="space-y-2 rounded-xl border bg-card p-3 print:hidden">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-bold">ميزانية المكافآت</span>
-          <Input type="number" inputMode="numeric" min={0} value={budget || ""} className="h-9 w-32"
-            onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))} />
-          <span className="text-sm">د.ل</span>
+      <PaperFold screenOnly title={`⚙️ الميزانية و«برا الجوايز» — ${fmt(budget)} د.ل`} note="تقسيم الميزانية على الجوايز، والمحاسب والعمال (من برا الميزانية)">
+        <div className="space-y-2 rounded-xl border bg-card p-3 print:hidden">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold">ميزانية المكافآت</span>
+            <Input type="number" inputMode="numeric" min={0} value={budget || ""} className="h-9 w-32"
+              onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))} />
+            <span className="text-sm">د.ل</span>
+          </div>
+          <p className="text-[11px] text-muted-foreground">تتقسم على الجوايز اللي فيها فايز بالنسب هذي (لو جايزة ما فيهاش فايز، نصيبها يتوزّع على الباقيين). جايزة الفرع بالتساوي على بياعين فريقه (المحاسب والعمال برا — تحت).</p>
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {AWARD_KEYS.map((k) => (
+              <label key={k} className="flex items-center justify-between gap-1 rounded-lg border px-2 py-1 text-xs">
+                <span className="min-w-0 truncate">{AWARD_LABEL[k]}</span>
+                <span className="flex items-center gap-0.5">
+                  <input type="number" min={0} max={100} step={0.5} value={shares[k]} onChange={(e) => setShare(k, Math.max(0, Number(e.target.value) || 0))}
+                    className="h-7 w-12 rounded border bg-background px-1 text-center tabular-nums" />%
+                </span>
+              </label>
+            ))}
+          </div>
+          {Math.abs(shareSum - 100) > 0.01 && <p className="text-[11px] text-amber-700 dark:text-amber-400">مجموع النسب {shareSum}% — تتقسم على مجموعها (كأنها من {shareSum}).</p>}
         </div>
-        <p className="text-[11px] text-muted-foreground">تتقسم على الجوايز اللي فيها فايز بالنسب هذي (لو جايزة ما فيهاش فايز، نصيبها يتوزّع على الباقيين). جايزة الفرع بالتساوي على بياعين فريقه (المحاسب والعمال برا — تحت).</p>
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-          {AWARD_KEYS.map((k) => (
-            <label key={k} className="flex items-center justify-between gap-1 rounded-lg border px-2 py-1 text-xs">
-              <span className="min-w-0 truncate">{AWARD_LABEL[k]}</span>
-              <span className="flex items-center gap-0.5">
-                <input type="number" min={0} max={100} step={0.5} value={shares[k]} onChange={(e) => setShare(k, Math.max(0, Number(e.target.value) || 0))}
-                  className="h-7 w-12 rounded border bg-background px-1 text-center tabular-nums" />%
-              </span>
-            </label>
-          ))}
-        </div>
-        {Math.abs(shareSum - 100) > 0.01 && <p className="text-[11px] text-amber-700 dark:text-amber-400">مجموع النسب {shareSum}% — تتقسم على مجموعها (كأنها من {shareSum}).</p>}
-      </div>
 
-      <div className="print:hidden">
-        <AwardExtrasEditor extras={extrasQ.data ?? []} branches={branches.map((b) => ({ code: b.code, name: b.name }))}
-          totals={new Map(extras.map((x) => [x.id, x.total]))} />
-      </div>
+        <div>
+          <AwardExtrasEditor extras={extrasQ.data ?? []} branches={branches.map((b) => ({ code: b.code, name: b.name }))}
+            totals={new Map(extras.map((x) => [x.id, x.total]))} />
+        </div>
+      </PaperFold>
 
       {(payRows.length > 0 || extraRows.length > 0) && (
-        <div className="space-y-1.5 rounded-xl border bg-card p-3 print:break-inside-avoid">
-          <h4 className="font-bold">💵 كشف الصرف</h4>
-          <table className="w-full table-fixed text-sm">
-            <thead>
-              <tr className="text-[11px] text-muted-foreground">
-                <th className="w-[26%] py-1 text-right font-semibold">الاسم</th><th className="text-right font-semibold">من أنهي جايزة</th>
-                <th className="w-[20%] font-semibold">المجموع</th>
-              </tr>
-            </thead>
-            <tbody>
-              {payRows.map(([name, e]) => (
-                <tr key={name} className="border-t">
-                  <td className="py-1.5 font-semibold">{name}</td>
-                  <td className="text-xs text-muted-foreground">{e.from.join(" · ") || "—"}</td>
-                  <td className="text-center font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{fmt(e.awards)}</td>
+        <PaperFold title={`💵 كشف الصرف — ${fmt(paidAwards + extrasTotal)} د.ل`} note={`${payRows.length + extraRows.length} واحد: كل واحد قداش ومن أنهي جايزة — اضغط تفتح`}>
+          <div className="space-y-1.5 rounded-xl border bg-card p-3 print:break-inside-avoid">
+            <h4 className="hidden font-bold print:block">💵 كشف الصرف</h4>
+            <table className="w-full table-fixed text-sm">
+              <thead>
+                <tr className="text-[11px] text-muted-foreground">
+                  <th className="w-[26%] py-1 text-right font-semibold">الاسم</th><th className="text-right font-semibold">من أنهي جايزة</th>
+                  <th className="w-[20%] font-semibold">المجموع</th>
                 </tr>
-              ))}
-              <tr className="border-t-2 font-bold">
-                <td className="py-1.5">{extraRows.length ? "من الميزانية" : "المجموع"}</td><td />
-                <td className="text-center tabular-nums">{fmt(paidAwards)} د.ل</td>
-              </tr>
-              {extraRows.map((x) => (
-                <tr key={x.id} className="border-t">
-                  <td className="py-1.5 font-semibold">{x.name}</td>
-                  <td className="text-xs text-muted-foreground">{x.from.map((f) => `${f.title} ${fmt(f.amount)}`).join(" · ")} — برا الميزانية</td>
-                  <td className="text-center font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{fmt(x.total)}</td>
+              </thead>
+              <tbody>
+                {payRows.map(([name, e]) => (
+                  <tr key={name} className="border-t">
+                    <td className="py-1.5 font-semibold">{name}</td>
+                    <td className="text-xs text-muted-foreground">{e.from.join(" · ") || "—"}</td>
+                    <td className="text-center font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{fmt(e.awards)}</td>
+                  </tr>
+                ))}
+                <tr className="border-t-2 font-bold">
+                  <td className="py-1.5">{extraRows.length ? "من الميزانية" : "المجموع"}</td><td />
+                  <td className="text-center tabular-nums">{fmt(paidAwards)} د.ل</td>
                 </tr>
-              ))}
-              {extraRows.length > 0 && (
-                <>
-                  <tr className="border-t font-bold">
-                    <td className="py-1.5">برا الميزانية</td><td />
-                    <td className="text-center tabular-nums">{fmt(extrasTotal)} د.ل</td>
+                {extraRows.map((x) => (
+                  <tr key={x.id} className="border-t">
+                    <td className="py-1.5 font-semibold">{x.name}</td>
+                    <td className="text-xs text-muted-foreground">{x.from.map((f) => `${f.title} ${fmt(f.amount)}`).join(" · ")} — برا الميزانية</td>
+                    <td className="text-center font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{fmt(x.total)}</td>
                   </tr>
-                  <tr className="border-t-2 font-black">
-                    <td className="py-1.5">الكل</td><td />
-                    <td className="text-center tabular-nums">{fmt(paidAwards + extrasTotal)} د.ل</td>
-                  </tr>
-                </>
-              )}
-            </tbody>
-          </table>
-          {Math.abs(paidAwards - budget) > 0 && Math.abs(paidAwards - budget) < 20 && <p className="text-[11px] text-muted-foreground">فرق {fmt(Math.abs(paidAwards - budget))} د.ل من التقريب.</p>}
-        </div>
+                ))}
+                {extraRows.length > 0 && (
+                  <>
+                    <tr className="border-t font-bold">
+                      <td className="py-1.5">برا الميزانية</td><td />
+                      <td className="text-center tabular-nums">{fmt(extrasTotal)} د.ل</td>
+                    </tr>
+                    <tr className="border-t-2 font-black">
+                      <td className="py-1.5">الكل</td><td />
+                      <td className="text-center tabular-nums">{fmt(paidAwards + extrasTotal)} د.ل</td>
+                    </tr>
+                  </>
+                )}
+              </tbody>
+            </table>
+            {Math.abs(paidAwards - budget) > 0 && Math.abs(paidAwards - budget) < 20 && <p className="text-[11px] text-muted-foreground">فرق {fmt(Math.abs(paidAwards - budget))} د.ل من التقريب.</p>}
+          </div>
+        </PaperFold>
       )}
     </Card>
   );
