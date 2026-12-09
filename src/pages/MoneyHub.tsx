@@ -12,17 +12,18 @@ const AmarsoftSuppliers = lazy(() => import("@/pages/AmarsoftSuppliers"));
 const DailyClosing = lazy(() => import("@/pages/DailyClosing"));
 const CreditDebts = lazy(() => import("@/components/money/CreditDebts"));
 
+// الأساسي قدام (المحاسب، الأرباح، الديون، الإقفال)؛ الموردون تحت «أكثر» باش الشريط يقعد خفيف.
 const TABS: PageTab[] = [
   { key: "accountant", label: "المحاسب", render: () => <Accountant />,
     hint: "الفلوس كيف دخلت: نقدي، مصرف، بطاقة، آجل — لكل فرع ولكل يوم، وتنزيلها لـExcel." },
   { key: "profit", label: "الأرباح", render: () => <GramPrice />,
     hint: "بكم يتباع الجرام في كل فرع، والربح الحقيقي فوق سعر الذهب يوم البيع." },
-  { key: "suppliers", label: "الموردون", render: () => <AmarsoftSuppliers />,
-    hint: "شن دخل من كل مورد، وشن تباع منه، وحساباته." },
   { key: "debts", label: "الديون", render: () => <CreditDebts />,
     hint: "الزبائن اللي شروا بالآجل وقدّاش باقي عليهم — وسجّل الدفعة لما يدفعوا." },
   { key: "closing", label: "إقفال اليوم", render: () => <DailyClosing />,
     hint: "تسليم الخزينة آخر النهار في كل فرع، والفرق بين المتوقّع واللي انعدّ." },
+  { key: "suppliers", label: "الموردون", more: true, render: () => <AmarsoftSuppliers />,
+    hint: "شن دخل من كل مورد، وشن تباع منه، وحساباته." },
 ];
 
 export default function MoneyHub() {
