@@ -1,48 +1,87 @@
-// نقاط «المتصدرون»: نفس «الجودة» في الاجتماع (quality) — من 100، متوسط 4 حاجات يتحكم فيهم البائع نفسه:
-// سجّل الزبون (الاسم والرقم)، بطاقة الولاء، زباين رجعوله (لو عنده 5 زباين وفوق)، والفاتورة في وقتها.
-// لكل حاجة العدد («13 من 24») باش كل واحد يعرف شن اللي منزّله. بلا وزن ولا فلوس (leaderboard_quality في القاعدة).
-import { MIN_INV } from "@/lib/awards";
-import { quality } from "@/lib/meetingPaper";
+// نقاط «المتصدرون» = نقاط «أحسن موظف» في الجوايز (employeeScorer — نفس الحسبة بالضبط): 65% الجودة (سجّل الزبون،
+// بطاقة الولاء، نسبة الزباين اللي رجعوا، الفاتورة في وقتها) + 10% عدد الفواتير + 10% الوزن + 5% كم زبون رجع
+// + 5% كم زبون جديد + 5% قطع قديمة — كل بند قدام الأحسن بين الموظفين. الفرق الوحيد: تقييم المشرف ما يدخلش هنا
+// (يبان في الاجتماع بس). المشرفين لحالهم (بيناتهم) زي الجوايز. لكل بند كم نقطة ضاعت عليه («اللي منزّله»).
+import { MIN_INV, employeeScorer, type AwardPerson, type EmpPart, type EmpPartKey } from "@/lib/awards";
 
 export type QualityRow = {
-  branch_code: string; sman: string; salesman_name: string | null;
+  branch_code: string; sman: string; salesman_name: string | null; is_manager: boolean;
   invoices: number; rec: number; cards: number; customers: number; returners: number; on_time: number; entry_known: number;
+  grams: number; old_pieces: number;
 };
-export type PointKey = "rec" | "cards" | "returners" | "onTime";
-export type PointPart = { key: PointKey; label: string; a: number; b: number; unit: string; v: number };
-export type Points = { score: number | null; parts: PointPart[]; weakest: PointPart | null };
+/** بند للعرض: شنو، العدد بالكلام، وكم نقطة ضاعت عليه (أرقام كاملة، مجموعهم = 100 − النقاط). */
+export type ShowPart = { key: EmpPartKey; label: string; text: string; lost: number };
+export type BoardItem = QualityRow & { id: string; score: number | null; parts: ShowPart[]; weakest: ShowPart[] };
 
-export const POINT_LABEL: Record<PointKey, string> = {
-  rec: "📝 سجّل الزبون (اسم ورقم)", cards: "💳 بطاقة الولاء", returners: "🔁 زباين رجعوله", onTime: "⏱️ الفاتورة في وقتها",
+export const PART_LABEL: Record<EmpPartKey, string> = {
+  rec: "📝 سجّل الزبون (اسم ورقم)", cards: "💳 بطاقة الولاء", retRate: "🔁 نسبة الزباين اللي رجعوا", onTime: "⏱️ الفاتورة في وقتها",
+  eval: "⭐ تقييم المشرف", invoices: "🧾 عدد الفواتير", grams: "⚖️ الوزن", returners: "👥 كم زبون رجعله", new: "🆕 زباين جدد",
+  old: "📦 قطع قديمة (أكثر من سنة)",
 };
 
-/** الأرقام من القاعدة توصل نصوص أحياناً (bigint). */
+/** الأرقام من القاعدة توصل نصوص أحياناً (bigint/numeric). */
 export function toQualityRow(x: Record<string, unknown>): QualityRow {
   const n = (k: string) => Number(x[k] ?? 0);
   return {
     branch_code: String(x.branch_code), sman: String(x.sman), salesman_name: (x.salesman_name as string | null) ?? null,
-    invoices: n("invoices"), rec: n("rec"), cards: n("cards"), customers: n("customers"), returners: n("returners"),
-    on_time: n("on_time"), entry_known: n("entry_known"),
+    is_manager: x.is_manager === true, invoices: n("invoices"), rec: n("rec"), cards: n("cards"), customers: n("customers"),
+    returners: n("returners"), on_time: n("on_time"), entry_known: n("entry_known"), grams: n("grams"), old_pieces: n("old_pieces"),
   };
 }
 
-export function pointsOf(r: QualityRow): Points {
-  // «في وقتها» نسبة مقرّبة — نفس اللي يوصل للاجتماع من «أرقام البائعين».
-  const onTime = r.entry_known > 0 ? Math.round((r.on_time / r.entry_known) * 100) : null;
-  const { score } = quality({ invoices: r.invoices, rec: r.rec, cards: r.cards, customers: r.customers, returners: r.returners, onTime });
-  const parts: PointPart[] = [];
-  if (r.invoices > 0) {
-    parts.push({ key: "rec", label: POINT_LABEL.rec, a: r.rec, b: r.invoices, unit: "فاتورة", v: r.rec / r.invoices });
-    parts.push({ key: "cards", label: POINT_LABEL.cards, a: r.cards, b: r.invoices, unit: "فاتورة", v: r.cards / r.invoices });
-    if (r.customers >= MIN_INV) parts.push({ key: "returners", label: POINT_LABEL.returners, a: r.returners, b: r.customers, unit: "زبون", v: r.returners / r.customers });
-  }
-  if (r.entry_known > 0) parts.push({ key: "onTime", label: POINT_LABEL.onTime, a: r.on_time, b: r.entry_known, unit: "فاتورة", v: r.on_time / r.entry_known });
-  // اللي منزّله: الأقل بين الحاجات (لو مش كامل) — المتعادلين: الترتيب فوق.
-  const low = score == null ? null : parts.reduce<PointPart | null>((m, p) => (!m || p.v < m.v ? p : m), null);
-  return { score, parts, weakest: low && low.v < 1 ? low : null };
+const personOf = (r: QualityRow): AwardPerson => ({
+  id: `${r.branch_code}|${r.sman}`, name: r.salesman_name ?? r.sman, code: r.branch_code, manager: r.is_manager,
+  invoices: r.invoices, grams: r.grams, rec: r.rec, cards: r.cards, customers: r.customers, returners: r.returners,
+  // «في وقتها» نسبة مقرّبة — نفس اللي يوصل للجوايز من «أرقام البائعين».
+  onTime: r.entry_known > 0 ? Math.round((r.on_time / r.entry_known) * 100) : null,
+  evalFinal: null, old: r.old_pieces,
+});
+
+/** أرقام كاملة مجموعها total (أكبر الكسور تاخذ الواحد) — باش «ضاع» يتجمّع صح. */
+function wholeParts(xs: number[], total: number): number[] {
+  const fl = xs.map((x) => Math.floor(x));
+  let left = total - fl.reduce((a, b) => a + b, 0);
+  const order = xs.map((x, i) => [x - Math.floor(x), i] as const).sort((a, b) => b[0] - a[0]);
+  for (const [, i] of order) { if (left <= 0) break; fl[i]++; left--; }
+  return fl;
 }
 
-/** الأعلى نقاط فوق؛ اللي ما عندهش نقاط (أقل من 5 فواتير) تحت. المتعادلين: الأكثر فواتير قدام. */
-export function rankByPoints<T extends { pts: Points; invoices: number }>(xs: T[]): T[] {
-  return [...xs].sort((a, b) => (b.pts.score ?? -1) - (a.pts.score ?? -1) || b.invoices - a.invoices);
+function textOf(key: EmpPartKey, r: QualityRow, sc: ReturnType<typeof employeeScorer>): string {
+  const newC = Math.max(0, r.customers - r.returners);
+  switch (key) {
+    case "rec": return `${r.rec} من ${r.invoices} فاتورة`;
+    case "cards": return `${r.cards} من ${r.invoices} فاتورة`;
+    case "retRate": return `${r.returners} من ${r.customers} زبون`;
+    case "onTime": return `${r.on_time} من ${r.entry_known} فاتورة`;
+    case "invoices": return `${r.invoices} فاتورة — الأكثر ${sc.maxI}`;
+    case "grams": return `${Math.round(Math.min(1, r.grams / sc.maxG) * 100)}% من وزن الأكثر`;
+    case "returners": return `${r.returners} زبون — الأكثر ${sc.maxRet}`;
+    case "new": return `${newC} زبون — الأكثر ${sc.maxNew}`;
+    case "old": return `${r.old_pieces} قطعة — الأكثر ${sc.maxOld}`;
+    default: return "";
+  }
+}
+
+/**
+ * اللوحة: الموظفين بيناتهم والمشرفين بيناتهم (زي الجوايز)، كل واحد بنقاطه (0–100، null = أقل من 5 فواتير)،
+ * وبنوده بكم نقطة ضاعت على كل واحد، و«اللي منزّله» = أكثر بندين ضاع عليهم (لو فيه).
+ */
+export function buildBoard(rows: QualityRow[]): { employees: BoardItem[]; managers: BoardItem[] } {
+  const group = (rs: QualityRow[]) => {
+    const pool = rs.filter((r) => r.invoices >= MIN_INV).map(personOf);
+    const sc = employeeScorer(pool);
+    const items: BoardItem[] = rs.map((r) => {
+      const p = personOf(r);
+      const raw = r.invoices >= MIN_INV ? sc.score(p) : null;
+      const ps: EmpPart[] = raw == null ? [] : sc.parts(p) ?? [];
+      const score = raw == null ? null : Math.round(raw * 100);
+      const lostWhole = score == null ? [] : wholeParts(ps.map((x) => (1 - x.v) * x.share * 100), 100 - score);
+      const parts: ShowPart[] = ps.map((x, i) => ({ key: x.key, label: PART_LABEL[x.key], text: textOf(x.key, r, sc), lost: lostWhole[i] ?? 0 }));
+      const weakest = [...parts].filter((x) => x.lost > 0).sort((a, b) => b.lost - a.lost).slice(0, 2);
+      return { ...r, id: p.id, score, parts, weakest };
+    });
+    // الأعلى نقاط فوق؛ اللي ما عندهش نقاط (أقل من 5 فواتير) تحت. المتعادلين: الأكثر فواتير قدام.
+    return items.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.invoices - a.invoices);
+  };
+  return { employees: group(rows.filter((r) => !r.is_manager)), managers: group(rows.filter((r) => r.is_manager)) };
 }

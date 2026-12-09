@@ -7,7 +7,7 @@
 // ونوع اللي يبيعه (قطع قديمة/جديدة، خفيفة/متوسطة/تقيلة). كل جدول يترتّب بأي عمود.
 // العدل: النقاط من النسب (مش من الوزن ولا الفلوس)، فالفاتورة الكبيرة ما تزيدش ولا تنقّص حد. والمشرفين في
 // جدول لحالهم — ياخذوا البيعات الكبيرة، فما يتقارنوش بالموظفين. الحسابات المشتركة («بيعة مشتركة») في الفرع بس.
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -133,6 +133,24 @@ export default function MeetingBoard() {
   const people: Person[] = people0.map((p) => (people0.some((o) => o.id !== p.id && o.salesman_name === p.salesman_name)
     ? { ...p, salesman_name: `${p.salesman_name} (${branchName(p.branch_code).replace(/^\d+\s*-\s*/, "")})` } : p));
   const isShared = (p: Person) => q.data?.shared.has(p.id) ?? false;
+  // علامة «مشرف» للمتصدرين (amarsoft_salesmen.is_manager): نفس مشرفين الاجتماع — تتحدّث وحدها لما المدير يفتح الصفحة
+  // (البائعين اللي باعوا الشهر هذا بس، ومرة وحدة لكل تغيير).
+  const managerSync = staff.q.isLoading || !q.data || !managers.size ? ""
+    : people0.filter((p) => !q.data!.shared.has(p.id)).map((p) => `${p.id}=${managers.has(p.id) ? 1 : 0}`).sort().join(",");
+  const syncedRef = useRef("");
+  useEffect(() => {
+    if (!managerSync || syncedRef.current === managerSync) return;
+    syncedRef.current = managerSync;
+    void (async () => {
+      const { data } = await sb.from("amarsoft_salesmen").select("branch_code, sman, is_manager");
+      for (const pair of managerSync.split(",")) {
+        const [id, m] = pair.split("=");
+        const [code, sman] = [id.slice(0, id.indexOf("|")), id.slice(id.indexOf("|") + 1)];
+        const cur = ((data ?? []) as { branch_code: string; sman: string; is_manager: boolean }[]).find((r) => r.branch_code === code && r.sman === sman);
+        if (cur && cur.is_manager !== (m === "1")) await sb.from("amarsoft_salesmen").update({ is_manager: m === "1" }).eq("branch_code", code).eq("sman", sman);
+      }
+    })();
+  }, [managerSync]);
   const emps = people.filter((p) => !isShared(p) && !managers.has(p.id));
   const mgrs = people.filter((p) => !isShared(p) && managers.has(p.id));
   const codes = [...new Set(people.map((p) => p.branch_code))].sort();

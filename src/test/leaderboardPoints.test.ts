@@ -1,53 +1,62 @@
-// نقاط المتصدرين = «الجودة» في الاجتماع، ومعاها شن اللي منزّل كل واحد.
+// نقاط المتصدرين = «أحسن موظف» في الجوايز (بلا تقييم المشرف)، والمشرفين لحالهم، وكم نقطة ضاعت في كل بند.
 import { describe, expect, it } from "vitest";
-import { pointsOf, rankByPoints, toQualityRow, type QualityRow } from "@/lib/leaderboardPoints";
-import { quality } from "@/lib/meetingPaper";
+import { buildBoard, toQualityRow, type QualityRow } from "@/lib/leaderboardPoints";
+import { computeAwards, employeeScorer, type AwardPerson } from "@/lib/awards";
 
 const row = (o: Partial<QualityRow>): QualityRow => ({
-  branch_code: "01", sman: "A", salesman_name: "علي", invoices: 24, rec: 13, cards: 2, customers: 20, returners: 1, on_time: 18, entry_known: 24, ...o,
+  branch_code: "01", sman: "A", salesman_name: "علي", is_manager: false, invoices: 24, rec: 13, cards: 2, customers: 20,
+  returners: 1, on_time: 18, entry_known: 24, grams: 300, old_pieces: 4, ...o,
 });
+const rows: QualityRow[] = [
+  row({ sman: "A", salesman_name: "علي" }),
+  row({ sman: "B", salesman_name: "سالم", invoices: 40, rec: 30, cards: 10, customers: 35, returners: 6, on_time: 35, entry_known: 40, grams: 900, old_pieces: 10 }),
+  row({ sman: "C", salesman_name: "خالد", invoices: 3, rec: 1, cards: 0, customers: 3, returners: 0, on_time: 3, entry_known: 3, grams: 40, old_pieces: 0 }),
+  row({ branch_code: "02", sman: "M", salesman_name: "مشرف", is_manager: true, invoices: 60, rec: 20, cards: 5, customers: 50, returners: 9, on_time: 50, entry_known: 60, grams: 3000, old_pieces: 30 }),
+];
 
-describe("pointsOf", () => {
-  it("نفس نقاط الاجتماع، والأقل هو اللي منزّله", () => {
-    const r = row({});
-    const p = pointsOf(r);
-    expect(p.score).toBe(quality({ invoices: 24, rec: 13, cards: 2, customers: 20, returners: 1, onTime: 75 }).score);
-    expect(p.parts.map((x) => x.key)).toEqual(["rec", "cards", "returners", "onTime"]);
-    expect(p.weakest?.key).toBe("returners"); // 1 من 20 = 5% (أقل من الولاء 2 من 24)
+describe("buildBoard", () => {
+  const b = buildBoard(rows);
+
+  it("المشرفين لحالهم، والموظفين بالترتيب (أقل من 5 فواتير تحت بلا نقاط)", () => {
+    expect(b.managers.map((x) => x.sman)).toEqual(["M"]);
+    expect(b.employees.map((x) => x.sman)).toEqual(["B", "A", "C"]);
+    expect(b.employees[2].score).toBeNull();
   });
 
-  it("زباين رجعوله تدخل من 5 زباين، وفي وقتها لو معروفة", () => {
-    const p = pointsOf(row({ customers: 4, returners: 0, entry_known: 0, on_time: 0 }));
-    expect(p.parts.map((x) => x.key)).toEqual(["rec", "cards"]);
+  it("نفس نقاط «أحسن موظف» في الجوايز", () => {
+    const people: AwardPerson[] = rows.filter((r) => !r.is_manager).map((r) => ({
+      id: `${r.branch_code}|${r.sman}`, name: r.salesman_name ?? r.sman, code: r.branch_code, manager: false, invoices: r.invoices,
+      grams: r.grams, rec: r.rec, cards: r.cards, customers: r.customers, returners: r.returners,
+      onTime: Math.round((r.on_time / r.entry_known) * 100), evalFinal: null, old: r.old_pieces,
+    }));
+    const sc = employeeScorer(people.filter((p) => p.invoices >= 5));
+    for (const it of b.employees.filter((x) => x.score != null)) {
+      expect(it.score).toBe(Math.round(sc.score(people.find((p) => p.id === it.id)!)! * 100));
+    }
+    // والفايز بـ«أحسن موظف» في الجوايز هو الأول هنا.
+    const best = computeAwards([{ code: "01", name: "ف1", grams: 1200, prevGrams: 1000, invoices: 67, rec: 44, onTime: 80, waPct: null, team: ["علي", "سالم"], cards: 12, customers: 58, returners: 7 }], people)
+      .find((a) => a.key === "employee");
+    expect(best?.winner).toBe(b.employees[0].salesman_name);
   });
 
-  it("أقل من 5 فواتير: بلا نقاط وبلا «منزّله»", () => {
-    const p = pointsOf(row({ invoices: 4, rec: 1, cards: 0, customers: 3 }));
-    expect(p.score).toBeNull();
-    expect(p.weakest).toBeNull();
+  it("النقاط اللي ضاعت مجموعها 100 − النقاط، و«اللي منزّله» أكثر بندين", () => {
+    for (const it of [...b.employees, ...b.managers].filter((x) => x.score != null)) {
+      expect(it.parts.reduce((a, x) => a + x.lost, 0)).toBe(100 - it.score!);
+      const top = [...it.parts].sort((x, y) => y.lost - x.lost).slice(0, 2).filter((x) => x.lost > 0);
+      expect(it.weakest.map((x) => x.lost)).toEqual(top.map((x) => x.lost));
+    }
   });
 
-  it("كامل في كل شي: ما فيش «منزّله»", () => {
-    const p = pointsOf(row({ rec: 24, cards: 24, customers: 20, returners: 20, on_time: 24 }));
-    expect(p.score).toBe(100);
-    expect(p.weakest).toBeNull();
-  });
-});
-
-describe("rankByPoints", () => {
-  it("الأعلى فوق، والمتعادلين بالفواتير، واللي بلا نقاط تحت", () => {
-    const xs = [
-      { id: "a", invoices: 10, pts: pointsOf(row({ invoices: 3 })) },
-      { id: "b", invoices: 10, pts: { score: 50, parts: [], weakest: null } },
-      { id: "c", invoices: 30, pts: { score: 50, parts: [], weakest: null } },
-      { id: "d", invoices: 5, pts: { score: 80, parts: [], weakest: null } },
-    ];
-    expect(rankByPoints(xs).map((x) => x.id)).toEqual(["d", "c", "b", "a"]);
+  it("بلا تقييم المشرف، والوزن بالنسبة بلا جرامات", () => {
+    const a = b.employees.find((x) => x.sman === "A")!;
+    expect(a.parts.some((x) => x.key === "eval")).toBe(false);
+    expect(a.parts.find((x) => x.key === "grams")?.text).toBe("33% من وزن الأكثر");
   });
 
   it("الأرقام من القاعدة نصوص → أرقام", () => {
-    const r = toQualityRow({ branch_code: "02", sman: "X", salesman_name: null, invoices: "12", rec: "3", cards: "1", customers: "9", returners: "2", on_time: "10", entry_known: "12" });
-    expect(r.invoices).toBe(12);
-    expect(pointsOf(r).score).not.toBeNull();
+    const r = toQualityRow({ branch_code: "02", sman: "X", salesman_name: null, is_manager: true, invoices: "12", rec: "3", cards: "1",
+      customers: "9", returners: "2", on_time: "10", entry_known: "12", grams: "55.5", old_pieces: "2" });
+    expect(r.grams).toBe(55.5);
+    expect(r.is_manager).toBe(true);
   });
 });

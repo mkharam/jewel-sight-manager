@@ -156,6 +156,51 @@ const moreThan = (top: number, max: number, f: (v: number) => string) => (top >=
 /** نسبة التطوّر (1.5) تنكتب «+50%». */
 const sgR = (v: number | null) => (v == null ? "—" : sg((v - 1) * 100));
 
+export type EmpPartKey = "rec" | "cards" | "retRate" | "onTime" | "eval" | "invoices" | "grams" | "returners" | "new" | "old";
+/** بند من «أحسن موظف»: share = نصيبه من 1 (من 100 نقطة)، v = قداش واخذ منه (0–1). */
+export type EmpPart = { key: EmpPartKey; share: number; v: number };
+
+/**
+ * «أحسن موظف» — الحسبة الوحيدة (الجوايز والمتصدرون): 65% متوسط (سجّل الزبون، بطاقة الولاء، نسبة الزباين الراجعين،
+ * في وقتها، تقييم مشرفه) + 10% عدد الفواتير + 10% الوزن + 5% كم زبون رجع + 5% كم زبون جديد + 5% قطع قديمة.
+ * pool: اللي ينقارنوا ببعض (الموظفين بلا المشرفين، 5 فواتير وفوق) — الأكبر فيهم ياخذ البند كامل.
+ * score: النتيجة من 1 (null = ما عندهش ولا بند جودة). parts: نفس الحسبة بند ببند (للعرض: شن اللي منزّله).
+ */
+export function employeeScorer(pool: AwardPerson[]) {
+  // الأكبر بين كل الموظفين (ثابت في كل الجوايز).
+  const maxG = Math.max(0, ...pool.map((p) => p.grams)) || 1;
+  const maxI = Math.max(0, ...pool.map((p) => p.invoices)) || 1;
+  const maxRet = Math.max(0, ...pool.map((p) => p.returners)) || 1;
+  const maxNew = Math.max(0, ...pool.map(newOf)) || 1;
+  const maxOld = Math.max(0, ...pool.map((p) => p.old ?? 0)) || 1;
+  const QUALITY = 1 - EMP_INV_SHARE - EMP_WEIGHT_SHARE - 2 * CUSTOMER_SHARE - OLD_SHARE;
+  const quality = (p: AwardPerson): [EmpPartKey, number | null][] => [
+    ["rec", rate(p.rec, p.invoices)], ["cards", rate(p.cards, p.invoices)],
+    ["retRate", p.customers >= MIN_INV ? rate(p.returners, p.customers) : null],
+    ["onTime", p.onTime == null ? null : p.onTime / 100], ["eval", p.evalFinal == null ? null : p.evalFinal / 5],
+  ];
+  const custPart = (ret: number, nw: number) => CUSTOMER_SHARE * Math.min(1, ret / maxRet) + CUSTOMER_SHARE * Math.min(1, nw / maxNew);
+  const oldPart = (p: AwardPerson) => OLD_SHARE * Math.min(1, (p.old ?? 0) / maxOld);
+  const score = (p: AwardPerson) => {
+    const b = avg(quality(p).map(([, v]) => v));
+    return b == null ? null
+      : QUALITY * b + EMP_INV_SHARE * (p.invoices / maxI) + EMP_WEIGHT_SHARE * (p.grams / maxG) + custPart(p.returners, newOf(p)) + oldPart(p);
+  };
+  const parts = (p: AwardPerson): EmpPart[] | null => {
+    const have = quality(p).filter((x): x is [EmpPartKey, number] => x[1] != null);
+    if (!have.length) return null;
+    return [
+      ...have.map(([key, v]): EmpPart => ({ key, share: QUALITY / have.length, v })),
+      { key: "invoices", share: EMP_INV_SHARE, v: p.invoices / maxI },
+      { key: "grams", share: EMP_WEIGHT_SHARE, v: p.grams / maxG },
+      { key: "returners", share: CUSTOMER_SHARE, v: Math.min(1, p.returners / maxRet) },
+      { key: "new", share: CUSTOMER_SHARE, v: Math.min(1, newOf(p) / maxNew) },
+      { key: "old", share: OLD_SHARE, v: Math.min(1, (p.old ?? 0) / maxOld) },
+    ];
+  };
+  return { score, parts, maxG, maxI, maxRet, maxNew, maxOld };
+}
+
 /**
  * نقاط بالنسبة للأحسن، أرقام كاملة: الأحسن ياخذ max، والباقي على قد رقمه من رقم الأحسن (مقرّب) — 57% قدام 52% ياخذوا
  * 10 و9، مش 4 و3. المتعادلين نفس النقاط، واللي ما عندهش رقم صفر.
@@ -261,10 +306,6 @@ function scoring(branches: AwardBranch[], people: AwardPerson[]) {
   // الأكبر بين كل الموظفين (ثابت في كل الجوايز).
   const maxG = Math.max(0, ...pool.map((p) => p.grams)) || 1;
   const maxI = Math.max(0, ...pool.map((p) => p.invoices)) || 1;
-  const empBase = (p: AwardPerson) => avg([
-    rate(p.rec, p.invoices), rate(p.cards, p.invoices), p.customers >= MIN_INV ? rate(p.returners, p.customers) : null,
-    p.onTime == null ? null : p.onTime / 100, p.evalFinal == null ? null : p.evalFinal / 5,
-  ]);
   // كم زبون رجع وكم جديد: أعداد قدام الأكبر بين الموظفين (بنسبة صغيرة).
   const maxRet = Math.max(0, ...pool.map((p) => p.returners)) || 1;
   const maxNew = Math.max(0, ...pool.map(newOf)) || 1;
@@ -272,12 +313,8 @@ function scoring(branches: AwardBranch[], people: AwardPerson[]) {
   // البضاعة القديمة: كم قطعة قدام الأكثر بين الموظفين.
   const maxOld = Math.max(0, ...pool.map((p) => p.old ?? 0)) || 1;
   const oldPart = (p: AwardPerson) => OLD_SHARE * Math.min(1, (p.old ?? 0) / maxOld);
-  const empScore = (p: AwardPerson) => {
-    const b = empBase(p);
-    return b == null ? null
-      : (1 - EMP_INV_SHARE - EMP_WEIGHT_SHARE - 2 * CUSTOMER_SHARE - OLD_SHARE) * b
-        + EMP_INV_SHARE * (p.invoices / maxI) + EMP_WEIGHT_SHARE * (p.grams / maxG) + custPart(p.returners, newOf(p)) + oldPart(p);
-  };
+  // «أحسن موظف»: من مكان واحد (employeeScorer) — المتصدرون يستعملوه زادة.
+  const empScore = employeeScorer(pool).score;
   const invScore = (p: AwardPerson) => avg([rate(p.rec, p.invoices), p.onTime == null ? null : p.onTime / 100, rate(p.cards, p.invoices)]);
   // بطاقة الولاء في المبيعات: نسبة فواتيره لزباين عندهم بطاقة، قدام أحسن نسبة بين الموظفين.
   const maxCR = Math.max(0, ...pool.map((p) => rate(p.cards, p.invoices) ?? 0)) || 1;
