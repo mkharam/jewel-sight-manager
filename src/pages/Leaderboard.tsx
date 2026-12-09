@@ -1,8 +1,10 @@
-// لوحة المتصدرين: الترتيب بالوزن (هو الربح)، وبدل الأرقام كلام بسيط: مين الأكثر وزن، مين الأكثر
-// فواتير، ومين فواتيره كثيرة بس قطعه خفيفة. الأرقام للمدير العام في صفحات أمارسوفت.
+// لوحة المتصدرين: الترتيب بالنقاط من 100 — نفس «الجودة» في الاجتماع: متوسط 4 حاجات يتحكم فيهم البائع نفسه
+// (سجّل اسم ورقم الزبون، بطاقة الولاء، زباين رجعوله، والفاتورة في وقتها). تحت كل واحد الأربعة بأعدادها
+// («13 من 24»)، و«اللي منزّله» بالأحمر — باش كل واحد يعرف شن يصلّح. بلا وزن ولا فلوس (leaderboard_quality
+// تنفتح للموظفين)؛ المدير العام يشوف الوزن والفلوس تحت كل واحد زي قبل. الضغط على واحد: نقاطه في كل الفترات.
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Loader2, Trophy } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
@@ -11,6 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useAuth, hasRole } from "@/hooks/useAuth";
 import { sb, periodDays, daysToRange, type Period, sharedSalesmen, isSoloSeller } from "@/lib/amarsoft";
+import { MIN_INV } from "@/lib/awards";
+import { pointsOf, rankByPoints, toQualityRow, type Points, type QualityRow } from "@/lib/leaderboardPoints";
 import MonthPicker from "@/components/MonthPicker";
 import { usePeriodParam } from "@/hooks/usePeriodParam";
 import { TabLink } from "@/components/PageTabs";
@@ -20,18 +24,23 @@ type Row = {
   invoices: number; returns: number; pieces: number; grams: number; pure_grams: number; net_dirhams: number | null;
 };
 type Tagging = { branch_code: string; branch_name: string; invoices: number; tagged: number; salesmen: number };
+type Item = QualityRow & { pts: Points; row: Row | null };
 
 const MEDALS = ["🥇", "🥈", "🥉"];
-const ORDINALS = ["الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن", "التاسع", "العاشر"];
 const ALL = "all";
 const PERIODS: { key: Period; label: string }[] = [
   { key: "today", label: "اليوم" }, { key: "week", label: "الأسبوع" },
   { key: "month", label: "الشهر" }, { key: "year", label: "السنة" },
 ];
 
+/** الاسم زي ما كان في اللوحة (من التطبيق)، ولا اسم أمارسوفت. */
+const nameOf = (it: QualityRow & { row?: Row | null }) => it.row?.salesman_name || it.salesman_name || it.sman;
+
+const rangeOf = (period: Period) => { const { from, to } = periodDays(period); return daysToRange(from, to); };
+
+/** الوزن والفلوس (للمدير العام، ولربط «أنت» بالموظف) — نفس اللوحة القديمة. */
 async function fetchBoard(period: Period, branch: string | null) {
-  const { from, to } = periodDays(period);
-  const { start, end } = daysToRange(from, to);
+  const { start, end } = rangeOf(period);
   const [{ data, error }, shared] = await Promise.all([
     sb.rpc("amarsoft_leaderboard_v2", { p_start: start, p_end: end, p_branch: branch }), sharedSalesmen()]);
   if (error) throw error;
@@ -39,34 +48,52 @@ async function fetchBoard(period: Period, branch: string | null) {
   return ((data ?? []) as Row[]).filter((r) => isSoloSeller(shared, r));
 }
 
-const nameOf = (r: Row) => r.salesman_name || r.sman;
-const sameAs = (a: Row, b: Row) => a.branch_code === b.branch_code && a.sman === b.sman;
-
-/** ترتيب بالوزن، ومعاه ترتيب كل واحد بالفواتير — باش نكتبوا الكلام. */
-function rank(list: Row[]) {
-  const byGrams = [...list].sort((a, b) => Number(b.grams) - Number(a.grams));
-  const byInvoices = [...list].sort((a, b) => Number(b.invoices) - Number(a.invoices) || Number(b.grams) - Number(a.grams));
-  return byGrams.map((r, i) => ({ row: r, weightRank: i, invoiceRank: byInvoices.findIndex((x) => sameAs(x, r)) }));
+/** النقاط: أعداد بس لكل بائع (الحسابات المشتركة برا من القاعدة). */
+async function fetchPoints(period: Period) {
+  const { start, end } = rangeOf(period);
+  const { data, error } = await sb.rpc("leaderboard_quality", { p_start: start, p_end: end });
+  if (error) throw error;
+  return ((data ?? []) as Record<string, unknown>[]).map(toQualityRow);
 }
 
-/** جملة قصيرة لكل بائع: وين هو في الوزن مقارنة بالفواتير. */
-function describe(weightRank: number, invoiceRank: number, n: number) {
-  if (n === 1) return "الوحيد اللي باع في الفترة هذي";
-  if (weightRank === 0 && invoiceRank === 0) return "الأكثر وزن والأكثر فواتير 👏";
-  if (weightRank === 0) return "الأكثر وزن — باع قطع ثقيلة";
-  if (invoiceRank === 0) return "الأكثر فواتير، لكن قطعه أخف";
-  if (invoiceRank < weightRank) return "فواتيره كثيرة، لكن القطع خفيفة";
-  if (invoiceRank > weightRank) return "فواتير أقل، لكن قطع ثقيلة";
-  return `${ORDINALS[weightRank] ?? "نفس الترتيب"} في الوزن والفواتير`;
+const scoreCls = (s: number | null) => (s == null ? "text-muted-foreground" : s >= 60 ? "text-emerald-600" : s < 35 ? "text-red-600" : "text-amber-600");
+const partCls = (v: number) => (v >= 0.6 ? "border-emerald-500/40 bg-emerald-500/10" : v < 0.35 ? "border-red-500/40 bg-red-500/10" : "border-amber-500/40 bg-amber-500/10");
+
+/** الأربع حاجات بأعدادها — الأخضر مزيان، الأحمر يبي شغل. */
+function Parts({ pts }: { pts: Points }) {
+  if (!pts.parts.length) return null;
+  return (
+    <div className="mt-2 grid grid-cols-2 gap-1">
+      {pts.parts.map((p) => (
+        <div key={p.key} className={`rounded-md border px-2 py-1 text-[11px] leading-tight ${partCls(p.v)}`}>
+          <span className="block font-semibold">{p.label}</span>
+          <span className="tabular-nums"><b>{p.a}</b> من {p.b} {p.unit}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** «اللي منزّله» — أو «منزّلك» لو هو نفسه اللي يقرا. */
+function Weakest({ pts, me }: { pts: Points; me: boolean }) {
+  if (pts.score == null) return <p className="mt-1.5 text-xs text-muted-foreground">أقل من {MIN_INV} فواتير — النقاط تبدا من {MIN_INV}.</p>;
+  if (!pts.weakest) return <p className="mt-1.5 text-xs font-semibold text-emerald-600">كامل في كل شي 👏</p>;
+  const w = pts.weakest;
+  return (
+    <p className="mt-1.5 text-xs font-semibold text-red-600">
+      ⬇️ {me ? "اللي منزّلك" : "اللي منزّله"}: {w.label.replace(/^\S+\s/, "")} — {w.a} من {w.b} {w.unit} بس
+    </p>
+  );
 }
 
 export default function Leaderboard() {
   const { roles, user } = useAuth();
   const isAdmin = hasRole(roles, "admin");
-  const [period, setPeriod] = usePeriodParam<Period>("month");
+  const [period, setPeriod] = usePeriodParam<Period>("month", { keys: PERIODS.map((p) => p.key) });
   const [branch, setBranch] = useState(ALL);
-  const [open, setOpen] = useState<Row | null>(null);
+  const [open, setOpen] = useState<Item | null>(null);
 
+  const points = useQuery({ queryKey: ["leaderboard-points", period], queryFn: () => fetchPoints(period) });
   const board = useQuery({
     queryKey: ["amarsoft-leaderboard-v2", period, branch],
     queryFn: () => fetchBoard(period, branch === ALL ? null : branch),
@@ -74,17 +101,19 @@ export default function Leaderboard() {
   const tagging = useQuery({
     queryKey: ["amarsoft-branch-tagging", period],
     queryFn: async () => {
-      const { from, to } = periodDays(period);
-      const { start, end } = daysToRange(from, to);
+      const { start, end } = rangeOf(period);
       const { data, error } = await sb.rpc("amarsoft_branch_tagging", { p_start: start, p_end: end });
       if (error) throw error;
       return (data ?? []) as Tagging[];
     },
   });
 
-  const ranked = useMemo(() => rank(board.data ?? []), [board.data]);
-  const topWeight = ranked[0]?.row;
-  const topInvoices = ranked.find((r) => r.invoiceRank === 0)?.row;
+  const bName = (c: string) => tagging.data?.find((t) => t.branch_code === c)?.branch_name ?? c;
+  const ranked: Item[] = useMemo(() => rankByPoints((points.data ?? [])
+    .filter((r) => branch === ALL || r.branch_code === branch)
+    .map((r) => ({ ...r, pts: pointsOf(r), row: board.data?.find((b) => b.branch_code === r.branch_code && b.sman === r.sman) ?? null }))),
+  [points.data, board.data, branch]);
+  const first = ranked[0]?.pts.score != null ? ranked[0] : null;
   const scopeTagging = (tagging.data ?? []).filter((t) => branch === ALL || t.branch_code === branch);
   const untaggedBranches = scopeTagging.filter((t) => Number(t.invoices) > 0 && Number(t.tagged) < Number(t.invoices));
 
@@ -93,7 +122,6 @@ export default function Leaderboard() {
       <div className="flex items-center gap-2">
         <Trophy className="hub-title size-6 text-primary" />
         <h1 className="hub-title text-2xl font-bold">لوحة المتصدرين</h1>
-        {/* الترتيب بمعايير ثانية (سعر الجرام، الخصم، النقاط…) في «التقييم ← أرقام البائعين». */}
         {isAdmin && (
           <TabLink to="/team" tab="numbers" className="mr-auto text-sm font-semibold text-primary">أرقام التقييم ←</TabLink>
         )}
@@ -116,49 +144,50 @@ export default function Leaderboard() {
         ))}
       </div>
 
-
-      {board.isLoading ? (
+      {points.isLoading ? (
         <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>
-      ) : board.error ? (
-        <Card className="p-6 text-center text-sm text-destructive">تعذّر تحميل اللوحة: {(board.error as Error).message}</Card>
+      ) : points.error ? (
+        <Card className="p-6 text-center text-sm text-destructive">تعذّر تحميل اللوحة: {(points.error as Error).message}</Card>
       ) : !ranked.length ? (
         <Card className="p-6 text-center text-sm text-muted-foreground leading-relaxed">
           لم يتم تسجيل أي بائع على الفواتير في هذه الفترة. اختر اسم الموظف في خانة "الناقل" في أمارسوفت عند كل بيع.
         </Card>
       ) : (
         <>
-          {topWeight && topInvoices && (
-            <Card className="p-4 bg-gold-soft border-primary/30 space-y-1">
-              {sameAs(topWeight, topInvoices) ? (
-                <p className="text-base"><b>{nameOf(topWeight)}</b> الأول: باع أكثر وزن وعنده أكثر فواتير 👏</p>
-              ) : (
-                <p className="text-base">
-                  <b>{nameOf(topWeight)}</b> الأول لأنه باع أكثر وزن، و<b>{nameOf(topInvoices)}</b> عنده فواتير أكثر لكن قطعه أخف.
-                </p>
-              )}
-              <p className="text-xs text-muted-foreground">الترتيب بالوزن، لأن الوزن هو الربح.</p>
-            </Card>
-          )}
+          <Card className="p-4 bg-gold-soft border-primary/30 space-y-1">
+            {first && <p className="text-base"><b>{nameOf(first)}</b> الأول بـ <b>{first.pts.score}</b> نقطة 👏</p>}
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              النقاط من 100 = متوسط 4 حاجات في إيدك: تكتب اسم ورقم الزبون في الفاتورة، بطاقة الولاء، زباين يرجعولك، والفاتورة
+              تتسجّل في وقتها. الوزن والفلوس ما يدخلوش — والأحمر تحت كل واحد هو اللي منزّله.
+            </p>
+          </Card>
 
           <div className="space-y-2">
-            {ranked.map(({ row: r, weightRank, invoiceRank }, i) => {
-              const me = !!user && r.profile_id === user.id;
-              const note = describe(weightRank, invoiceRank, ranked.length);
+            {ranked.map((it, i) => {
+              const me = !!user && it.row?.profile_id === user.id;
+              const scored = it.pts.score != null;
               return (
-                <button key={`${r.branch_code}-${r.sman}`} onClick={() => setOpen(r)} className="w-full text-right">
-                  <Card className={`p-3 flex items-center gap-3 ${i < 3 ? "border-primary/40" : ""} ${me ? "ring-2 ring-primary" : ""}`}>
-                    <div className="w-10 text-center text-2xl font-bold shrink-0">
-                      {i < 3 ? MEDALS[i] : <span className="text-base text-muted-foreground">{i + 1}</span>}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="font-bold truncate flex items-center gap-1.5">
-                        {nameOf(r)}
-                        {me && <Badge className="text-[10px]">أنت</Badge>}
+                <button key={`${it.branch_code}-${it.sman}`} onClick={() => setOpen(it)} className="w-full text-right">
+                  <Card className={`p-3 ${i < 3 && scored ? "border-primary/40" : ""} ${me ? "ring-2 ring-primary" : ""}`}>
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 text-center text-2xl font-bold shrink-0">
+                        {scored && i < 3 ? MEDALS[i] : <span className="text-base text-muted-foreground">{scored ? i + 1 : "—"}</span>}
                       </div>
-                      <div className="text-xs text-muted-foreground">{r.branch_name ?? r.branch_code}</div>
-                      {note && <div className="text-sm mt-0.5">{note}</div>}
-                      {isAdmin && <Numbers r={r} />}
+                      <div className="flex-1 min-w-0">
+                        <div className="font-bold truncate flex items-center gap-1.5">
+                          {nameOf(it)}
+                          {me && <Badge className="text-[10px]">أنت</Badge>}
+                        </div>
+                        <div className="text-xs text-muted-foreground">{bName(it.branch_code)} · {it.invoices} فاتورة</div>
+                      </div>
+                      <div className="shrink-0 text-center">
+                        <div className={`text-2xl font-black leading-none tabular-nums ${scoreCls(it.pts.score)}`}>{it.pts.score ?? "—"}</div>
+                        <div className="text-[10px] text-muted-foreground">نقطة</div>
+                      </div>
                     </div>
+                    <Parts pts={it.pts} />
+                    <Weakest pts={it.pts} me={me} />
+                    {isAdmin && it.row && <Numbers r={it.row} />}
                   </Card>
                 </button>
               );
@@ -180,14 +209,14 @@ export default function Leaderboard() {
 
       <Sheet open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
         <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto" dir="rtl">
-          {open && <EmployeeStats row={open} isAdmin={isAdmin} />}
+          {open && <EmployeeStats item={open} branchName={bName(open.branch_code)} isAdmin={isAdmin} me={!!user && open.row?.profile_id === user.id} />}
         </SheetContent>
       </Sheet>
     </div>
   );
 }
 
-// الأرقام للمدير العام بس؛ الموظفين يشوفو الترتيب والكلام.
+// الوزن والفلوس للمدير العام بس؛ الموظفين يشوفو النقاط وأعدادها.
 function Numbers({ r }: { r: Row }) {
   const n = (v: number | null | undefined, d = 0) => Number(v ?? 0).toLocaleString("en-US", { maximumFractionDigits: d });
   return (
@@ -201,30 +230,27 @@ function Numbers({ r }: { r: Row }) {
   );
 }
 
-// ترتيب موظف واحد داخل فرعه في كل الفترات — كلام بدل أرقام (والمدير العام يشوف الأرقام زادة).
-function EmployeeStats({ row, isAdmin }: { row: Row; isAdmin: boolean }) {
+// نقاط موظف واحد في كل الفترات (اليوم، الأسبوع، الشهر، السنة): مركزه بين الكل، والأربع حاجات، واللي منزّله.
+function EmployeeStats({ item, branchName, isAdmin, me }: { item: Item; branchName: string; isAdmin: boolean; me: boolean }) {
+  const qc = useQueryClient();
   const { data, isLoading } = useQuery({
-    queryKey: ["amarsoft-employee-stats", row.branch_code, row.sman],
-    queryFn: async () => {
-      const out: { period: Period; label: string; place: number | null; of: number; note: string; row: Row | null }[] = [];
-      for (const p of PERIODS) {
-        const list = rank(await fetchBoard(p.key, row.branch_code));
-        const me = list.find((x) => sameAs(x.row, row));
-        out.push({
-          period: p.key, label: p.label, place: me ? me.weightRank + 1 : null, of: list.length,
-          note: me ? describe(me.weightRank, me.invoiceRank, list.length) : "", row: me?.row ?? null,
-        });
-      }
-      return out;
-    },
+    queryKey: ["leaderboard-points-person", item.branch_code, item.sman],
+    // نفس كاش اللوحة (leaderboard-points) — الفترة المفتوحة ما تتعاودش.
+    queryFn: async () => Promise.all(PERIODS.map(async (p) => {
+      const rows = await qc.fetchQuery({ queryKey: ["leaderboard-points", p.key], queryFn: () => fetchPoints(p.key) });
+      const all = rankByPoints(rows.map((r) => ({ ...r, pts: pointsOf(r) }))).filter((x) => x.pts.score != null);
+      const mine = rows.find((r) => r.branch_code === item.branch_code && r.sman === item.sman) ?? null;
+      const place = all.findIndex((x) => x.branch_code === item.branch_code && x.sman === item.sman);
+      return { period: p.key, label: p.label, pts: mine ? pointsOf(mine) : null, place: place >= 0 ? place + 1 : null, of: all.length };
+    })),
   });
 
   return (
     <>
       <SheetHeader>
-        <SheetTitle>{nameOf(row)} — {row.branch_name}</SheetTitle>
+        <SheetTitle>{nameOf(item)} — {branchName}</SheetTitle>
       </SheetHeader>
-      <p className="text-xs text-muted-foreground mt-1">ترتيبه في فرعه بالوزن.{row.profile_id ? "" : " غير مربوط بموظف في التطبيق."}</p>
+      <p className="text-xs text-muted-foreground mt-1">نقاطه في كل فترة، ومركزه بين كل البائعين.{item.row?.profile_id ? "" : " غير مربوط بموظف في التطبيق."}</p>
       {isLoading ? (
         <div className="flex justify-center py-10"><Loader2 className="size-5 animate-spin text-primary" /></div>
       ) : (
@@ -233,16 +259,19 @@ function EmployeeStats({ row, isAdmin }: { row: Row; isAdmin: boolean }) {
             <Card key={d.period} className="p-3">
               <div className="flex justify-between items-center gap-2">
                 <span className="font-bold">{d.label}</span>
-                {d.place
-                  ? <span className="text-sm">{d.place <= 3 ? MEDALS[d.place - 1] : ""} المركز {d.place} من {d.of}</span>
+                {d.pts
+                  ? <span className="text-sm">
+                      {d.place ? <>{d.place <= 3 ? MEDALS[d.place - 1] : ""} المركز {d.place} من {d.of} · </> : null}
+                      <b className={scoreCls(d.pts.score)}>{d.pts.score ?? "—"}</b> نقطة
+                    </span>
                   : <span className="text-xs text-muted-foreground">ما باعش في الفترة هذي</span>}
               </div>
-              {d.note && <p className="text-sm text-muted-foreground mt-1">{d.note}</p>}
-              {isAdmin && d.row && <Numbers r={d.row} />}
+              {d.pts && <Parts pts={d.pts} />}
+              {d.pts && <Weakest pts={d.pts} me={me} />}
             </Card>
           ))}
           {isAdmin && (
-            <Link to={`/shops?tab=invoices&sman=${encodeURIComponent(`${row.branch_code}|${row.sman}`)}`} className="block text-center text-sm text-primary underline underline-offset-2 py-2">
+            <Link to={`/shops?tab=invoices&sman=${encodeURIComponent(`${item.branch_code}|${item.sman}`)}`} className="block text-center text-sm text-primary underline underline-offset-2 py-2">
               كل فواتيره في «المحلات»
             </Link>
           )}
