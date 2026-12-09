@@ -4,7 +4,7 @@
 // المشرفين لحالهم (بيناتهم) زي الجوايز. لكل بند كم نقطة ضاعت عليه («ضعفه»).
 // الوزن للموظفين بالكلام بس، بلا جرامات: «أكثر واحد في الوزن» ولا «أقل من فلان في الوزن».
 import {
-  MIN_INV, computeAwards, employeeRaces, employeeScorer, everyone, improvements, thanksList,
+  MIN_INV, computeAwards, employeeRaces, employeeScorer, everyone, improvements, oldTxt, thanksList,
   type Award, type AwardBranch, type AwardPerson, type EmpPart, type EmpPartKey, type RaceKey, type RiseMap,
 } from "@/lib/awards";
 
@@ -12,6 +12,8 @@ export type QualityRow = {
   branch_code: string; sman: string; salesman_name: string | null; is_manager: boolean;
   invoices: number; rec: number; cards: number; customers: number; returners: number; on_time: number; entry_known: number;
   grams: number; old_pieces: number;
+  /** كم قطعة باع، ونسبة القديم (أكثر من سنة) في مخزون فرعه أول الشهر (0–1) — القديم «على قد المخزون». */
+  pieces: number; stock_old_share: number | null;
 };
 /** بند للعرض: شن هو، العدد بالكلام، وكم نقطة ضاعت عليه (أرقام كاملة، مجموعهم = 100 − النقاط). */
 export type ShowPart = { key: EmpPartKey; label: string; text: string; lost: number };
@@ -20,7 +22,7 @@ export type BoardItem = QualityRow & { id: string; score: number | null; parts: 
 export const PART_LABEL: Record<EmpPartKey, string> = {
   rec: "📝 سجّل الزبون (اسم ورقم)", cards: "💳 بطاقة الولاء", onTime: "⏱️ الفاتورة في وقتها",
   eval: "⭐ تقييم المشرف", invoices: "🧾 عدد الفواتير", grams: "⚖️ الوزن", returners: "👥 زباين رجعوله", new: "🆕 زباين جدد",
-  old: "📦 قطع قديمة (أكثر من سنة)",
+  old: "📦 القديم على قد مخزون فرعه",
 };
 
 const idOf = (r: { branch_code: string; sman: string }) => `${r.branch_code}|${r.sman}`;
@@ -33,6 +35,7 @@ export function toQualityRow(x: Record<string, unknown>): QualityRow {
     branch_code: String(x.branch_code), sman: String(x.sman), salesman_name: (x.salesman_name as string | null) ?? null,
     is_manager: x.is_manager === true, invoices: n("invoices"), rec: n("rec"), cards: n("cards"), customers: n("customers"),
     returners: n("returners"), on_time: n("on_time"), entry_known: n("entry_known"), grams: n("grams"), old_pieces: n("old_pieces"),
+    pieces: n("pieces"), stock_old_share: x.stock_old_share == null ? null : Number(x.stock_old_share),
   };
 }
 
@@ -41,7 +44,7 @@ const personOf = (r: QualityRow): AwardPerson => ({
   invoices: r.invoices, grams: r.grams, rec: r.rec, cards: r.cards, customers: r.customers, returners: r.returners,
   // «في وقتها» نسبة مقرّبة — نفس اللي يوصل للجوايز من «أرقام البائعين».
   onTime: r.entry_known > 0 ? Math.round((r.on_time / r.entry_known) * 100) : null,
-  evalFinal: null, old: r.old_pieces,
+  evalFinal: null, old: r.old_pieces, pieces: r.pieces || undefined, oldShare: r.stock_old_share,
 });
 
 /** أرقام كاملة مجموعها total (أكبر الكسور تاخذ الواحد) — باش «ضاع» يتجمّع صح. */
@@ -73,7 +76,7 @@ function textOf(key: EmpPartKey, r: QualityRow, sc: ReturnType<typeof employeeSc
     case "grams": return weight;
     case "returners": return `${r.returners} زبون — الأكثر ${sc.maxRet}`;
     case "new": return `${newC} زبون — الأكثر ${sc.maxNew}`;
-    case "old": return `${r.old_pieces} قطعة — الأكثر ${sc.maxOld}`;
+    case "old": return sc.byIdx ? oldTxt(r.old_pieces, r.pieces, r.stock_old_share) : `${r.old_pieces} قطعة قديمة — الأكثر ${sc.maxOld}`;
     default: return "";
   }
 }

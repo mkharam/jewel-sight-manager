@@ -80,7 +80,9 @@ export default function MeetingBoard() {
         if (error) throw error;
         return ((data ?? []) as Record<string, unknown>[]).map(toQualityRow);
       }));
-      return riseFrom(prev, cur);
+      // نسبة القديم في مخزون كل فرع أول الشهر — القديم «على قد المخزون».
+      const oldShare = new Map(cur.filter((r) => r.stock_old_share != null).map((r) => [r.branch_code, r.stock_old_share]));
+      return { rise: riseFrom(prev, cur), oldShare };
     },
   });
   const weights = useMemo(loadWeights, []);
@@ -213,6 +215,8 @@ export default function MeetingBoard() {
     customers: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.customers, 0),
     returners: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.returners, 0),
     old: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + (q.data?.oldAward.get(p.id) ?? 0), 0),
+    pieces: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.pieces, 0),
+    oldShare: riseQ.data?.oldShare.get(b.code) ?? null,
   }));
   const gramsOf = (id: string) => staff.who.find((w) => w.id === id)?.m.grams ?? 0;
   // «اشرف و محمد»: البيعة المشتركة اللي فيها أسماء — نصيب كل واحد يبان معاه لحاله (مش في وزنه ولا في الجوايز:
@@ -230,9 +234,11 @@ export default function MeetingBoard() {
       grams: gramsOf(p.id) - (l?.lentOut ?? 0) + (l?.lentIn ?? 0), joint: j || undefined,
       lentOut: l?.lentOut || undefined, lentIn: l?.lentIn || undefined, rec: p.with_both, cards: p.cards, customers: p.customers, returners: p.returners,
       onTime: p.entry, evalFinal: evalOf.get(p.id) ?? null, old: q.data?.oldAward.get(p.id) ?? 0, pieces: p.pieces,
+      oldShare: riseQ.data?.oldShare.get(p.branch_code) ?? null,
     };
   });
-  const loading = q.isLoading || staff.q.isLoading || br.q.isLoading;
+  // نستنوا نقاط الشهرين ونسبة القديم في المخزون زادة — باش الجوايز ما تبانش بالعدد وبعدها تتبدّل.
+  const loading = q.isLoading || staff.q.isLoading || br.q.isLoading || riseQ.isLoading;
   const oldLabel = OLD_CHOICES.find(([d]) => d === oldDays)?.[1] ?? `${oldDays} يوم`;
 
   const personCols = (ranked: boolean): Col<Person>[] => [
@@ -317,8 +323,8 @@ export default function MeetingBoard() {
         : !people.length ? <Card className="p-4 text-sm">ما فيش بائعين في فواتير الفترة هذي — اسم البائع بدا يتسجّل من نوفمبر 2026. اختار نوفمبر ولا بعده.</Card>
         : (<>
           <FixCard items={fixList({ branches: awardBranches, people: awardPeople, open: to >= tripoliToday(), noWa: !wa, checks: checks.data, extras: extrasList })} />
-          <div id="m-awards" className="scroll-mt-20"><AwardsCard key={from} branches={awardBranches} people={awardPeople} rise={riseQ.data} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} /></div>
-          <div id="m-everyone" className="scroll-mt-20"><EveryoneCard branches={awardBranches} people={awardPeople} rise={riseQ.data} /></div>
+          <div id="m-awards" className="scroll-mt-20"><AwardsCard key={from} branches={awardBranches} people={awardPeople} rise={riseQ.data?.rise} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} /></div>
+          <div id="m-everyone" className="scroll-mt-20"><EveryoneCard branches={awardBranches} people={awardPeople} rise={riseQ.data?.rise} /></div>
           <Card id="m-tables" className="min-w-0 scroll-mt-20 space-y-2 p-3 print:break-before-page print:shadow-none">
             <h3 className="font-bold">الفروع</h3>
             <SortTable rows={branches} rowKey={(b) => b.code} initial="grams" cols={branchCols} />
@@ -435,8 +441,10 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
             و{Math.round(CUSTOMER_SHARE * 100)}% لكل واحد في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). الزبون يتحسب لو رقمه مسجّل في الفاتورة.
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
-            📦 <b>البضاعة القديمة داخلة في الجوايز</b> (كم قطعة باع قعدت في المحل أكثر من سنة): {OLD_POINTS} نقاط (بدل {CRIT_POINTS}) في «أحسن فرع» و«أحسن مشرف»،
-            و{Math.round(OLD_SHARE * 100)}% في «أحسن موظف» (قدام الأكثر بين الموظفين). في الجوايز «قديمة» = أكثر من سنة دايماً، مهما كان الزر فوق.
+            📦 <b>البضاعة القديمة داخلة في الجوايز «على قد مخزون كل فرع»</b>: «قديمة» = أكثر من سنة في المحل (دايماً، مهما كان الزر فوق)،
+            والحسبة نسبة القديم في البيع قدام نسبة القديم في مخزون الفرع أول الشهر — كل فرع يتقاس ببضاعته (القديم 59–82% من مخزون الفروع،
+            وقطع السنة ونص في حي الأندلس والنوفليين بس). {OLD_POINTS} نقاط (بدل {CRIT_POINTS}) في «أحسن فرع» و«أحسن مشرف»،
+            و{Math.round(OLD_SHARE * 100)}% في «أحسن موظف» (قدام الأحسن بين الموظفين).
             <br />🤝 <b>البيعة المشتركة</b> («اشرف و محمد») لحالها: مش في وزن موظف ولا في جوايز الموظفين — تبان مع أصحابها في «كل واحد وشن دار». لكنها تقعد في وزن الفرع وفواتيره (أحسن فرع، التطوّر).
             <br />🔁 <b>قطعة فرع ثاني</b> (جت لفرعك من فرع ثاني قبل البيعة بأسبوع ولا أقل، وانباعت عندك): وزنها يقعد للفرع اللي كانت عنده ويتقسم بالتساوي على موظفينه،
             والفرع اللي باعها ما ياخذش وزنها — الفاتورة نفسها (العدد، الزبون، الولاء، الوقت) تقعد للبياع. القطع اللي تحوّلت من زمان تقعد للفرع اللي باعها.

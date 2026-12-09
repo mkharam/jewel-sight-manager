@@ -3,7 +3,9 @@
 //  * بطاقة الولاء (المستويات ولا الخمس شريات) داخلة في كل الجوايز — باش الكل يشوف إنها مهمة للجايزة.
 //  * الزباين اللي رجعوا والزباين الجدد (أعداد) داخلين بنسبة صغيرة: 5 نقاط (بدل 10) لكل واحد في الفرع والمشرف، و5% لكل واحد
 //    في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكبر بين الموظفين).
-//  * البضاعة القديمة (كم قطعة باع قعدت في المحل أكثر من سنة — ثابت في الجوايز) بنسبة صغيرة زي الزباين: 5 نقاط في
+//  * البضاعة القديمة (قعدت في المحل أكثر من سنة) «على قد مخزون الفرع» (ديسمبر 2026): نسبة القديم في بيعه ÷ نسبة
+//    القديم في مخزون فرعه أول الشهر (oldIndex) — كل فرع بمخزونه، لأن القديم 59–82% من مخزون الفروع، وقطع السنة ونص
+//    في حي الأندلس والنوفليين بس. بلا نسبة المخزون: بالعدد زي قبل. بنسبة صغيرة زي الزباين: 5 نقاط في
 //    الفرع والمشرف، و5% في «أحسن موظف».
 //  * البيعة المشتركة («اشرف و محمد») لحالها: مش داخلة في وزن حد (لو تدخل تكبّر أعلى وزن وتنقّص نصيب الوزن للكل) —
 //    تبان مع أصحابها في «كل واحد وشن دار» بس.
@@ -40,8 +42,10 @@ export type AwardBranch = {
   cards: number;
   /** زباين (برقم) اشروا في الفترة، ومنهم كم رجع (اشرى قبل) — الباقي جدد. */
   customers: number; returners: number;
-  /** قطع قديمة باعها الفريق (قعدت في المحل أكثر من سنة). */
-  old?: number;
+  /** قطع قديمة باعها الفريق (قعدت في المحل أكثر من سنة)، من كم قطعة باعها. */
+  old?: number; pieces?: number;
+  /** نسبة القديم (أكثر من سنة) في مخزون الفرع أول الشهر (0–1) — القديم يتقاس «على قد المخزون». */
+  oldShare?: number | null;
 };
 export type AwardPerson = {
   id: string; name: string; code: string; manager: boolean; invoices: number; grams: number;
@@ -50,6 +54,8 @@ export type AwardPerson = {
   joint?: number;
   /** قطع قديمة باعها (أكثر من سنة في المحل)، من كم قطعة. */
   old?: number; pieces?: number;
+  /** نسبة القديم في مخزون فرعه أول الشهر (0–1). */
+  oldShare?: number | null;
   /** قطع فرع ثاني باعها (جت لفرعه للبيعة): وزنها طلع منه (lentOut). ونصيبه من قطع فرعه اللي انباعت في فرع ثاني (lentIn). */
   lentOut?: number; lentIn?: number;
 };
@@ -163,6 +169,16 @@ const moreThan = (top: number, max: number, f: (v: number) => string) => (top >=
 /** نسبة التطوّر (1.5) تنكتب «+50%». */
 const sgR = (v: number | null) => (v == null ? "—" : sg((v - 1) * 100));
 
+/** القديم «على قد المخزون»: نسبة القديم في البيع ÷ نسبة القديم في مخزون الفرع — 1 = يبيع القديم على قد ما هو موجود،
+ *  أكثر = يدفّع القديم. null لو ما فيش قطع ولا ما فيش نسبة مخزون. */
+export function oldIndex(old: number | null | undefined, pieces: number | null | undefined, share: number | null | undefined): number | null {
+  if (old == null || !pieces || !share) return null;
+  return old / pieces / share;
+}
+/** «القديم 41% من بيعه (و59% من مخزون فرعه)». */
+export const oldTxt = (old: number | null | undefined, pieces: number | null | undefined, share: number | null | undefined) =>
+  (old == null || !pieces ? "—" : `القديم ${Math.round((old / pieces) * 100)}% من بيعه${share ? ` (و${Math.round(share * 100)}% من مخزون فرعه)` : ""}`);
+
 export type EmpPartKey = "rec" | "cards" | "onTime" | "eval" | "invoices" | "grams" | "returners" | "new" | "old";
 /** بند من «أحسن موظف»: share = نصيبه من 1 (من 100 نقطة)، v = قداش واخذ منه (0–1). */
 export type EmpPart = { key: EmpPartKey; share: number; v: number };
@@ -180,6 +196,11 @@ export function employeeScorer(pool: AwardPerson[]) {
   const maxRet = Math.max(0, ...pool.map((p) => p.returners)) || 1;
   const maxNew = Math.max(0, ...pool.map(newOf)) || 1;
   const maxOld = Math.max(0, ...pool.map((p) => p.old ?? 0)) || 1;
+  // القديم «على قد مخزون فرعه» لو فيه نسبة المخزون، ولا بالعدد زي قبل.
+  const oIdx = (p: AwardPerson) => oldIndex(p.old, p.pieces, p.oldShare);
+  const byIdx = pool.some((p) => oIdx(p) != null);
+  const maxOldIdx = Math.max(0, ...pool.map((p) => oIdx(p) ?? 0)) || 1;
+  const oldV = (p: AwardPerson) => (byIdx ? Math.min(1, (oIdx(p) ?? 0) / maxOldIdx) : Math.min(1, (p.old ?? 0) / maxOld));
   const QUALITY = 1 - EMP_INV_SHARE - EMP_WEIGHT_SHARE - 2 * CUSTOMER_SHARE - OLD_SHARE - EMP_EVAL_SHARE;
   const quality = (p: AwardPerson): [EmpPartKey, number | null][] => [
     // «نسبة الزباين الراجعين» طلعت من هنا (ديسمبر 2026): واطية عند الكل (زبون الذهب ما يرجعش كل شهر)، وكانت تدخل
@@ -191,7 +212,7 @@ export function employeeScorer(pool: AwardPerson[]) {
   // اللي ما اتقيّمش: نصيب التقييم يرجع للجودة (ما يخسرش بسبب مشرفه — والاجتماع ينبّه عليه).
   const qShare = (p: AwardPerson) => QUALITY + (evalOf(p) == null ? EMP_EVAL_SHARE : 0);
   const custPart = (ret: number, nw: number) => CUSTOMER_SHARE * Math.min(1, ret / maxRet) + CUSTOMER_SHARE * Math.min(1, nw / maxNew);
-  const oldPart = (p: AwardPerson) => OLD_SHARE * Math.min(1, (p.old ?? 0) / maxOld);
+  const oldPart = (p: AwardPerson) => OLD_SHARE * oldV(p);
   const score = (p: AwardPerson) => {
     const b = avg(quality(p).map(([, v]) => v));
     const e = evalOf(p);
@@ -210,10 +231,10 @@ export function employeeScorer(pool: AwardPerson[]) {
       { key: "grams", share: EMP_WEIGHT_SHARE, v: p.grams / maxG },
       { key: "returners", share: CUSTOMER_SHARE, v: Math.min(1, p.returners / maxRet) },
       { key: "new", share: CUSTOMER_SHARE, v: Math.min(1, newOf(p) / maxNew) },
-      { key: "old", share: OLD_SHARE, v: Math.min(1, (p.old ?? 0) / maxOld) },
+      { key: "old", share: OLD_SHARE, v: oldV(p) },
     ];
   };
-  return { score, parts, maxG, maxI, maxRet, maxNew, maxOld };
+  return { score, parts, maxG, maxI, maxRet, maxNew, maxOld, maxOldIdx, byIdx, oIdx };
 }
 
 /**
@@ -264,6 +285,7 @@ const totalOf = <T,>(xs: T[], crits: Crit<T>[], val: (x: T, i: number) => number
 /** نقاط «أحسن موظف» (من 100، بلا تقييم المشرف) الشهر اللي فات والشهر هذا لكل موظف — من نفس المصدر للشهرين. */
 export type RiseMap = Map<string, { before: number; now: number }>;
 function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseMap) {
+  const brOldIdx = branches.some((b) => oldIndex(b.old, b.pieces, b.oldShare) != null);
   const branchCrits: Crit<AwardBranch>[] = [
     // التطوّر بالنسبة (وزن الشهر ÷ متوسطه): 1.5 = +50% — باش النقاط تنحسب بالنسبة للأحسن حتى لو فرع نزل.
     { label: "التطوّر", val: growthRatio, fmt: sgR, medalMin: 1 + 1e-9,
@@ -278,8 +300,12 @@ function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseM
       goal: (b, top) => `يرجعله ${custTxt(Math.floor(top) + 1)} على الأقل (بدل ${b.returners})` },
     { label: "زباين جدد", val: newOf, w: CUSTOMER_POINTS, fmt: (v) => String(v ?? "—"),
       goal: (b, top) => `ياخذ ${custTxt(Math.floor(top) + 1)} جدد على الأقل (بدل ${newOf(b)})` },
-    { label: "قطع قديمة", val: (b) => b.old ?? null, w: OLD_POINTS, fmt: (v) => String(v ?? "—"),
-      goal: (b, top) => `يبيع ${pcsTxt(Math.floor(top) + 1)} من البضاعة القديمة على الأقل (بدل ${b.old ?? 0})` },
+    // القديم «على قد مخزون الفرع» لو فيه النسبة (كل الفروع بنفس الطريقة)، ولا بالعدد زي قبل.
+    brOldIdx
+      ? { label: "القديم على قد المخزون", val: (b) => oldIndex(b.old, b.pieces, b.oldShare), w: OLD_POINTS, fmt: (v) => (v == null ? "—" : `${Math.round(v * 100)}%`),
+          goal: (b, top) => `القديم يولّي ${Math.min(100, Math.floor(top * (b.oldShare ?? 0) * 100) + 1)}% من بيعه على الأقل (توا ${oldTxt(b.old, b.pieces, b.oldShare)})` }
+      : { label: "قطع قديمة", val: (b) => b.old ?? null, w: OLD_POINTS, fmt: (v) => String(v ?? "—"),
+          goal: (b, top) => `يبيع ${pcsTxt(Math.floor(top) + 1)} من البضاعة القديمة على الأقل (بدل ${b.old ?? 0})` },
     // آخر القائمة: ترتيب البنود اللي قبل يقعد زي ما هو (pathToWin يكسر التعادل بالبند رقم 1 = تسجيل الزبون).
     { label: "الوزن", val: (b) => b.grams, w: VOLUME_POINTS, fmt: (v) => (v == null ? "—" : `${fmtG(v)} جم`),
       goal: (b, top) => `يبيع أكثر من ${fmtG(top)} جم (بدل ${fmtG(b.grams)})` },
@@ -297,6 +323,9 @@ function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseM
   const teamRetN = (p: AwardPerson) => team(p).reduce((a, x) => a + x.returners, 0);
   const teamNewN = (p: AwardPerson) => team(p).reduce((a, x) => a + newOf(x), 0);
   const teamOldN = (p: AwardPerson) => (team(p).some((x) => x.old != null) ? team(p).reduce((a, x) => a + (x.old ?? 0), 0) : null);
+  const teamPcs = (p: AwardPerson) => team(p).reduce((a, x) => a + (x.pieces ?? 0), 0);
+  const teamOldIdx = (p: AwardPerson) => oldIndex(teamOldN(p), teamPcs(p), p.oldShare);
+  const mOldIdx = people.some((p) => p.manager && teamOldIdx(p) != null);
   const teamOn = (p: AwardPerson) => branches.find((b) => b.code === p.code)?.onTime ?? null;
   const brOf = (p: AwardPerson) => branches.find((x) => x.code === p.code) ?? null;
   const brGrowth = (p: AwardPerson) => { const b = brOf(p); return b ? growthOf(b) : null; };
@@ -314,8 +343,11 @@ function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseM
       goal: (p, top) => `يرجعوا لفريقه ${custTxt(Math.floor(top) + 1)} على الأقل (بدل ${teamRetN(p)})` },
     { label: "زباين فريقه الجدد", val: teamNewN, w: CUSTOMER_POINTS, fmt: (v) => String(v ?? "—"),
       goal: (p, top) => `فريقه ياخذ ${custTxt(Math.floor(top) + 1)} جدد على الأقل (بدل ${teamNewN(p)})` },
-    { label: "فريقه باع من القديم", val: teamOldN, w: OLD_POINTS, fmt: (v) => String(v ?? "—"),
-      goal: (p, top) => `فريقه يبيع ${pcsTxt(Math.floor(top) + 1)} من البضاعة القديمة على الأقل (بدل ${teamOldN(p) ?? 0})` },
+    mOldIdx
+      ? { label: "فريقه يبيع القديم على قد المخزون", val: teamOldIdx, w: OLD_POINTS, fmt: (v) => (v == null ? "—" : `${Math.round(v * 100)}%`),
+          goal: (p, top) => `القديم يولّي ${Math.min(100, Math.floor(top * (p.oldShare ?? 0) * 100) + 1)}% من بيع فريقه على الأقل (توا ${oldTxt(teamOldN(p), teamPcs(p), p.oldShare)})` }
+      : { label: "فريقه باع من القديم", val: teamOldN, w: OLD_POINTS, fmt: (v) => String(v ?? "—"),
+          goal: (p, top) => `فريقه يبيع ${pcsTxt(Math.floor(top) + 1)} من البضاعة القديمة على الأقل (بدل ${teamOldN(p) ?? 0})` },
   ];
   const managerTotal = totalOf(mgrs, managerCrits);
 
@@ -327,9 +359,6 @@ function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseM
   const maxRet = Math.max(0, ...pool.map((p) => p.returners)) || 1;
   const maxNew = Math.max(0, ...pool.map(newOf)) || 1;
   const custPart = (ret: number, nw: number) => CUSTOMER_SHARE * Math.min(1, ret / maxRet) + CUSTOMER_SHARE * Math.min(1, nw / maxNew);
-  // البضاعة القديمة: كم قطعة قدام الأكثر بين الموظفين.
-  const maxOld = Math.max(0, ...pool.map((p) => p.old ?? 0)) || 1;
-  const oldPart = (p: AwardPerson) => OLD_SHARE * Math.min(1, (p.old ?? 0) / maxOld);
   // «أحسن موظف»: من مكان واحد (employeeScorer) — المتصدرون يستعملوه زادة.
   const empScore = employeeScorer(pool).score;
   // 📈 «أكثر واحد تحسّن»: كم زادت نقاطه في «أحسن موظف» على الشهر اللي فات (null = ما عندهش نقاط في واحد منهم).
@@ -817,7 +846,10 @@ export function everyone(branches: AwardBranch[], people: AwardPerson[], awards:
     { label: "زباين رجعوله", val: (p) => p.returners, txt: (p) => custTxt(p.returners), min: 2 },
     { label: "زباين جدد", val: newOf, txt: (p) => custTxt(newOf(p)), min: 3 },
     { label: "الفواتير في وقتها", val: (p) => (p.invoices >= MIN_INV ? p.onTime : null), txt: (p) => pc(p.onTime) },
-    { label: "باع من البضاعة القديمة", val: (p) => p.old ?? null, txt: (p) => `${pcsTxt(p.old ?? 0)}${p.pieces ? ` من ${p.pieces}` : ""}` },
+    // القديم «على قد مخزون فرعه» لو فيه النسبة، ولا بالعدد.
+    people.some((p) => oldIndex(p.old, p.pieces, p.oldShare) != null)
+      ? { label: "يبيع القديم على قد المخزون", val: (p) => oldIndex(p.old, p.pieces, p.oldShare), txt: (p) => oldTxt(p.old, p.pieces, p.oldShare) }
+      : { label: "باع من البضاعة القديمة", val: (p) => p.old ?? null, txt: (p) => `${pcsTxt(p.old ?? 0)}${p.pieces ? ` من ${p.pieces}` : ""}` },
   ];
 
   // المشرفين: نقاط «أحسن مشرف» (فريقهم)، والميداليات على شغلهم هم وعلى فريقهم.

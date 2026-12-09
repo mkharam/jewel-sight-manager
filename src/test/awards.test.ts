@@ -1,6 +1,6 @@
 // جوايز نوفمبر 2026 بالأرقام الحقيقية — القواعد تطلّع نفس اللي يطلع بالعقل.
 import { describe, expect, it } from "vitest";
-import { awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, lentShares, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
+import { awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
 
 const B = (code: string, name: string, grams: number, prevGrams: number, invoices: number, rec: number, onTime: number, waPct: number, team: string[], cards: number,
   customers: number, returners: number, old?: number): AwardBranch => ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team, cards, customers, returners, old });
@@ -245,5 +245,22 @@ describe("قطعة فرع ثاني (جت للبيعة)", () => {
     const x = lentShares([{ branch_code: "01", sman: "03", grams: 5, lender: "05" }], team);
     expect(x.get("01|03")!.lentOut).toBe(5);
     expect([...x.values()].reduce((a, v) => a + v.lentIn, 0)).toBe(0);
+  });
+});
+
+describe("القديم «على قد مخزون الفرع» في الفروع والمشرفين", () => {
+  it("oldIndex: نسبة القديم في البيع ÷ نسبته في المخزون", () => {
+    expect(oldIndex(41, 100, 0.59)).toBeCloseTo(0.695, 3);
+    expect(oldIndex(5, 0, 0.8)).toBeNull();
+    expect(oldIndex(5, 10, null)).toBeNull();
+  });
+  it("أحسن فرع: القديم يتقاس بمخزون كل فرع — الفرع اللي باع قديم أقل عدد لكن على قد مخزونه أكثر ياخذ نقاط القديم", () => {
+    const B2 = (code: string, old: number, pieces: number, oldShare: number): AwardBranch => ({
+      code, name: code, grams: 1000, prevGrams: 1000, invoices: 50, rec: 25, onTime: 50, waPct: null, team: [], cards: 5, customers: 20, returners: 2, old, pieces, oldShare });
+    // الأول باع 40 قديمة من 100 (القديم 90% من مخزونه)، الثاني 30 من 100 (القديم 40% من مخزونه).
+    const ev = everyone([B2("أ", 40, 100, 0.9), B2("ب", 30, 100, 0.4)], [], computeAwards([B2("أ", 40, 100, 0.9), B2("ب", 30, 100, 0.4)], []));
+    const by = Object.fromEntries(ev.map((x) => [x.name, x]));
+    expect(by["ب"].medals.join(" ")).toContain("القديم على قد المخزون");
+    expect(by["أ"].medals.join(" ")).not.toContain("القديم على قد المخزون");
   });
 });

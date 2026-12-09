@@ -5,7 +5,7 @@ import { computeAwards, employeeScorer, type AwardPerson } from "@/lib/awards";
 
 const row = (o: Partial<QualityRow>): QualityRow => ({
   branch_code: "01", sman: "A", salesman_name: "علي", is_manager: false, invoices: 24, rec: 13, cards: 2, customers: 20,
-  returners: 1, on_time: 18, entry_known: 24, grams: 300, old_pieces: 4, ...o,
+  returners: 1, on_time: 18, entry_known: 24, grams: 300, old_pieces: 4, pieces: 0, stock_old_share: null, ...o,
 });
 const rows: QualityRow[] = [
   row({ sman: "A", salesman_name: "علي" }),
@@ -112,5 +112,24 @@ describe("raceBoard — سباق جوايز الموظفين", () => {
     expect(nouri.leads).toContain("أكثر واحد تحسّن");
     // كل واحد جايزة وحدة: «أحسن موظف» و«المبيعات» لغيره.
     expect(rb2.awards.map((a) => a.winner)).toEqual(expect.arrayContaining(["سالم", "سامي", "نوري"]));
+  });
+});
+
+describe("القديم «على قد مخزون الفرع»", () => {
+  it("نفس البيع، مخزون مختلف: اللي مخزونه أقل قديم ياخذ أكثر — والقديم ينكتب بالنسب", () => {
+    // اثنين باعوا 45 قديمة من 100: الأول القديم 90% من مخزون فرعه، الثاني 50% — الثاني دفّع القديم أكثر.
+    const rs = [
+      row({ branch_code: "01", sman: "X", salesman_name: "س", old_pieces: 45, pieces: 100, stock_old_share: 0.9 }),
+      row({ branch_code: "02", sman: "Y", salesman_name: "ص", old_pieces: 45, pieces: 100, stock_old_share: 0.5 }),
+    ];
+    const b = buildBoard(rs);
+    const oldLost = (sman: string) => b.employees.find((x) => x.sman === sman)!.parts.find((p) => p.key === "old")!.lost;
+    expect(oldLost("Y")).toBe(0);
+    expect(oldLost("X")).toBeGreaterThan(0);
+    expect(b.employees.find((x) => x.sman === "X")!.parts.find((p) => p.key === "old")!.text).toBe("القديم 45% من بيعه (و90% من مخزون فرعه)");
+  });
+  it("بلا نسبة المخزون: بالعدد زي قبل", () => {
+    const b = buildBoard([row({ sman: "X", old_pieces: 10 }), row({ sman: "Y", old_pieces: 5 })]);
+    expect(b.employees.find((x) => x.sman === "X")!.parts.find((p) => p.key === "old")!.text).toBe("10 قطعة قديمة — الأكثر 10");
   });
 });
