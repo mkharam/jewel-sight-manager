@@ -21,7 +21,7 @@ through many tabs and asked that the structure stay put. Keep pages calm: few pl
 
 ## Month and URL state
 - Any `MonthPicker`: `usePeriodParam(fallback, { allowYear })` (shared `?period=`), never a local `useState`;
-  a hub sets its default with `PeriodDefaultProvider` (e.g. «الموظفين» = `reviewMonth()`).
+  a hub sets its default with `PeriodDefaultProvider` (e.g. «الموظفين» = `currentMonth()`: the new month from day one).
 - Links inside a hub: `TabLink` (keeps the month). State someone may share or come back to belongs in the URL.
 
 ## RTL, look, phone

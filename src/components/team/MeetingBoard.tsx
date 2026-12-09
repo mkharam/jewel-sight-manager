@@ -12,7 +12,7 @@ import { Card } from "@/components/ui/card";
 import MonthPicker from "@/components/MonthPicker";
 import { usePeriodParam } from "@/hooks/usePeriodParam";
 import SortTable, { type Col } from "@/components/SortTable";
-import { daysToRange, periodDays, periodLabel, prevMonth, sb, tripoliToday, type Period } from "@/lib/amarsoft";
+import { daysToRange, periodDays, periodLabel, sb, tripoliToday, type Period } from "@/lib/amarsoft";
 import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
@@ -62,7 +62,7 @@ const of = (a: number, b: number, good?: boolean) => (
 const scoreCls = (s: number | null) => (s == null ? "text-muted-foreground" : s >= 60 ? "text-emerald-600" : s < 35 ? "text-red-600" : "text-amber-600");
 
 export default function MeetingBoard() {
-  const [period, setPeriod] = usePeriodParam<Period>(() => { const t = tripoliToday(); return Number(t.slice(8, 10)) <= 10 ? `m:${prevMonth(t.slice(0, 7))}` : "month"; });
+  const [period, setPeriod] = usePeriodParam<Period>("month");
   const [oldDays, setOldDays] = useState(365);
   // ورق الاجتماع PDF (التليفون): الصفحة نفسها تتصوّر بعرض الورقة — PaperButtons.
   const paperRef = useRef<HTMLDivElement>(null);

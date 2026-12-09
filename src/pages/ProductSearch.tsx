@@ -1165,7 +1165,7 @@ function MonthReportLink() {
   const today = tripoliToday();
   if (Number(today.slice(8, 10)) > 10) return null;
   return (
-    <Link to="/team?tab=report" className="block rounded-xl border border-primary/40 bg-gold-soft p-3 text-sm active:bg-muted">
+    <Link to={`/team?tab=report&period=m:${prevMonth(today.slice(0, 7))}`} className="block rounded-xl border border-primary/40 bg-gold-soft p-3 text-sm active:bg-muted">
       <b>📋 تقرير شهر {monthName(prevMonth(today.slice(0, 7)))} جاهز</b>
       <span className="block text-xs text-muted-foreground">كل شي على الفروع والموظفين في صفحة وحدة — نسخ، Excel، طباعة.</span>
     </Link>

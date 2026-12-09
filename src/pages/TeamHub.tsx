@@ -4,11 +4,12 @@
 //  • الاجتماع: اللي يتعرض قدام الموظفين — وتحته: اللي يشوفوه الموظفين في تليفوناتهم (المتصدرون).
 //  • الحضور: البصمة والغياب والخصم — وتحته: سرعة الرد في قروب الواتساب (كانت في «المحلات»).
 //  • التقييم: اللوحة والاستمارات.  • الحسابات: حسابات الموظفين وصلاحياتهم.
-// الشهر واحد للصفحة كلها (?period=): يبدا على الشهر اللي يتقيّم، وأي جزء تختار فيه شهر الباقيين يمشوا عليه.
+// الشهر واحد للصفحة كلها (?period=): يبدا على الشهر الحالي من أول يوم (الشهر اللي فات زر في اختيار الشهر)،
+// وأي جزء تختار فيه شهر الباقيين يمشوا عليه.
 // الروابط القديمة (?tab=compare، numbers، customers، leaderboard…) تفتح خانتها والقسم مفتوح فوق (PageTabs).
 import { lazy } from "react";
 import PageTabs, { type PageTab } from "@/components/PageTabs";
-import { PeriodDefaultProvider, reviewMonth } from "@/hooks/usePeriodParam";
+import { PeriodDefaultProvider, currentMonth } from "@/hooks/usePeriodParam";
 
 const TeamCompare = lazy(() => import("@/components/team/TeamCompare"));
 const MonthReport = lazy(() => import("@/components/team/MonthReport"));
@@ -55,7 +56,7 @@ const TABS: PageTab[] = [
 
 export default function TeamHub() {
   return (
-    <PeriodDefaultProvider value={reviewMonth()}>
+    <PeriodDefaultProvider value={currentMonth()}>
       <PageTabs tabs={TABS} />
     </PeriodDefaultProvider>
   );

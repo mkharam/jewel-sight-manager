@@ -373,7 +373,7 @@ export function useReportOps(from: string, to: string) {
 export default function MonthReport() {
   const today = tripoliToday();
   // أول 10 أيام في الشهر: التقرير على الشهر اللي فات (اللي خلص). بعدها: الشهر الحالي لين اليوم.
-  const [period, setPeriod] = usePeriodParam<Period>(() => `m:${Number(today.slice(8, 10)) <= 10 ? prevMonth(today.slice(0, 7)) : today.slice(0, 7)}`);
+  const [period, setPeriod] = usePeriodParam<Period>(() => `m:${today.slice(0, 7)}`);
   const ym = isMonthPeriod(period) ? period.slice(2) : today.slice(0, 7);
   const { from, to } = periodDays(period);
   const weights = useMemo(loadWeights, []);
