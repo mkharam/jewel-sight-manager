@@ -44,8 +44,8 @@ const QUICK: [string, string][] = [
   ["/check", "شيّك قطعة"],
   ["/transfers", "التحويلات والطلبات"],
   ["/stock?tab=scan", "الجرد بالباركود"],
-  ["/shops?tab=replies", "سرعة الرد في الواتساب"],
-  ["/shops?tab=ranking", "ترتيب الفروع"],
+  ["/team?tab=replies", "سرعة الرد في الواتساب"],
+  ["/team?tab=ranking", "ترتيب الفروع والموظفين"],
 ];
 
 export default function SendNotice() {

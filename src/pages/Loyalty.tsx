@@ -1,12 +1,14 @@
-// صفحة الولاء: كل حاجة تخص الولاء في مكان واحد، وكل واحد يشوف الخانات اللي تخص دوره:
+// صفحة الولاء: كل حاجة تخص الولاء في مكان واحد، وكل واحد يشوف الخانات اللي تخص دوره (5 بالكثير):
+//   لوحة الولاء · بطاقة جديدة · الزباين (وتحتها: الأعضاء، المستويات، التواصل) · المتابعة للمدير العام (الفروع،
+//   وتحتها: البطاقات الجديدة، المراجعة، فواتير الولاء، Wallet) · القواعد.
 //   لوحة الولاء (الكل) ·الأعضاء والقواعد (المشرفين فما فوق؛ القواعد يعدّلها المدير العام بس)
 //   · بطاقات Wallet والفروع وفواتير الولاء (شن وصل للبطاقة والخصم) مع MSTRMND (المدير العام). النقاط تنحسب من فواتير أمارسوفت المربوطة بالزبون.
-import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Award, Copy, Loader2, MessageCircle, Search, ExternalLink } from "lucide-react";
+import { Copy, Loader2, MessageCircle, Search, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
+import PageTabs, { type PageTab } from "@/components/PageTabs";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -24,21 +26,6 @@ import LoyaltyNewCard from "@/components/loyalty/LoyaltyNewCard";
 import LoyaltyBranchCustomers from "@/components/loyalty/LoyaltyBranchCustomers";
 import LoyaltyOutreach from "@/components/loyalty/LoyaltyOutreach";
 
-const TABS = [
-  { key: "discount", label: "لوحة الولاء", who: "all" },
-  { key: "newcard", label: "بطاقة جديدة", who: "all" },
-  { key: "customers", label: "زباين الفرع", who: "all" },
-  { key: "members", label: "الأعضاء", who: "managers" },
-  { key: "wallet", label: "بطاقات Wallet", who: "admin" },
-  { key: "outreach", label: "التواصل", who: "admin" },
-  { key: "levels", label: "المستويات", who: "admin" },
-  { key: "branches", label: "الفروع", who: "admin" },
-  { key: "cards", label: "البطاقات الجديدة", who: "admin" },
-  { key: "activity", label: "الفواتير", who: "admin" },
-  { key: "review", label: "مراجعة البطاقات", who: "admin" },
-  { key: "rules", label: "القواعد", who: "managers" },
-] as const;
-type TabKey = (typeof TABS)[number]["key"];
 
 type Member = {
   customer_id: string; full_name: string; phone: string | null; loyalty_code: string;
@@ -49,44 +36,36 @@ type Settings = {
   bronze_discount: number; silver_discount: number; gold_discount: number;
 };
 
+const narrow = (n: ReactNode) => <div className="mx-auto max-w-3xl">{n}</div>;
+
 export default function Loyalty() {
   const { roles } = useAuth();
   const isAdmin = roles.includes("admin");
   const isManager = isAdmin || roles.includes("manager") || roles.includes("supervisor");
-  const tabs = TABS.filter((t) => t.who === "all" || (t.who === "managers" && isManager) || (t.who === "admin" && isAdmin));
-  // الخانة في الرابط (?tab=wallet) باش الروابط القديمة (/discount و /wallet-customers) تفتح على خانتها.
-  const [params, setParams] = useSearchParams();
-  const asked = params.get("tab") as TabKey | null;
-  const tab: TabKey = tabs.some((t) => t.key === asked) ? asked! : tabs[0].key;
-  const setTab = (k: TabKey) => setParams({ tab: k }, { replace: true });
-
-  return (
-    <div className={`${tab === "discount" ? "max-w-6xl" : "max-w-3xl"} mx-auto space-y-4`}>
-      <h1 className="hidden text-xl font-bold lg:flex items-center gap-2"><Award className="size-5 text-primary" /> الولاء</h1>
-      {/* الخانات في سطر واحد يتسحب (كانت تسع أزرار كبار في ثلاث سطور). */}
-      {tabs.length > 1 && (
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {tabs.map((t) => (
-            <Button key={t.key} size="sm" variant={tab === t.key ? "default" : "outline"} onClick={() => setTab(t.key)} className="shrink-0 rounded-full">
-              {t.label}
-            </Button>
-          ))}
-        </div>
-      )}
-      {tab === "discount" && <LoyaltyCheck />}
-      {tab === "newcard" && <LoyaltyNewCard />}
-      {tab === "customers" && <LoyaltyBranchCustomers />}
-      {tab === "members" && <Members />}
-      {tab === "wallet" && <WalletCards />}
-      {tab === "outreach" && <LoyaltyOutreach />}
-      {tab === "branches" && <LoyaltyBranches />}
-      {tab === "levels" && <LoyaltyLevels />}
-      {tab === "cards" && <LoyaltyCardsAudit />}
-      {tab === "activity" && <LoyaltyInvoices />}
-      {tab === "review" && <LoyaltyCardReview />}
-      {tab === "rules" && <Rules canEdit={isAdmin} />}
-    </div>
-  );
+  // الموظف: 3 خانات؛ المشرف: 4؛ المدير العام: 5 — والباقي «تفاصيل أكثر» تحت خانته.
+  // الروابط القديمة (?tab=members، wallet، cards…) تفتح خانتها والقسم مفتوح (PageTabs)، و/discount و/wallet-customers زي ما هم.
+  const tabs: PageTab[] = [
+    { key: "discount", label: "لوحة الولاء", render: () => <div className="mx-auto max-w-6xl"><LoyaltyCheck /></div> },
+    { key: "newcard", label: "بطاقة جديدة", render: () => narrow(<LoyaltyNewCard />) },
+    { key: "customers", label: "الزباين", render: () => narrow(<LoyaltyBranchCustomers />),
+      sections: [
+        ...(isManager ? [{ key: "members", label: "أعضاء الولاء", hint: "كل اللي عندهم بطاقة، بنقاطهم ومستواهم.", render: () => narrow(<Members />) }] : []),
+        ...(isAdmin ? [
+          { key: "levels", label: "مستويات الزباين", hint: "الذهبي والفضي والبرونزي: مين عنده بطاقة ومين لا.", render: () => narrow(<LoyaltyLevels />) },
+          { key: "outreach", label: "التواصل مع الزباين", hint: "رسائل وعروض للأعضاء.", render: () => narrow(<LoyaltyOutreach />) },
+        ] : []),
+      ] },
+    ...(isAdmin ? [{ key: "branches", label: "المتابعة", render: () => narrow(<LoyaltyBranches />),
+      hint: "أنهي فرع وأنهي بائع يستعمل البطاقة.",
+      sections: [
+        { key: "cards", label: "البطاقات الجديدة", hint: "كل بطاقة انصنعت: بفاتورة ولا بلا، ومين صنعها.", render: () => narrow(<LoyaltyCardsAudit />) },
+        { key: "review", label: "مراجعة البطاقات", hint: "بطاقات تحتاج تصحيح.", render: () => narrow(<LoyaltyCardReview />) },
+        { key: "activity", label: "فواتير الولاء", hint: "الفواتير اللي اتبعتت لبطاقات الزباين: شن وصل للبطاقة والخصم.", render: () => narrow(<LoyaltyInvoices />) },
+        { key: "wallet", label: "بطاقات Wallet", hint: "بطاقات الآيفون والأندرويد.", render: () => narrow(<WalletCards />) },
+      ] }] : []),
+    ...(isManager ? [{ key: "rules", label: "القواعد", hint: "النقاط والمستويات والخصم.", render: () => narrow(<Rules canEdit={isAdmin} />) }] : []),
+  ];
+  return <PageTabs tabs={tabs} />;
 }
 
 function Members() {

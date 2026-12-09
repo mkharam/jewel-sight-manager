@@ -25,6 +25,12 @@ Gold/jewellery shops management app (4 branches, Tripoli). React + Vite + TypeSc
 - Awards rules live in the header of `src/lib/awards.ts` (whole numbers only, points relative to the best;
   tests in `src/test/awards.test.ts`). Meeting page: `src/components/team/MeetingBoard.tsx`.
 
+## Pages (the owner doesn't want tabs reshuffled again)
+- Hubs use `PageTabs`: 5 tabs max. Something new that belongs to an existing tab goes in its `sections`
+  («تفاصيل أكثر», closed, loads on click), never a new tab/page unless he asks. Old `?tab=` keys stay as section
+  keys; tabs moved to another page go in `moved`. Map: header comment of each `src/pages/*Hub.tsx`.
+- Month pickers: `usePeriodParam` (one `?period=` for the whole page), not local state. UI rules: `/ui` skill.
+
 ## Hard rules
 - Never write to Amarsoft files/DB (DBF/CDX under `M:\AMARSOFT`); only its screen.
 - Never ask for, print, log or commit passwords/tokens. Don't read the raw MSTRMND access token via SQL.
@@ -39,3 +45,4 @@ Gold/jewellery shops management app (4 branches, Tripoli). React + Vite + TypeSc
 ## Workflows (skills)
 - `/ship` — check, commit, push branch + `main`, verify the deploy.
 - `/db-change` — migrations, RPC security, testing as admin.
+- `/ui` — where a new view goes (no new tabs), overview then details, shared month, RTL, phone first.

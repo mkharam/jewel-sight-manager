@@ -12,6 +12,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { useAuth, hasRole } from "@/hooks/useAuth";
 import { sb, periodDays, daysToRange, type Period, sharedSalesmen, isSoloSeller } from "@/lib/amarsoft";
 import MonthPicker from "@/components/MonthPicker";
+import { usePeriodParam } from "@/hooks/usePeriodParam";
+import { TabLink } from "@/components/PageTabs";
 
 type Row = {
   branch_code: string; branch_name: string | null; sman: string; salesman_name: string | null; profile_id: string | null;
@@ -61,7 +63,7 @@ function describe(weightRank: number, invoiceRank: number, n: number) {
 export default function Leaderboard() {
   const { roles, user } = useAuth();
   const isAdmin = hasRole(roles, "admin");
-  const [period, setPeriod] = useState<Period>("month");
+  const [period, setPeriod] = usePeriodParam<Period>("month");
   const [branch, setBranch] = useState(ALL);
   const [open, setOpen] = useState<Row | null>(null);
 
@@ -93,7 +95,7 @@ export default function Leaderboard() {
         <h1 className="hub-title text-2xl font-bold">لوحة المتصدرين</h1>
         {/* الترتيب بمعايير ثانية (سعر الجرام، الخصم، النقاط…) في «التقييم ← أرقام البائعين». */}
         {isAdmin && (
-          <Link to="/team?tab=numbers" className="mr-auto text-sm font-semibold text-primary">أرقام التقييم ←</Link>
+          <TabLink to="/team" tab="numbers" className="mr-auto text-sm font-semibold text-primary">أرقام التقييم ←</TabLink>
         )}
       </div>
 

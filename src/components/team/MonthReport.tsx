@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import MonthPicker from "@/components/MonthPicker";
+import { usePeriodParam } from "@/hooks/usePeriodParam";
 import { sb, periodDays, prevMonth, monthName, tripoliToday, isMonthPeriod, type Period } from "@/lib/amarsoft";
 import { useEntryLag, useEntryLagByBranchId, type EntryStat } from "@/lib/entryLag";
 import { summaryText } from "@/lib/evalBoard";
@@ -372,7 +373,7 @@ export function useReportOps(from: string, to: string) {
 export default function MonthReport() {
   const today = tripoliToday();
   // أول 10 أيام في الشهر: التقرير على الشهر اللي فات (اللي خلص). بعدها: الشهر الحالي لين اليوم.
-  const [period, setPeriod] = useState<Period>(() => `m:${Number(today.slice(8, 10)) <= 10 ? prevMonth(today.slice(0, 7)) : today.slice(0, 7)}`);
+  const [period, setPeriod] = usePeriodParam<Period>(() => `m:${Number(today.slice(8, 10)) <= 10 ? prevMonth(today.slice(0, 7)) : today.slice(0, 7)}`);
   const ym = isMonthPeriod(period) ? period.slice(2) : today.slice(0, 7);
   const { from, to } = periodDays(period);
   const weights = useMemo(loadWeights, []);

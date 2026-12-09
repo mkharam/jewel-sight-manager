@@ -1,4 +1,6 @@
-// «للاجتماع»: صفحة تتعرض قدام الموظفين — الجداول أعداد واضحة (مش نسب)، والجوايز فوقها (بفلوسها ووزن كل واحد):
+// «الاجتماع»: صفحة تتعرض قدام الموظفين، بالترتيب: تصليحات قبل الاجتماع، الجوايز (والشكر والملاحظات وشن ناقص)،
+// كل واحد وشن دار، الجداول، وآخر شي كيف تنحسب النقاط. الشرح الطويل مسكّر تحت «كيف تنقرا الأرقام؟».
+// الجداول أعداد واضحة (مش نسب)، والجوايز فوقها (بفلوسها ووزن كل واحد):
 // كم فاتورة، كم فيها الزبون مسجّل، كم لزبون عنده بطاقة المستويات ولا بطاقة الخمس شريات، كم زبون رجع،
 // ونوع اللي يبيعه (قطع قديمة/جديدة، خفيفة/متوسطة/تقيلة). كل جدول يترتّب بأي عمود.
 // العدل: النقاط من النسب (مش من الوزن ولا الفلوس)، فالفاتورة الكبيرة ما تزيدش ولا تنقّص حد. والمشرفين في
@@ -8,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import MonthPicker from "@/components/MonthPicker";
+import { usePeriodParam } from "@/hooks/usePeriodParam";
 import SortTable, { type Col } from "@/components/SortTable";
 import { daysToRange, periodDays, periodLabel, prevMonth, sb, tripoliToday, type Period } from "@/lib/amarsoft";
 import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
@@ -22,6 +25,8 @@ import { AwardExtrasEditor, useAwardExtras } from "@/components/team/AwardExtras
 import { FixCard, HowCard, PaperButtons, PrintCover } from "@/components/team/MeetingPaper";
 import { fixList, howCounted, quality, type MeetingChecks } from "@/lib/meetingPaper";
 
+/** ترتيب الاجتماع (الأزرار فوق): الجوايز، الترتيب الكامل، الجداول، وآخر شي كيف تنحسب النقاط. */
+const AGENDA: [string, string][] = [["m-awards", "الجوايز"], ["m-everyone", "كل واحد وشن دار"], ["m-tables", "الجداول"], ["m-how", "كيف تنحسب النقاط"]];
 /** أقل عدد فواتير باش يدخل الترتيب. */
 const MIN_INV = 5;
 /** في الجوايز «قديمة» = أكثر من سنة في المحل، دايماً — أزرار «قديمة لو قعدت أكثر من» للجداول بس، ما تبدّلش الفايزين. */
@@ -57,7 +62,7 @@ const of = (a: number, b: number, good?: boolean) => (
 const scoreCls = (s: number | null) => (s == null ? "text-muted-foreground" : s >= 60 ? "text-emerald-600" : s < 35 ? "text-red-600" : "text-amber-600");
 
 export default function MeetingBoard() {
-  const [period, setPeriod] = useState<Period>(() => { const t = tripoliToday(); return Number(t.slice(8, 10)) <= 10 ? `m:${prevMonth(t.slice(0, 7))}` : "month"; });
+  const [period, setPeriod] = usePeriodParam<Period>(() => { const t = tripoliToday(); return Number(t.slice(8, 10)) <= 10 ? `m:${prevMonth(t.slice(0, 7))}` : "month"; });
   const [oldDays, setOldDays] = useState(365);
   // ورق الاجتماع PDF (التليفون): الصفحة نفسها تتصوّر بعرض الورقة — PaperButtons.
   const paperRef = useRef<HTMLDivElement>(null);
@@ -237,38 +242,50 @@ export default function MeetingBoard() {
       <style>{"@media print { @page { size: A4 landscape; margin: 9mm; } body { background: #fff !important; } }"}</style>
       <PrintCover label={periodLabel(period)} printedAt={new Date().toLocaleString("en-GB", { timeZone: "Africa/Tripoli", dateStyle: "short", timeStyle: "short" })} />
       <Card className="min-w-0 space-y-2 p-3 print:hidden">
-        <h2 className="text-lg font-bold">للاجتماع — {periodLabel(period)}</h2>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          كل الأرقام أعداد: «15 من 27» يعني 15 فاتورة من 27. في التليفون تبان الأعمدة المهمة بس — كل التفاصيل على اللابتوب ولا التليفون بالعرض.
-          الجوايز (فوق) فيها الفلوس ووزن كل واحد بنسبة صغيرة؛ الجداول تحت أعداد بس بلا فلوس ولا وزن لكل موظف. الترتيب بالأحسن، واضغط على أي عمود ترتّب بيه.
-          <b> الجودة</b> من 100 (في الجداول): متوسط 4 حاجات — سجّل الزبون (الاسم والرقم)، بطاقة الولاء (المستويات ولا الخمس شريات)، عنده زباين رجعوله، وسجّل الفاتورة في وقتها. الترتيب العام بالجوايز في «كل واحد وشن دار».
-          <b> الفاتورة الكبيرة ما تزيدش ولا تنقّص النقاط</b>، والمشرفين لحالهم (ياخذوا البيعات الكبيرة)، و«البيعة المشتركة» تنحسب للفرع بس.
-        </p>
+        <h2 className="text-lg font-bold">الاجتماع — {periodLabel(period)}</h2>
         <div className="flex flex-wrap items-center gap-2">
           <MonthPicker value={period} onChange={setPeriod} />
           <PaperButtons disabled={loading} root={paperRef} fileName={`ورق الاجتماع - ${periodLabel(period)}.pdf`} />
         </div>
+        {/* ترتيب الاجتماع: كل زر يوديك لجزءه. */}
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-muted-foreground">في الجداول، القطعة «قديمة» لو قعدت في المحل أكثر من (الجوايز دايماً سنة):</span>
-          {OLD_CHOICES.map(([d, l]) => (
-            <button key={d} type="button" onClick={() => setOldDays(d)} className={`rounded-full border px-2.5 py-1 font-semibold ${oldDays === d ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}>{l}</button>
+          <span className="font-bold text-muted-foreground">ترتيب الاجتماع:</span>
+          {AGENDA.map(([id, l], i) => (
+            <button key={id} type="button" onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              className="rounded-full border bg-card px-2.5 py-1 font-semibold hover:bg-secondary">{i + 1}. {l}</button>
           ))}
         </div>
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          عن القطع القديمة: أغلب البضاعة دخلت في صيف 2025 (يونيو لأكتوبر)، وبعدها دفعات صغيرة (مارس، يوليو، سبتمبر 2026) — فنص المخزون عمره أكثر من سنة.
-          بـ«6 شهور» تقريباً كل القطع تطلع قديمة وما تفرقش بين حد؛ «سنة» تفرّق بين اللي يبيع من البضاعة القديمة واللي يبيع الجديد بس.
-          اسم البائع في الفواتير بدا من نوفمبر 2026 — الشهور قبله فاضية لين تتعاود المزامنة الكاملة من أمارسوفت.
-        </p>
+        <details className="rounded-lg border bg-muted/30 px-3 py-2">
+          <summary className="cursor-pointer text-xs font-bold">كيف تنقرا الأرقام؟ — الجودة، القطع القديمة، والمشرفين</summary>
+          <div className="mt-2 space-y-2">
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              كل الأرقام أعداد: «15 من 27» يعني 15 فاتورة من 27. في التليفون تبان الأعمدة المهمة بس — كل التفاصيل على اللابتوب ولا التليفون بالعرض.
+              الجوايز (فوق) فيها الفلوس ووزن كل واحد بنسبة صغيرة؛ الجداول تحت أعداد بس بلا فلوس ولا وزن لكل موظف. الترتيب بالأحسن، واضغط على أي عمود ترتّب بيه.
+              <b> الجودة</b> من 100 (في الجداول): متوسط 4 حاجات — سجّل الزبون (الاسم والرقم)، بطاقة الولاء (المستويات ولا الخمس شريات)، عنده زباين رجعوله، وسجّل الفاتورة في وقتها. الترتيب العام بالجوايز في «كل واحد وشن دار».
+              <b> الفاتورة الكبيرة ما تزيدش ولا تنقّص النقاط</b>، والمشرفين لحالهم (ياخذوا البيعات الكبيرة)، و«البيعة المشتركة» تنحسب للفرع بس.
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-muted-foreground">في الجداول، القطعة «قديمة» لو قعدت في المحل أكثر من (الجوايز دايماً سنة):</span>
+              {OLD_CHOICES.map(([d, l]) => (
+                <button key={d} type="button" onClick={() => setOldDays(d)} className={`rounded-full border px-2.5 py-1 font-semibold ${oldDays === d ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}>{l}</button>
+              ))}
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              عن القطع القديمة: أغلب البضاعة دخلت في صيف 2025 (يونيو لأكتوبر)، وبعدها دفعات صغيرة (مارس، يوليو، سبتمبر 2026) — فنص المخزون عمره أكثر من سنة.
+              بـ«6 شهور» تقريباً كل القطع تطلع قديمة وما تفرقش بين حد؛ «سنة» تفرّق بين اللي يبيع من البضاعة القديمة واللي يبيع الجديد بس.
+              اسم البائع في الفواتير بدا من نوفمبر 2026 — الشهور قبله فاضية لين تتعاود المزامنة الكاملة من أمارسوفت.
+            </p>
+          </div>
+        </details>
       </Card>
 
       {loading ? <div className="flex justify-center py-10"><Loader2 className="size-6 animate-spin text-primary" /></div>
         : !people.length ? <Card className="p-4 text-sm">ما فيش بائعين في فواتير الفترة هذي — اسم البائع بدا يتسجّل من نوفمبر 2026. اختار نوفمبر ولا بعده.</Card>
         : (<>
           <FixCard items={fixList({ branches: awardBranches, people: awardPeople, open: to >= tripoliToday(), noWa: !wa, checks: checks.data, extras: extrasList })} />
-          <HowCard items={howCounted(awardBranches, awardPeople, wa?.branches, waQ.setup?.settings?.window_min)} />
-          <AwardsCard key={from} branches={awardBranches} people={awardPeople} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} />
-          <EveryoneCard branches={awardBranches} people={awardPeople} />
-          <Card className="min-w-0 space-y-2 p-3 print:break-before-page print:shadow-none">
+          <div id="m-awards" className="scroll-mt-20"><AwardsCard key={from} branches={awardBranches} people={awardPeople} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} /></div>
+          <div id="m-everyone" className="scroll-mt-20"><EveryoneCard branches={awardBranches} people={awardPeople} /></div>
+          <Card id="m-tables" className="min-w-0 scroll-mt-20 space-y-2 p-3 print:break-before-page print:shadow-none">
             <h3 className="font-bold">الفروع</h3>
             <SortTable rows={branches} rowKey={(b) => b.code} initial="grams" cols={branchCols} />
           </Card>
@@ -291,6 +308,9 @@ export default function MeetingBoard() {
               <SortTable rows={mgrs} rowKey={(p) => p.id} initial="score" cols={personCols(false)} />
             </Card>
           )}
+          <div id="m-how" className="scroll-mt-20">
+            <HowCard items={howCounted(awardBranches, awardPeople, wa?.branches, waQ.setup?.settings?.window_min)} />
+          </div>
         </>)}
     </div>
   );

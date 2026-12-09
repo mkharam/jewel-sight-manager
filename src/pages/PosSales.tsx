@@ -63,10 +63,10 @@ const CHIPS: { key: Period; label: string }[] = [
 ];
 
 /**
- * embedded: داخل صفحة «المحلات» — الخانات (الفواتير / الممسوح والمعدّل) فوق في الصفحة نفسها.
+ * embedded + mode: داخل صفحة «المحلات» — «الفواتير» خانة، و«الممسوح والمعدّل» تحتها في «تفاصيل أكثر».
  * fixedBranch + range: داخل صفحة الفرع — بحث خفيف (رقم، زبون، باركود، وزن) في فواتير الفرع بس، بلا الفلاتر والملخّص.
  */
-export default function PosSales({ embedded = false, fixedBranch, range }: { embedded?: boolean; fixedBranch?: string; range?: { from: string; to: string } } = {}) {
+export default function PosSales({ embedded = false, fixedBranch, range, mode }: { embedded?: boolean; fixedBranch?: string; range?: { from: string; to: string }; mode?: "invoices" | "log" } = {}) {
   const compact = !!fixedBranch;
   const today = tripoliToday();
   // ?q= من صفحات أخرى (المخزون، العملاء): ابحث في كل التاريخ بدل اليوم فقط.
@@ -83,7 +83,7 @@ export default function PosSales({ embedded = false, fixedBranch, range }: { emb
   const [search, setSearch] = useState(compact ? "" : initialQ);
   const [weight, setWeight] = useState("");
   const wr = weightRange(weight);
-  const [tab, setTab] = useState<"invoices" | "log">(params.get("tab") === "log" ? "log" : "invoices");
+  const [tab, setTab] = useState<"invoices" | "log">(mode ?? (params.get("tab") === "log" ? "log" : "invoices"));
   const [open, setOpen] = useState<Invoice | null>(null);
   const [smenOpen, setSmenOpen] = useState(false);
 
