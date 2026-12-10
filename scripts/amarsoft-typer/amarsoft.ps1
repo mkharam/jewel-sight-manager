@@ -85,10 +85,14 @@ function AM-ClickYes {
 # The invoice window must not move while we type (someone touching the PC, the window being resized):
 # re-find the anchor and stop if it moved.
 function AM-Steady([string]$step) {
-  $old = $script:AM_C
-  $lines = SC-Ocr 0 0 1920 1080 1.5; $now = $null
-  $best = $null; foreach ($l in $lines) { if ($l.Text -match 'Apply') { continue }; foreach ($w in $l.Words) { if ($w.Text -eq 'VAT' -and (-not $best -or $w.Y -lt $best.Y)) { $best = $w } } }
-  if ($best) { $now = @([double]($best.X + 17 * $script:AM_K), [double]($best.Y + 3.5 * $script:AM_K)) }
+  $old = $script:AM_C; $now = $null
+  # OCR can miss «VAT» once: try two scales, twice, before saying the screen is gone.
+  foreach ($try in 1, 2) { foreach ($sc in 1.5, 2.0) {
+    if ($now) { continue }
+    $best = $null
+    foreach ($l in (SC-Ocr 0 0 1920 1080 $sc)) { if ($l.Text -match 'Apply') { continue }; foreach ($w in $l.Words) { if ($w.Text -eq 'VAT' -and (-not $best -or $w.Y -lt $best.Y)) { $best = $w } } }
+    if ($best) { $now = @([double]($best.X + 17 * $script:AM_K), [double]($best.Y + 3.5 * $script:AM_K)) }
+  }; if (-not $now) { Start-Sleep -Milliseconds 600 } }
   if (-not $now) { AM-Fail 'SCREEN_GONE' "شاشة الفاتورة اختفت ($step)" }
   if ([Math]::Abs($now[0] - $old[0]) -gt 6 -or [Math]::Abs($now[1] - $old[1]) -gt 6) { AM-Fail 'MOVED' "نافذة الفاتورة تحركت وأنا نكتب ($step) — وقفت" }
 }
