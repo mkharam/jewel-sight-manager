@@ -100,8 +100,35 @@ function Report($sale, [string]$state, [string]$message, [string]$invoiceNo) {
   catch { AM-Log "report failed: $($_.Exception.Message)" }
 }
 
+# A sale recorded from an account that isn't a salesman (e.g. the admin): ask who sold it. $null = cancelled.
+function Select-Sman($sale) {
+  $d = New-Object Windows.Forms.Form
+  $d.Text = 'مين البياع؟'; $d.RightToLeft = 'Yes'; $d.RightToLeftLayout = $true; $d.TopMost = $true
+  $d.Font = New-Object Drawing.Font('Segoe UI', 12); $d.FormBorderStyle = 'FixedDialog'; $d.MaximizeBox = $false; $d.MinimizeBox = $false
+  $d.StartPosition = 'CenterScreen'; $d.ClientSize = New-Object Drawing.Size(380, 330)
+  $l = New-Object Windows.Forms.Label; $l.Text = "البيعة هذي ما فيهاش بياع ($($sale.customer_name)).`nاختار البياع اللي يتكتب في أمارسوفت:"
+  $l.Location = '12,10'; $l.Size = '356,56'; $d.Controls.Add($l)
+  $lb = New-Object Windows.Forms.ListBox; $lb.Location = '12,70'; $lb.Size = '356,190'; $lb.RightToLeft = 'No'
+  $codes = @()
+  foreach ($s in @($script:feed.salesmen)) { if ([string]$s.code -match '^\d\d$') { [void]$lb.Items.Add("$($s.code)  $($s.name)"); $codes += [string]$s.code } }
+  $d.Controls.Add($lb)
+  $ok = New-Object Windows.Forms.Button; $ok.Text = 'اكتب'; $ok.Location = '12,272'; $ok.Size = '120,42'; $ok.DialogResult = 'OK'; $ok.Enabled = $false
+  $no = New-Object Windows.Forms.Button; $no.Text = 'إلغاء'; $no.Location = '142,272'; $no.Size = '100,42'; $no.DialogResult = 'Cancel'
+  $d.Controls.AddRange(@($ok, $no)); $d.AcceptButton = $ok; $d.CancelButton = $no
+  $lb.Add_SelectedIndexChanged({ $ok.Enabled = ($lb.SelectedIndex -ge 0) })
+  $lb.Add_DoubleClick({ if ($lb.SelectedIndex -ge 0) { $d.DialogResult = 'OK'; $d.Close() } })
+  $r = $d.ShowDialog($form); $i = $lb.SelectedIndex; $d.Dispose()
+  if ($r -ne 'OK' -or $i -lt 0) { return $null }
+  return $codes[$i]
+}
+
 # Types one sale. $save: true = auto mode. Returns $true when it went all the way.
 function Type-Sale($sale, [bool]$save) {
+  if (-not $save -and -not $sale.sman) {
+    $code = Select-Sman $sale
+    if (-not $code) { Set-Status 'ما تكتبتش: ما اخترتش البياع' 'DarkRed'; return $false }
+    $sale | Add-Member -NotePropertyName sman -NotePropertyValue $code -Force
+  }
   $script:busy = $true
   $form.WindowState = 'Minimized'; [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 400
   try {
