@@ -176,8 +176,22 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
       $gx = $guest.X + $guest.W / 2; $gy = $guest.Y + $guest.H / 2; $K = $script:AM_K
       $nm = if ($sale.customer_name) { $sale.customer_name } else { 'زبون' }
       SC-Click ($gx - 70 * $K) ($gy + 17 * $K); SC-PasteArabic $nm
-      if ($mode -eq 'save') { SC-Click ($gx - 127 * $K) ($gy + 100 * $K); Start-Sleep -Milliseconds 1800; AM-Log 'guest saved' }
-      else { SC-Click ($gx - 187 * $K) ($gy + 100 * $K); Start-Sleep -Milliseconds 1200; AM-Log 'guest dialog cancelled (dry)' }
+      if ($mode -eq 'dry') { SC-Keys '{ESC}' 1200; AM-Log 'guest dialog closed (dry)' }
+      else {
+        # The owner: Enter on the customer card continues the invoice (the new customer is added). Enter until the
+        # card is gone (the phone no longer shows outside the invoice's mobile box); still there after 5 = stop.
+        $gone = $false
+        for ($k = 0; $k -lt 5 -and -not $gone; $k++) {
+          SC-Keys '{ENTER}' 1200
+          $still = $false
+          foreach ($l in (SC-Ocr 0 0 1920 1080 1.5)) { foreach ($w in $l.Words) {
+            if ((($w.Text -replace '\D', '') -like "*$($phone.Substring($phone.Length - 7))*") -and ([Math]::Abs($w.Y - $mob[1]) -gt 30)) { $still = $true } } }
+          $gone = -not $still
+        }
+        if (-not $gone) { AM-Fail 'GUEST' 'بطاقة الزبون الجديد («ضيف») ما تسكّرتش بـ Enter — كمّلها بيدك' }
+        AM-Log "guest card: Enter x$k -> closed (new customer)"
+        Start-Sleep -Milliseconds 600; AM-FindAnchor | Out-Null
+      }
     } else { AM-Log 'known customer' }
   } else { SC-Keys '{TAB}' 500 }
   # Tab on until the salesman list is open: a column of this branch's 2-digit salesman codes (01, 02, ...) one under
