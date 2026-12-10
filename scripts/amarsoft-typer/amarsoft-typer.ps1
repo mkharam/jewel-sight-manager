@@ -126,6 +126,8 @@ function Select-Sman($sale) {
   $d.Controls.AddRange(@($ok, $no)); $d.AcceptButton = $ok; $d.CancelButton = $no
   $lb.Add_SelectedIndexChanged({ $ok.Enabled = ($lb.SelectedIndex -ge 0) })
   $lb.Add_DoubleClick({ if ($lb.SelectedIndex -ge 0) { $d.DialogResult = 'OK'; $d.Close() } })
+  # in front of the full-screen Remote Desktop, with a sound, so someone sees it
+  $d.Add_Shown({ [void][ATWin2]::Front($d.Handle); $d.Activate(); [Media.SystemSounds]::Question.Play() })
   $r = $d.ShowDialog($form); $i = $lb.SelectedIndex; $d.Dispose()
   if ($r -ne 'OK' -or $i -lt 0) { return $null }
   return $codes[$i]
@@ -134,7 +136,10 @@ function Select-Sman($sale) {
 # Types one sale. $save: true = auto mode. Returns $true when it went all the way.
 function Type-Sale($sale, [bool]$save) {
   if (-not $sale.sman) {
-    $code = Select-Sman $sale
+    # busy while asking: the 20 s timer keeps ticking under an open dialog and must not ask again
+    if ($script:busy) { return $false }
+    $script:busy = $true
+    try { $code = Select-Sman $sale } finally { $script:busy = $false }
     if (-not $code) { $script:skip += $sale.id; Set-Status 'ما تكتبتش: ما اخترتش البياع' 'DarkRed'; return $false }
     $sale | Add-Member -NotePropertyName sman -NotePropertyValue $code -Force
   }
