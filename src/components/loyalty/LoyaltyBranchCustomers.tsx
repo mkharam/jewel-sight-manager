@@ -20,6 +20,8 @@ import { waBranchName } from "@/lib/waReplies";
 
 type Row = {
   customer_id: string; full_name: string | null; phone9: string | null; branch_code: string | null; used_code: string | null; office: boolean;
+  /** كل الفروع اللي عنده فيها فاتورة — يبان في قائمة كل فرع شرى منه. */
+  visited?: string[];
   card_created: string | null; lvl_level: string | null; lvl_pct: number | null; lvl_purchases: number | null; lvl_to_next: number | null; lvl_status: string | null;
   lvl_card_id: number | null; stamp_card_id: number | null;
   stamp_now: number | null; stamp_rewards: number | null; stamp_status: string | null;
@@ -106,7 +108,7 @@ export default function LoyaltyBranchCustomers() {
   const list = useMemo(() => {
     const xs = (rows.data ?? []).filter((r) => {
       const b = branchOf(r);
-      if (branch === "none" ? b != null : branch !== "all" && b !== branch) return false;
+      if (branch === "none" ? b != null : branch !== "all" && b !== branch && !(r.visited ?? []).includes(branch)) return false;
       const k = levelKey(r.lvl_level);
       if (filter === "gold" || filter === "silver" || filter === "bronze") { if (k !== filter) return false; }
       else if (filter === "stamp") { if (r.stamp_now == null) return false; }
@@ -126,9 +128,10 @@ export default function LoyaltyBranchCustomers() {
   const all = rows.data ?? [];
   const known = all.filter((r) => branchOf(r) != null);
   const count = (k: "gold" | "silver" | "bronze") => known.filter((r) => levelKey(r.lvl_level) === k).length;
-  // الموظف: زباين فرعه فوق، وبعدهم اللي بلا فرع معروف.
+  // الموظف: زباين فرعه فوق (حتى اللي فرعهم ثاني وشروا من فرعه)، وبعدهم اللي بلا فرع معروف.
+  const isMine = (r: Row) => myCodes.has(branchOf(r) ?? "") || (r.visited ?? []).some((c) => myCodes.has(c));
   const mineFirst = !lead && branch === "all"
-    ? [...list.filter((r) => myCodes.has(branchOf(r) ?? "")), ...list.filter((r) => !myCodes.has(branchOf(r) ?? ""))] : list;
+    ? [...list.filter((r) => isMine(r)), ...list.filter((r) => !isMine(r))] : list;
   const shown = mineFirst.slice(0, limit);
   const firstUnknown = !lead && branch === "all" ? shown.findIndex((r) => branchOf(r) == null) : -1;
   const open = (r: Row) => r.phone9 && setParams({ tab: "discount", q: `0${r.phone9}` });
