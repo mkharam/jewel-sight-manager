@@ -120,6 +120,9 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
   AM-FindAnchor | Out-Null
   AM-Log "start sale $($sale.id) mode=$mode items=$(@($sale.items).Count)"
   if (-not $sale.sman) { AM-Fail 'NO_SMAN' 'البياع مش معروف — لازم يتختار في التلفون' }
+  # Sales from the older phone app have no price per piece: one piece = the whole value; more pieces = can't split.
+  $items = @($sale.items)
+  if ($items.Count -eq 1 -and $null -eq $items[0].price_ld -and $sale.gross_ld) { $items[0] | Add-Member -NotePropertyName price_ld -NotePropertyValue $sale.gross_ld -Force }
   foreach ($it in @($sale.items)) {
     if (-not $it.tag) { AM-Fail 'UNTAGGED' 'فيه قطعة بلا باركود — الكمبيوتر ما يكتبهاش، لازم الموظف' }
     if ($null -eq $it.price_ld) { AM-Fail 'NO_PRICE' "القطعة $($it.tag) بلا سعر" }
