@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- بيانات MSTRMND بلا أنواع */
 // قراءة بطاقات MSTRMND من مفتاح الـ API (api/v2) بنفس حقول نسخة mstrmnd_customers اللي تقراها صفحة الولاء.
-// مشتركة بين mstrmnd-link (النسخة نفسها) و mstrmnd-probe (المقارنة قبل التحويل)، باش الاثنين يحسبو بنفس الطريقة.
+// النسخة نفسها (customerRow) والمقارنة مع النسخة الحالية (compareRows، mstrmnd-link?action=compare) يحسبو بنفس الطريقة.
 
 export const phone9 = (p: unknown) => String(p ?? "").replace(/\D/g, "").slice(-9);
 export const secs = (iso: unknown) => {
