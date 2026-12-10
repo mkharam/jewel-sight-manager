@@ -4,6 +4,15 @@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 if (-not (Get-Command Connect-ATPassword -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'auth.ps1') }
 
+# Same rule as the app's login page (src/pages/Auth.tsx): "admin" -> admin@lamaa.com (legacy),
+# other usernames -> <name>@lamaa.local, a full email stays as it is.
+function ConvertTo-ATEmail([string]$u) {
+  $v = $u.Trim().ToLower()
+  if ($v -eq 'admin') { return 'admin@lamaa.com' }
+  if ($v.Contains('@')) { return $v }
+  return "$v@lamaa.local"
+}
+
 function Show-ATLogin($owner) {
   $f = New-Object Windows.Forms.Form
   $f.Text = 'كاتب الفواتير — الدخول'
@@ -16,8 +25,8 @@ function Show-ATLogin($owner) {
   function New-L([string]$t, [int]$x, [int]$y, [int]$w, [int]$h) {
     $l = New-Object Windows.Forms.Label; $l.Text = $t; $l.Location = "$x,$y"; $l.Size = "$w,$h"; $f.Controls.Add($l); $l
   }
-  [void](New-L 'ادخل بنفس الإيميل وكلمة السر متاع التطبيق.' 16 14 440 30)
-  [void](New-L 'الإيميل' 16 62 100 30)
+  [void](New-L 'ادخل بنفس اسم المستخدم وكلمة السر متاع التطبيق.' 16 14 440 30)
+  [void](New-L 'اسم المستخدم' 16 62 105 30)
   [void](New-L 'كلمة السر' 16 108 100 30)
 
   $email = New-Object Windows.Forms.TextBox
@@ -38,8 +47,8 @@ function Show-ATLogin($owner) {
   $script:ATLoginDone = $false
   $ok.Add_Click({
     if ($script:ATLoginDone) { $f.DialogResult = 'OK'; $f.Close(); return }
-    $e = $email.Text.Trim()
-    if (-not $e -or -not $pw.Text) { $status.ForeColor = 'DarkRed'; $status.Text = 'اكتب الإيميل وكلمة السر'; return }
+    if (-not $email.Text.Trim() -or -not $pw.Text) { $status.ForeColor = 'DarkRed'; $status.Text = 'اكتب اسم المستخدم وكلمة السر'; return }
+    $e = ConvertTo-ATEmail $email.Text
     $status.ForeColor = 'Black'; $status.Text = 'لحظة…'; $ok.Enabled = $false; $f.Cursor = [Windows.Forms.Cursors]::WaitCursor
     [Windows.Forms.Application]::DoEvents()
     $sec = New-Object Security.SecureString
@@ -57,8 +66,8 @@ function Show-ATLogin($owner) {
     } catch {
       $m = $_.Exception.Message
       $status.ForeColor = 'DarkRed'
-      $status.Text = if ($m -match 'Invalid login credentials') { '❌ الإيميل ولا كلمة السر غلط، جرّب مرة ثانية' }
-                     elseif ($m -match 'Email not confirmed') { '❌ الإيميل هذا مش مأكّد في التطبيق' }
+      $status.Text = if ($m -match 'Invalid login credentials') { '❌ اسم المستخدم ولا كلمة السر غلط، جرّب مرة ثانية' }
+                     elseif ($m -match 'Email not confirmed') { '❌ الحساب هذا مش مأكّد في التطبيق' }
                      else { "❌ ما تمش الدخول: $m" }
       $pw.Focus()
     } finally { $sec.Dispose(); $ok.Enabled = $true; $f.Cursor = [Windows.Forms.Cursors]::Default }
