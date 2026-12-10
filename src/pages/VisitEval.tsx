@@ -1,4 +1,5 @@
-// تقييم الزيارة (سراج): يدور بين الفروع، فيقيّم أي موظف في أي فرع — اليوم، ولا أمس لو فاته.
+// تقييم سراج (الزيارة): يدور بين الفروع، فيقيّم أي موظف في أي فرع — اليوم، ولا أمس لو فاته.
+// للإدارة بس (سراج حسابه إدارة). رابطه بروحه (/visit-eval) يتبعت لسراج، ونفسه في «التقييم ← تسجيل ← تقييم سراج».
 // لحاله: جدول visit_evaluations، ما يدخلش في درجة التقييم ولا الجوايز. نفس الـ12 بند متاع المشرف.
 // تحت: «تفاصيل أكثر» — متوسط كل موظف في الشهر من الزيارات (مسكّر، يتفتح بالضغط). نفسها في لوحة التقييم.
 import { useMemo, useState } from "react";
@@ -10,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/useAuth";
 import { businessToday } from "@/lib/dates";
-import { ABSENCE_REASONS, EMPLOYEE_CRITERIA, SCALE, addDaysYmd, db, dayLabel, grade, monthLabel, monthStart, useIsEvalAdmin, type EvalStaff } from "@/lib/evaluation";
+import { ABSENCE_REASONS, EMPLOYEE_CRITERIA, SCALE, addDaysYmd, db, dayLabel, grade, monthLabel, monthStart, type EvalStaff } from "@/lib/evaluation";
 
 export type VisitEval = {
   id: string; day: string; evaluator: string; subject_id: string; scores: Record<string, number>; overall: number | null;
@@ -20,9 +21,25 @@ type Entry = { scores: Record<string, number>; strengths: string; improvements: 
 const blank = (): Entry => ({ scores: {}, strengths: "", improvements: "", notes: "", absent: false, reason: "" });
 const f1 = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(1));
 
+/** الصفحة بروحها (الرابط اللي يتبعت لسراج). */
 export default function VisitEval() {
+  const { roles, rolesLoading } = useAuth();
+  if (rolesLoading) return <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>;
+  if (!roles.includes("admin")) return <Card className="max-w-md mx-auto p-6 text-center text-muted-foreground">هذي الصفحة للإدارة وسراج بس.</Card>;
+  return (
+    <div className="max-w-2xl mx-auto space-y-4">
+      <div className="hub-title">
+        <h1 className="text-2xl font-bold flex items-center gap-2"><ClipboardCheck className="size-7 text-primary" />تقييم سراج</h1>
+        <p className="text-sm text-muted-foreground">قيّم أي موظف في أي فرع تكون فيه — اليوم، ولا أمس لو فاتك. لحاله، ما يدخلش في درجة المشرف ولا الجوايز.</p>
+      </div>
+      <VisitEvalForm />
+    </div>
+  );
+}
+
+/** الاستمارة — في الصفحة بروحها وفي «التقييم ← تسجيل». للإدارة بس (اللي يناديها يشيّك). */
+export function VisitEvalForm() {
   const { user } = useAuth();
-  const allowed = useIsEvalAdmin();
   const qc = useQueryClient();
   const today = businessToday();
   const yesterday = addDaysYmd(today, -1);
@@ -34,7 +51,7 @@ export default function VisitEval() {
   const from = [monthStart(today), yesterday].sort()[0];
   const { data, isLoading } = useQuery({
     queryKey: ["visit-eval", from],
-    enabled: !!allowed,
+    enabled: !!user,
     queryFn: async () => {
       const [staff, evals] = await Promise.all([
         db.from("eval_staff").select("id, name, role, branch_id, active, branch:branches(name)").eq("active", true).eq("role", "employee").order("name"),
@@ -90,16 +107,8 @@ export default function VisitEval() {
     onError: (e) => toast.error((e as Error).message),
   });
 
-  if (allowed === undefined) return <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>;
-  if (!allowed) return <Card className="max-w-md mx-auto p-6 text-center text-muted-foreground">هذي الصفحة للإدارة بس.</Card>;
-
   return (
-    <div className="max-w-2xl mx-auto space-y-4">
-      <div className="hub-title">
-        <h1 className="text-2xl font-bold flex items-center gap-2"><ClipboardCheck className="size-7 text-primary" />تقييم الزيارة</h1>
-        <p className="text-sm text-muted-foreground">قيّم أي موظف في أي فرع تكون فيه — اليوم، ولا أمس لو فاتك. لحاله، ما يدخلش في درجة المشرف ولا الجوايز.</p>
-      </div>
-
+    <div className="space-y-4">
       <div className="grid grid-cols-2 gap-2">
         {[today, yesterday].map((d) => (
           <Button key={d} variant={day === d ? "default" : "outline"} className="h-12 text-base font-bold" onClick={() => { setDay(d); setOpen(null); }}>
@@ -218,12 +227,12 @@ export function VisitMonthCard({ staff, month }: { staff: EvalStaff[]; month: st
   return (
     <Card className="overflow-hidden">
       <button className="w-full flex items-center justify-between p-3 text-right" onClick={() => setShow(!show)}>
-        <span className="font-bold">تفاصيل أكثر: الزيارات في {monthLabel(month)}</span>
+        <span className="font-bold">تفاصيل أكثر: تقييم سراج في {monthLabel(month)}</span>
         <span className="flex items-center gap-2 text-xs text-muted-foreground">{rows.length} موظف<ChevronDown className={`size-4 transition-transform ${show ? "rotate-180" : ""}`} /></span>
       </button>
       {show && (
         <div className="px-3 pb-3">
-          {isLoading ? <Loader2 className="mx-auto size-5 animate-spin text-primary" /> : !rows.length ? <p className="text-sm text-muted-foreground">ما فيش تقييمات زيارة في الشهر هذا لين توا.</p> : (
+          {isLoading ? <Loader2 className="mx-auto size-5 animate-spin text-primary" /> : !rows.length ? <p className="text-sm text-muted-foreground">ما فيش تقييمات من سراج في الشهر هذا لين توا.</p> : (
             <table className="w-full text-sm">
               <thead><tr className="text-xs text-muted-foreground"><th className="text-right font-normal py-1">الموظف</th><th className="font-normal">المتوسط</th><th className="font-normal">مرات</th><th className="font-normal">غياب</th></tr></thead>
               <tbody>
