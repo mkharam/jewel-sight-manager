@@ -15,8 +15,9 @@ export type QualityRow = {
   /** كم قطعة باع، ونسبة القديم (أكثر من سنة) في مخزون فرعه أول الشهر (0–1) — القديم «على قد المخزون». */
   pieces: number; stock_old_share: number | null;
 };
-/** بند للعرض: شن هو، العدد بالكلام، وكم نقطة ضاعت عليه (أرقام كاملة، مجموعهم = 100 − النقاط). */
-export type ShowPart = { key: EmpPartKey; label: string; text: string; lost: number };
+/** بند للعرض: شن هو، العدد بالكلام، كم يسوى من 100 (max)، وكم نقطة ضاعت عليه (أرقام كاملة، مجموعهم = 100 − النقاط)،
+ *  و tip: شن ناقصه بالكلام وشن يدير (للموظف — بدل «−7» اللي ما يفهمش معناها). */
+export type ShowPart = { key: EmpPartKey; label: string; text: string; lost: number; max: number; tip: string };
 export type BoardItem = QualityRow & { id: string; score: number | null; parts: ShowPart[]; weakest: ShowPart[] };
 
 export const PART_LABEL: Record<EmpPartKey, string> = {
@@ -81,6 +82,30 @@ function textOf(key: EmpPartKey, r: QualityRow, sc: ReturnType<typeof employeeSc
   }
 }
 
+/** «نقطة وحدة / نقطتين / 3 نقاط / 11 نقطة». */
+export function ptsWord(n: number): string {
+  if (n === 1) return "نقطة وحدة";
+  if (n === 2) return "نقطتين";
+  return n >= 3 && n <= 10 ? `${n} نقاط` : `${n} نقطة`;
+}
+
+/** شن ناقصه في البند بالكلام، وشن يدير باش يرجّع النقاط. */
+function tipOf(key: EmpPartKey, r: QualityRow, sc: ReturnType<typeof employeeScorer>, weight: string): string {
+  const newC = Math.max(0, r.customers - r.returners);
+  const miss = (a: number, b: number) => Math.max(0, b - a);
+  switch (key) {
+    case "rec": return `${miss(r.rec, r.invoices)} فاتورة بلا اسم ورقم الزبون — سجّل الاسم والرقم في كل فاتورة`;
+    case "cards": return `${miss(r.cards, r.invoices)} فاتورة لزبون ما عندهش بطاقة الولاء — اعرض البطاقة على كل زبون`;
+    case "onTime": return `${miss(r.on_time, r.entry_known)} فاتورة ما دخلتش في المنظومة وقت البيع — دخّل الفاتورة على طول`;
+    case "invoices": return `${r.invoices} فاتورة والأكثر ${sc.maxI} — كل بيعة زيادة تقرّب`;
+    case "grams": return `${weight} — القطع الأثقل تزيد النقاط`;
+    case "returners": return `${r.returners} زبون رجع والأكثر ${sc.maxRet} — خدمة الزبون وتسجيل رقمه يرجّعوه`;
+    case "new": return `${newC} زبون جديد والأكثر ${sc.maxNew} — سجّل كل زبون جديد باسمه ورقمه`;
+    case "old": return "بيع من القطع القديمة (أكثر من سنة) اللي في المحل";
+    default: return "";
+  }
+}
+
 /**
  * اللوحة: الموظفين بيناتهم والمشرفين بيناتهم (زي الجوايز)، كل واحد بنقاطه (0–100، null = أقل من 5 فواتير)،
  * وبنوده بكم نقطة ضاعت على كل واحد، و«ضعفه» = أكثر بندين ضاع عليهم (لو فيه). nameOf: الاسم اللي يبان.
@@ -96,9 +121,15 @@ export function buildBoard(rows: QualityRow[], nameOf: (r: QualityRow) => string
       const ps: EmpPart[] = raw == null ? [] : sc.parts(p) ?? [];
       const score = raw == null ? null : Math.round(raw * 100);
       const lostWhole = score == null ? [] : wholeParts(ps.map((x) => (1 - x.v) * x.share * 100), 100 - score);
-      const parts: ShowPart[] = ps.map((x, i) => ({
-        key: x.key, label: PART_LABEL[x.key], text: textOf(x.key, r, sc, words.get(p.id) ?? ""), lost: lostWhole[i] ?? 0,
-      }));
+      const maxWhole = score == null ? [] : wholeParts(ps.map((x) => x.share * 100), 100);
+      const parts: ShowPart[] = ps.map((x, i) => {
+        const lost = lostWhole[i] ?? 0;
+        const weight = words.get(p.id) ?? "";
+        return {
+          key: x.key, label: PART_LABEL[x.key], text: textOf(x.key, r, sc, weight), lost,
+          max: Math.max(maxWhole[i] ?? 0, lost), tip: lost > 0 ? tipOf(x.key, r, sc, weight) : "",
+        };
+      });
       const weakest = [...parts].filter((x) => x.lost > 0).sort((a, b) => b.lost - a.lost).slice(0, 2);
       return { ...r, id: p.id, score, parts, weakest };
     });

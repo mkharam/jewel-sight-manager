@@ -1,7 +1,7 @@
 // لوحة المتصدرين — شهرية، سباق جوايز الموظفين قبل ما تتعلن: «أحسن موظف» و«أحسن فواتير» و«أحسن موظف مبيعات»
 // بحسبة الجوايز نفسها (raceBoard: computeAwards/improvements/everyone) — مين ماشي ياخذ كل جايزة لو الشهر يقفل توا،
 // والترتيب بأي جايزة. تحت كل موظف: مركزه في الثلاثة، 💪 قوته (ميدالياته)، ⬇️ ضعفه (وين ضاعت نقاطه)، والضغط عليه
-// يورّي «باش يربح» بالأرقام. بلا تقييم المشرف (ما يبانش للموظفين؛ يدخل في الاجتماع).
+// يورّي «باش يربح» بالأرقام. «شن ناقصه» بالكلام (شن ناقص وشن يدير، و«ضاعت عليه 7 نقاط من 100») مش «الولاء −7». بلا تقييم المشرف (ما يبانش للموظفين؛ يدخل في الاجتماع).
 // المشرفين ما يبانوش للموظفين — المدير العام بس يشوفهم (لحالهم، بيناتهم)، ويشوف الوزن والفلوس تحت كل واحد.
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -14,7 +14,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { useAuth, hasRole } from "@/hooks/useAuth";
 import { sb, periodDays, periodLabel, daysToRange, type Period, sharedSalesmen, isSoloSeller, isMonthPeriod, prevMonth, tripoliToday, DATA_START_MONTH } from "@/lib/amarsoft";
 import { MIN_INV, type RaceKey } from "@/lib/awards";
-import { RACES, buildBoard, raceBoard, toQualityRow, type BoardItem, type QualityRow, type RaceView } from "@/lib/leaderboardPoints";
+import { RACES, buildBoard, ptsWord, raceBoard, toQualityRow, type BoardItem, type QualityRow, type RaceView } from "@/lib/leaderboardPoints";
 import MonthPicker from "@/components/MonthPicker";
 import { usePeriodParam } from "@/hooks/usePeriodParam";
 import { TabLink } from "@/components/PageTabs";
@@ -58,35 +58,41 @@ const rowsKey = (period: Period) => ["leaderboard-rows", period] as const;
 
 const scoreCls = (s: number | null) => (s == null ? "text-muted-foreground" : s >= 60 ? "text-emerald-600" : s < 35 ? "text-red-600" : "text-amber-600");
 
-/** ⬇️ ضعفه: أكثر بندين ضاعت فيهم نقاط («أحسن موظف») — ولو هو نفسه اللي يقرا: «ضعفك». */
+/** ⬇️ شن ناقصه: أكثر بندين ضاعت فيهم نقاط («أحسن موظف») بالكلام — شن ناقص وشن يدير، وكم نقطة ضاعت من 100. */
 function Weakest({ it, me }: { it: BoardItem; me: boolean }) {
   if (it.score == null) return <p className="mt-1.5 text-xs text-muted-foreground">أقل من {MIN_INV} فواتير — يدخل السباق من {MIN_INV}.</p>;
   if (!it.weakest.length) return null;
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs">
-      <span className="font-semibold text-red-600">⬇️ {me ? "ضعفك" : "ضعفه"}:</span>
+    <div className="mt-1.5 space-y-1 text-xs">
+      <p className="font-semibold text-red-600">⬇️ {me ? "شن ناقصك" : "شن ناقصه"}:</p>
       {it.weakest.map((w) => (
-        <span key={w.key} className="rounded-md border border-red-500/40 bg-red-500/10 px-1.5 py-0.5">
-          {w.label} <b className="tabular-nums text-red-600">−{w.lost}</b>
-        </span>
+        <p key={w.key} className="rounded-md border border-red-500/30 bg-red-500/5 px-2 py-1 leading-relaxed">
+          <b>{w.label}</b>: {w.tip}
+          <span className="block text-[11px] text-red-600">ضاعت {me ? "عليك" : "عليه"} {ptsWord(w.lost)} من 100</span>
+        </p>
       ))}
     </div>
   );
 }
 
-/** كل البنود: العدد، وكم نقطة ضاعت (الأحمر أكثر). */
-function PartsTable({ it }: { it: BoardItem }) {
+/** كل البنود: كم يسوى البند من 100 وكم خذا منه، العدد، وشن ناقصه بالكلام. */
+function PartsTable({ it, me }: { it: BoardItem; me: boolean }) {
   if (it.score == null) return null;
   return (
     <div className="mt-2 divide-y rounded-lg border text-xs">
+      <p className="bg-muted/50 px-2 py-1.5 text-[11px] text-muted-foreground">
+        النقاط من 100 مقسومة على البنود: كل بند يسوى عدد نقاط، و{me ? "انت خذيت" : "هو خذا"} منه على قد {me ? "شغلك" : "شغله"} قدام الأحسن.
+      </p>
       {it.parts.map((p) => (
-        <div key={p.key} className="flex items-center gap-2 px-2 py-1.5">
+        <div key={p.key} className="flex items-start gap-2 px-2 py-1.5">
           <span className="min-w-0 flex-1">
             <span className="block font-semibold">{p.label}</span>
             <span className="block text-muted-foreground tabular-nums">{p.text}</span>
+            {p.tip && <span className="block text-amber-700 dark:text-amber-400">← {p.tip}</span>}
           </span>
-          <span className={`shrink-0 font-bold tabular-nums ${p.lost >= 5 ? "text-red-600" : p.lost > 0 ? "text-amber-600" : "text-emerald-600"}`}>
-            {p.lost > 0 ? `−${p.lost}` : "كامل"}
+          <span className={`shrink-0 text-center font-bold tabular-nums ${p.lost >= 5 ? "text-red-600" : p.lost > 0 ? "text-amber-600" : "text-emerald-600"}`}>
+            {p.max - p.lost} من {p.max}
+            <span className="block text-[10px] font-normal">{p.lost > 0 ? `ناقص ${ptsWord(p.lost)}` : "كامل ✓"}</span>
           </span>
         </div>
       ))}
@@ -379,7 +385,7 @@ function EmployeeStats({ item, name, branchName, period, isAdmin, me, nameOf }: 
         </div>
       )}
       <p className="mt-3 text-xs text-muted-foreground">
-        نقاط «أحسن موظف» شهر بشهر، ومركزه بين {item.is_manager ? "المشرفين" : "الموظفين"} — الرقم الأحمر: كم نقطة ضاعت في البند.
+        نقاط «أحسن موظف» شهر بشهر، ومركزه بين {item.is_manager ? "المشرفين" : "الموظفين"} — وتحت الشهر هذا كل بند: كم يسوى، وكم {you("خذيت", "خذا")}، وشن {you("ناقصك", "ناقصه")}.
         {item.is_manager ? "" : " (المركز هنا في «أحسن موظف» بس.)"}
       </p>
       {isLoading ? (
@@ -397,8 +403,8 @@ function EmployeeStats({ item, name, branchName, period, isAdmin, me, nameOf }: 
                     </span>
                   : <span className="text-xs text-muted-foreground">ما باعش في الشهر هذا</span>}
               </div>
-              {d.mine && <Weakest it={d.mine} me={me} />}
-              {d.mine && i === 0 && <PartsTable it={d.mine} />}
+              {d.mine && i > 0 && <Weakest it={d.mine} me={me} />}
+              {d.mine && i === 0 && <PartsTable it={d.mine} me={me} />}
             </Card>
           ))}
           {isAdmin && (

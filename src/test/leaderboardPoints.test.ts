@@ -1,6 +1,6 @@
 // نقاط المتصدرين = «أحسن موظف» في الجوايز (بلا تقييم المشرف)، والمشرفين لحالهم، وكم نقطة ضاعت في كل بند.
 import { describe, expect, it } from "vitest";
-import { buildBoard, raceBoard, toQualityRow, type QualityRow } from "@/lib/leaderboardPoints";
+import { buildBoard, ptsWord, raceBoard, toQualityRow, type QualityRow } from "@/lib/leaderboardPoints";
 import { computeAwards, employeeScorer, type AwardPerson } from "@/lib/awards";
 
 const row = (o: Partial<QualityRow>): QualityRow => ({
@@ -45,6 +45,21 @@ describe("buildBoard", () => {
       const top = [...it.parts].sort((x, y) => y.lost - x.lost).slice(0, 2).filter((x) => x.lost > 0);
       expect(it.weakest.map((x) => x.lost)).toEqual(top.map((x) => x.lost));
     }
+  });
+
+  it("كل بند: كم يسوى (المجموع 100)، وشن ناقصه بالكلام لو ضاعت عليه نقاط — بلا «−7»", () => {
+    for (const it of [...b.employees, ...b.managers].filter((x) => x.score != null)) {
+      expect(it.parts.reduce((a, x) => a + x.max, 0)).toBe(100);
+      for (const p of it.parts) {
+        expect(p.max).toBeGreaterThanOrEqual(p.lost);
+        expect(Boolean(p.tip)).toBe(p.lost > 0);
+        expect(p.tip).not.toMatch(/[−-]\s*\d/);
+      }
+    }
+    expect(ptsWord(1)).toBe("نقطة وحدة");
+    expect(ptsWord(2)).toBe("نقطتين");
+    expect(ptsWord(7)).toBe("7 نقاط");
+    expect(ptsWord(12)).toBe("12 نقطة");
   });
 
   it("بلا تقييم المشرف ولا «نسبة الراجعين»، والوزن بالكلام بلا جرامات", () => {

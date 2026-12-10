@@ -145,7 +145,7 @@ export const NAV: NavSection[] = [
     tone: "bg-violet-500/15 text-violet-700 dark:text-violet-400",
     items: [
       { to: "/chat", label: "المحادثة", hint: "محادثة الفريق", icon: MessagesSquare, roles: ALL, badgeKey: "chat" },
-      { to: "/leaderboard", label: "المتصدرون", hint: "ترتيب البائعين بالوزن", icon: Trophy, roles: ["supervisor", "manager", "staff"] },
+      { to: "/leaderboard", label: "المتصدرون", hint: "سباق جوايز الموظفين، وكل واحد شن ناقصه", icon: Trophy, roles: ["admin", "supervisor", "manager", "staff"] },
     ],
   },
   {
