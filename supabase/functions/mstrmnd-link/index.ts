@@ -14,6 +14,7 @@
 //   قفل (mstrmnd_link_acquire) يمنع تشغيلتين مع بعض، باش ما تتزادش نفس الفاتورة مرتين.
 // ?action=issue → يطلّع بطاقة ولاء للزبون بحساب مدير الفرع (تحت).
 // ?action=live → يحدّث في النسخة وقتها الزباين اللي تبدّلت بطاقاتهم (لشاشة «بطاقة جديدة»). قراءة بس.
+// card_fix في الإعدادات → يصلّح رقم زبون على بطاقته (طلب مرة وحدة، تحت).
 // ?action=remove → الإدارة تحذف بطاقة (نفس «حذف البطاقة» في لوحة MSTRMND)، وتتسجّل في mstrmnd_card_removals.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
@@ -481,6 +482,61 @@ async function touchTemplates(ids: number[]) {
   return out;
 }
 
+// card_fix (طلب مرة وحدة من الإدارة): رقم الزبون اتسجّل غلط على بطاقته (مثلاً تركي اتسجّل +218) → نصلّحوه على نفس البطاقة
+// بلا ما الزبون يمسح QR من جديد. نلقاو البطاقة برقمها التسلسلي، ونكتبو الرقم الجديد (write) بس لو الرقم القديم آخره expect9،
+// وبعدها ننسخوه للبرنامج وتنضاف شرياته القديمة. بلا write: نقراو بس ونسجّلو شن لقينا.
+async function fixCard(f: { serial: string; phone: string; expect9: string; write?: boolean }) {
+  const { token } = await accessToken();
+  const cut = (x: unknown) => JSON.stringify(x ?? null).slice(0, 1500);
+  const out: Record<string, unknown> = { serial: f.serial, write: !!f.write };
+  const cp = cardPhone(String(f.phone ?? ""));
+  if ("error" in cp) return { ...out, error: cp.error };
+  const serialOf = (k: any) => String(k?.serialNumber ?? k?.serial ?? k?.number ?? "");
+  let card: any = null;
+  for (const q of [`/cards?serialNumber=${encodeURIComponent(f.serial)}`, `/cards?search=${encodeURIComponent(f.serial)}`]) {
+    const r = await api(q, token);
+    out[q] = { status: r.status, n: list(r.body).length };
+    card = list(r.body).map(attrs).find((k: any) => serialOf(k) === f.serial) ?? null;
+    if (card) break;
+  }
+  for (let page = 1; !card && page <= 10; page++) {
+    const r = await api(`/cards?itemsPerPage=500&page=${page}`, token);
+    if (r.status !== 200) { out.scan = `cards ${r.status}`; break; }
+    const rows = list(r.body).map(attrs);
+    card = rows.find((k: any) => serialOf(k) === f.serial) ?? null;
+    out.scan = { pages: page, sample: rows[0] ? Object.keys(rows[0]).slice(0, 40) : [] };
+    if (rows.length < 500) break;
+  }
+  if (!card) return { ...out, found: false };
+  const cardId = Number(card.id);
+  const full = await api(`/cards/${cardId}`, token);
+  out.card = cut(full.body ?? card);
+  const k = attrs(full.body) ?? card;
+  const custRef = k.customerId ?? k.customer?.id ?? (typeof k.customer === "string" ? k.customer.split("/").pop() : null);
+  out.customer_id = custRef ?? null;
+  if (!custRef) return { ...out, found: true, error: "no customer on card" };
+  const c = await api(`/customers/${custRef}`, token);
+  const cust = attrs(c.body) ?? {};
+  out.customer = { status: c.status, phone: cust.phone ?? null, name: cust.fullName ?? null };
+  const old9 = phone9(cust.phone);
+  if (!f.write) return { ...out, found: true, would_set: cp.e164, old_matches: old9 === f.expect9 };
+  if (old9 !== f.expect9 && old9 !== cp.phone9) return { ...out, found: true, error: `old phone mismatch (${old9})` };
+  if (old9 !== cp.phone9) {
+    const r = await api(`/customers/${custRef}`, token, {
+      method: "PATCH", body: JSON.stringify({ phone: cp.e164 }), headers: { "Content-Type": "application/merge-patch+json" },
+    });
+    out.patch = { status: r.status, err: r.status >= 300 ? cut(r.body?.detail ?? r.body?.title ?? r.body) : null };
+  }
+  const after = await api(`/customers/${custRef}`, token);
+  out.after = attrs(after.body)?.phone ?? null;
+  if (phone9(out.after) === cp.phone9) {
+    await mirrorOne(String(custRef), token).catch((e) => { out.mirror = String((e as Error).message); });
+    background(upgradeNow([String(custRef)]));
+    out.ok = true;
+  }
+  return out;
+}
+
 // البطاقة الجديدة تاخذ مستواها وقتها: شرياته القديمة برقمه تنضاف للبطاقة توا (mstrmnd_backfill_new_members — نفس
 // اللي يدور كل شوية، بنفس الحماية من التكرار)، وبعد ثواني ننسخوا البطاقة من جديد باش المستوى الجديد (ذهبي 5%) يبان
 // في البرنامج. يخدم في الخلفية: الموظف ياخذ الـ QR وقتها بلا ما يستنى.
@@ -676,6 +732,10 @@ Deno.serve(async (req) => {
         if (s.touch_templates?.length) {
           const res = await touchTemplates(s.touch_templates).catch((e) => ({ error: String((e as Error).message) }));
           await db.from("mstrmnd_sync_settings").update({ touch_templates: null, touch_result: { at: new Date().toISOString(), ...res } }).eq("id", 1);
+        }
+        if (s.card_fix?.serial) {
+          const res = await fixCard(s.card_fix).catch((e) => ({ error: String((e as Error).message) }));
+          await db.from("mstrmnd_sync_settings").update({ card_fix: null, card_fix_result: { at: new Date().toISOString(), ...res } }).eq("id", 1);
         }
         for (let round = 1; ; round++) {
           const { data: cur } = await db.from("mstrmnd_sync_settings").select("*").eq("id", 1).single();
