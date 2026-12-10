@@ -131,6 +131,42 @@ function AM-OpenInvoice {
   if ($mob0.Length -ge 3 -or $sman0 -or ($grid0 -and $grid0 -ne 0) -or ($net0 -and $net0 -ne 0)) { return 'busy' }
   return 'empty'
 }
+# After the typer left invoice $no for the employee: has it been saved? Looks only (no keys, no focus change) and
+# only while Remote Desktop is already in front. 'saved' (browse mode showing $no), 'open' (still being edited),
+# 'gone' (browse mode on another number: cancelled), 'unknown' (RDP not in front / screen not readable).
+function AM-SavedState([string]$no) {
+  $p = SC-RdpWindow; if (-not $p -or [ATWin]::GetForegroundWindow() -ne $p.MainWindowHandle) { return 'unknown' }
+  $best = $null
+  foreach ($l in (SC-Ocr 0 0 1920 1080 1.5)) {
+    if ($l.Text -match 'Apply') { continue }
+    foreach ($w in $l.Words) { if ($w.Text -eq 'VAT' -and (-not $best -or $w.Y -lt $best.Y)) { $best = $w } }
+  }
+  if (-not $best) { return 'unknown' }
+  $script:AM_C = @([double]($best.X + 17 * $script:AM_K), [double]($best.Y + 3.5 * $script:AM_K))
+  if (AM-IsEditing) { return 'open' }
+  $shown = (AM-Read 470 -86 552 -64) -replace '\D', ''
+  if ($shown -eq $no) { return 'saved' }
+  if ($shown) { return 'gone' }
+  return 'unknown'
+}
+
+# Print the saved invoice on screen: F8 (the shops' print key). Keeps 3 pictures of what Amarsoft shows after it
+# (AmarsoftTyper\print, last 9) and answers nothing: a window that asks something stays for the employee.
+function AM-PrintSaved([string]$no) {
+  $txt0 = ((SC-Ocr 0 0 1920 1080 1.5) | ForEach-Object { $_.Text }) -join ' | '
+  if ($txt0 -match 'Print|Printer|Preview|طباعة|معاينة') { AM-Log "print ${no}: a print window is already open, F8 not pressed"; return 'already' }
+  SC-Keys '{F8}' 800
+  AM-Log "print ${no}: F8 pressed"
+  $dir = Join-Path $env:LOCALAPPDATA 'AmarsoftTyper\print'; New-Item -ItemType Directory -Force $dir | Out-Null
+  foreach ($ms in 700, 2500, 5000) {
+    Start-Sleep -Milliseconds $ms
+    $b = SC-Grab 0 0 1920 1080; $b.Save((Join-Path $dir ("{0:yyyyMMdd-HHmmss}-{1}.png" -f (Get-Date), $no))); $b.Dispose()
+    AM-Log ("print ${no}: screen says: " + ((((SC-Ocr 0 0 1920 1080 1.5) | ForEach-Object { $_.Text }) -join ' | ') -replace '\d{9,}', '***'))
+  }
+  Get-ChildItem $dir -Filter *.png | Sort-Object LastWriteTime -Descending | Select-Object -Skip 9 | Remove-Item -Force
+  return 'pressed'
+}
+
 # --- the invoice --------------------------------------------------------------------------------
 # $sale: feed object. $mode: 'dry' (type everything, then discard) or 'save'.
 function AM-TypeSale($sale, [string]$mode = 'dry') {

@@ -64,6 +64,9 @@ First real sale typed at حي الأندلس (invoice 1301: customer by phone, s
 checked; the employee saved). Fixed on the way: empty open invoice is cancelled first, new customer card «ضيف» is
 completed with Enter, OCR re-reads before «screen gone». Not done yet: automatic printing (what Amarsoft shows after
 «حفظ» still to be watched), auto-save (`auto`) — keep the employee saving until many clean runs.
+Printing (config `print`, on unless `false`): F8 prints in Amarsoft. After the typer leaves an invoice, it watches (looking
+only, every 3 s, only while Remote Desktop is in front) until that invoice number shows saved, then presses F8 once
+and keeps 3 pictures in `AmarsoftTyper\print`. Cancelled or 15 min unsaved = prints nothing. Not yet seen on a real sale.
 Started from a Claude session, the typer closes when that session restarts: start it from the shortcut.
 
 ## Status (2026-12-08)

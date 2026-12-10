@@ -3,6 +3,7 @@
 #   review = يكتب الفاتورة لما تضغط الزر، ويتأكد منها خانة خانة، ويخليها مفتوحة: الموظف يراجع ويحفظ ويطبع.
 #   autotype = نفس review، لكن يبدا وحده أول ما توصل بيعة والكمبيوتر ما حد لمسه 45 ثانية.
 #   auto   = نفس الشي، وكان كل خانة مطابقة يحفظها وحده. لو أي فرق: يوقف، يخلي الفاتورة للموظف، ويبلّغ التطبيق.
+# الطباعة (print، مفتوحة إلا لو false): أول ما الفاتورة اللي كتبها تنحفظ، يضغط F8 مرة وحدة، وما يجاوبش على أي نافذة.
 # ما يكتبش في ملفات أمارسوفت أبداً — الشاشة بس. ما يفتحش Remote Desktop: يخدم على النافذة المفتوحة.
 param([switch]$NoAuto)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -26,6 +27,9 @@ public static class ATIdle {
 $cfg = Get-ATConfig
 $mode = if ($cfg.mode) { [string]$cfg.mode } else { 'review' }
 if ($NoAuto) { $mode = 'review' }
+# config.json → print (default on): after the employee saves an invoice the typer wrote, it presses F8 to print it.
+$script:printAuto = -not ($cfg.PSObject.Properties['print'] -and $cfg.print -eq $false)
+$script:printWait = $null
 $script:busy = $false
 $script:paused = $false
 $script:feed = $null
@@ -146,11 +150,17 @@ function Type-Sale($sale, [bool]$save) {
     if ($save) {
       Report $sale 'saved' $null $r.invoice_no
       AM-Log "SAVED sale $($sale.id) as invoice $($r.invoice_no)"
+      if ($script:printAuto) { try { [void](AM-PrintSaved $r.invoice_no) } catch { AM-Log "print failed: $($_.Exception.Message)" } }
       $form.WindowState = 'Normal'; Set-Status "✅ انحفظت فاتورة $($r.invoice_no)" 'DarkGreen'
     } else {
       try { [void](Set-ATTyped $sale.id) } catch {}
       AM-Log "TYPED sale $($sale.id) (waiting for the employee to save)"
-      $form.WindowState = 'Normal'; Set-Status 'راجع الفاتورة في أمارسوفت، احفظها واطبعها' 'DarkBlue'
+      if ($script:printAuto -and $r.invoice_no) {
+        $script:printWait = @{ no = [string]$r.invoice_no; since = Get-Date }; $printTick.Start()
+        $form.WindowState = 'Normal'; Set-Status "راجع الفاتورة $($r.invoice_no) واحفظها — الطباعة نديرها أنا (ما تضغطش F8)" 'DarkBlue'
+      } else {
+        $form.WindowState = 'Normal'; Set-Status 'راجع الفاتورة في أمارسوفت، احفظها واطبعها' 'DarkBlue'
+      }
       [Media.SystemSounds]::Asterisk.Play()
     }
     return $true
@@ -189,7 +199,7 @@ $btnLogin.Add_Click({ if ($script:busy) { return }; if (Show-ATLogin $form) { Re
 $tick = New-Object Windows.Forms.Timer; $tick.Interval = 20000
 $tick.Add_Tick({
   Refresh-Feed
-  if ($mode -eq 'review' -or $script:paused -or $script:busy -or -not $script:feed) { return }
+  if ($mode -eq 'review' -or $script:paused -or $script:busy -or $script:printWait -or -not $script:feed) { return }
   if ([ATIdle]::IdleMs() -lt 45000) { return }
   $next = @($script:feed.sales) | Where-Object { -not $_.typer_state -and -not $_.typed_at -and $script:skip -notcontains $_.id } | Select-Object -First 1
   if (-not $next) { return }
@@ -198,6 +208,35 @@ $tick.Add_Tick({
   if ($open -eq 'busy') { Set-Status 'بيعة تستنى: فيه فاتورة مفتوحة في أمارسوفت — احفظها، وبعدها نكتب الجاية' 'DarkBlue'; return }
   if ($open -eq 'error') { Set-Status 'بيعة تستنى: افتح «مبيعات المفرق» في أمارسوفت' 'DarkRed'; return }
   [void](Type-Sale $next ($mode -eq 'auto'))
+})
+# Printing: after the typer left an invoice for the employee, watch (every 3 s, looking only) until it's saved, then
+# press F8 once. Cancelled (another number on screen) or 15 min without saving = stop watching, print nothing.
+$printTick = New-Object Windows.Forms.Timer; $printTick.Interval = 3000
+$printTick.Add_Tick({
+  $w = $script:printWait
+  if (-not $w) { $printTick.Stop(); return }
+  if ($script:busy) { return }
+  if (((Get-Date) - $w.since).TotalMinutes -gt 15) {
+    AM-Log "print $($w.no): not saved in 15 min, stopped watching"; $script:printWait = $null; $printTick.Stop()
+    Set-Status "الفاتورة $($w.no) ما تحفظتش — لو حفظتها، اطبعها بيدك (F8)" 'DarkRed'; return
+  }
+  $script:busy = $true
+  try {
+    $st = AM-SavedState $w.no
+    if ($st -eq 'gone') {
+      AM-Log "print $($w.no): invoice not on screen any more (cancelled?), nothing printed"
+      $script:printWait = $null; $printTick.Stop(); Set-Status "الفاتورة $($w.no) ما تحفظتش (تلغت؟) — ما طبعتش" 'DarkRed'
+    } elseif ($st -eq 'saved') {
+      $script:printWait = $null; $printTick.Stop()
+      Start-Sleep -Milliseconds 1200   # let Amarsoft finish saving
+      $res = AM-PrintSaved $w.no
+      if ($res -eq 'already') { Set-Status "الفاتورة $($w.no) انحفظت — الطباعة مفتوحة" 'DarkGreen' }
+      else { Set-Status "🖨️ الفاتورة $($w.no) انحفظت وضغطت F8 للطباعة — لو طلعت نافذة، كمّلها" 'DarkGreen' }
+    }
+  } catch {
+    AM-Log "print $($w.no): $($_.Exception.Message)"; $script:printWait = $null; $printTick.Stop()
+    Set-Status "الفاتورة $($w.no): ما قدرتش نطبع — اطبعها بيدك (F8)" 'DarkRed'
+  } finally { $script:busy = $false }
 })
 $form.Add_Shown({ Refresh-Feed; $tick.Start() })
 [void]$form.ShowDialog()
