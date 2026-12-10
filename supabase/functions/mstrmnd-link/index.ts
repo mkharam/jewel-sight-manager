@@ -116,6 +116,23 @@ const list = (b: any) => (Array.isArray(b) ? b : b?.data ?? b?.["hydra:member"] 
 const attrs = (x: any) => x?.attributes ?? x;
 const phone9 = (p: unknown) => String(p ?? "").replace(/\D/g, "").slice(-9);
 
+// رقم البطاقة بالشكل الدولي: ليبي 09x… → +2189…، تركي +90 5… ولا 05xxxxxxxxx → +905…، غيره بمفتاح الدولة.
+// نفس cardPhone في src/lib/loyalty.ts (فيها التجارب). قبل كان كل رقم يتسجّل +218 وآخر 9 أرقام، فالتركي يطلع غلط.
+function cardPhone(raw: string): { e164: string; phone9: string } | { error: string } {
+  const d = raw.replace(/\D/g, "");
+  const intl = raw.trim().startsWith("+") || d.startsWith("00");
+  let n = intl ? d.replace(/^00/, "") : d;
+  if (!intl && /^05\d{9}$/.test(d)) n = `90${d.slice(1)}`;
+  else if (!intl || n.startsWith("218")) {
+    const local = (intl ? n.slice(3) : d).replace(/^(218|0)/, "");
+    if (!/^9[1-6]\d{7}$/.test(local)) return { error: "الرقم الليبي لازم 09x xxx xxxx. لو أجنبي اكتبه بمفتاح دولته (مثلاً +90 5xx xxx xx xx)" };
+    n = `218${local}`;
+  }
+  if (n.startsWith("90") && !/^905\d{9}$/.test(n)) return { error: "الرقم التركي لازم +90 5xx xxx xx xx (10 أرقام بعد 90)" };
+  if (n.length < 8 || n.length > 15) return { error: "الرقم الأجنبي ناقص ولا زايد" };
+  return { e164: `+${n}`, phone9: n.slice(-9) };
+}
+
 type Candidate = { id: number; branch_code: string; kind: string; invoice_no: string; net_dirhams: number; sold_at: string; phone9: string };
 type Settings = { mode: "dry" | "live"; template_id: number; stamp_template_id: number | null; mirror_at: string | null; align_currency?: boolean; currency_target?: number | null; touch_templates?: number[] | null };
 
@@ -492,8 +509,10 @@ async function issue(req: Request): Promise<[unknown, number?]> {
   const { data: u } = await asUser.auth.getUser();
   if (!u?.user) return [{ error: "login" }, 401];
   const b = await req.json().catch(() => ({}));
-  const name = String(b.name ?? "").trim(), p9 = phone9(b.phone), branch = String(b.branch ?? "");
-  if (!name || p9.length !== 9) return [{ error: "الاسم والرقم (9 أرقام) لازمين" }, 400];
+  const name = String(b.name ?? "").trim(), cp = cardPhone(String(b.phone ?? "")), branch = String(b.branch ?? "");
+  if (!name) return [{ error: "الاسم لازم" }, 400];
+  if ("error" in cp) return [{ error: cp.error }, 400];
+  const p9 = cp.phone9;
   const office = !branch;
   const { data: allowed } = await asUser.rpc("loyalty_counter_branches");
   const mine: any[] = allowed ?? [];
@@ -506,7 +525,7 @@ async function issue(req: Request): Promise<[unknown, number?]> {
   const token = mgr?.token ?? (await accessToken()).token;
   const r = await api("/cards/issue", token, {
     method: "POST",
-    body: JSON.stringify({ templateId: LOYALTY.templateId, fields: [{ id: LOYALTY.nameField, value: name }, { id: LOYALTY.phoneField, value: `+218${p9}` }] }),
+    body: JSON.stringify({ templateId: LOYALTY.templateId, fields: [{ id: LOYALTY.nameField, value: name }, { id: LOYALTY.phoneField, value: cp.e164 }] }),
   });
   if (r.status >= 300) return [{ error: `MSTRMND ${r.status}`, detail: r.body?.detail ?? r.body?.message ?? null }, 502];
   const serial = r.body?.serialNumber ?? null;

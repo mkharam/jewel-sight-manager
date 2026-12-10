@@ -26,6 +26,24 @@ export function waPhone(phone: string | null | undefined) {
   return `218${d.slice(-9)}`;
 }
 
+// رقم الزبون لبطاقة MSTRMND بالشكل الدولي. ليبي: 09x xxxxxxx (ولا 2189…). تركي: +90 5xx… ولا 05xxxxxxxxx.
+// غيره: بمفتاح الدولة (+ ولا 00). phone9 = آخر 9 أرقام، هو اللي يربط البطاقة بفواتير أمارسوفت.
+// نفس القاعدة في supabase/functions/mstrmnd-link (cardPhone).
+export function cardPhone(raw: string): { e164: string; phone9: string } | { error: string } {
+  const d = raw.replace(/\D/g, "");
+  const intl = raw.trim().startsWith("+") || d.startsWith("00");
+  let n = intl ? d.replace(/^00/, "") : d;
+  if (!intl && /^05\d{9}$/.test(d)) n = `90${d.slice(1)}`; // تركي بلا +90
+  else if (!intl || n.startsWith("218")) {
+    const local = (intl ? n.slice(3) : d).replace(/^(218|0)/, "");
+    if (!/^9[1-6]\d{7}$/.test(local)) return { error: "الرقم الليبي لازم 09x xxx xxxx. لو أجنبي اكتبه بمفتاح دولته (مثلاً +90 5xx xxx xx xx)" };
+    n = `218${local}`;
+  }
+  if (n.startsWith("90") && !/^905\d{9}$/.test(n)) return { error: "الرقم التركي لازم +90 5xx xxx xx xx (10 أرقام بعد 90)" };
+  if (n.length < 8 || n.length > 15) return { error: "الرقم الأجنبي ناقص ولا زايد" };
+  return { e164: `+${n}`, phone9: n.slice(-9) };
+}
+
 export const WALLET_FN = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/loyalty-wallet`;
 
 // رابط تركيب بطاقة MSTRMND، وأسماء قوائم التواصل (loyalty_contacts.category).
