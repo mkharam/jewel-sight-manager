@@ -3,8 +3,15 @@
 Phone sales («بيع من التلفون») are typed into Amarsoft's «مبيعات المفرق» screen by the shop PC, through the open
 Remote Desktop window, like a person: keys, clicks and the clipboard only. **It never writes Amarsoft's files.**
 
-Install folder on the shop PC: `%LOCALAPPDATA%\AmarsoftTyper\` (copy these files there). Desktop shortcut
-«كاتب الفواتير» runs `amarsoft-typer.ps1` (Windows PowerShell 5.1, nothing to install).
+Install folder on the shop PC: `%LOCALAPPDATA%\AmarsoftTyper\`. Desktop shortcut «كاتب الفواتير» runs
+`amarsoft-typer.ps1` (Windows PowerShell 5.1, nothing else to install); a copy in the Windows Startup folder opens it
+with Windows.
+
+**New branch PC:** copy this folder (or the zip «كاتب الفواتير - تركيب.zip») to the PC, double-click `install.cmd`
+(in the zip: «تركيب كاتب الفواتير.cmd»), pick the branch. It copies the files, writes `config.json` (mode `autotype`),
+makes both shortcuts and starts the typer. Then «دخول» with an app account of that branch (or admin). The PC needs a
+1920×1080 screen and Remote Desktop to Amarsoft full screen on «مبيعات المفرق». Sellers' sales carry their Amarsoft
+code only when `amarsoft_salesmen.profile_id` links their app account (else the PC asks «مين البياع؟»).
 
 ## Files
 
@@ -50,6 +57,14 @@ Install folder on the shop PC: `%LOCALAPPDATA%\AmarsoftTyper\` (copy these files
 - Discard = «إلغاء» → «تجاهل التغييرات» → Yes. The record counter must go back to the last saved number.
 - Safety: every key/click only when Remote Desktop is in front, full screen and not covered at that spot; the
   invoice window must not move; any doubt = stop (and a screenshot goes to `fails\`).
+
+## Status (2026-12-10)
+
+First real sale typed at حي الأندلس (invoice 1301: customer by phone, seller, piece, loyalty discount, cash — all
+checked; the employee saved). Fixed on the way: empty open invoice is cancelled first, new customer card «ضيف» is
+completed with Enter, OCR re-reads before «screen gone». Not done yet: automatic printing (what Amarsoft shows after
+«حفظ» still to be watched), auto-save (`auto`) — keep the employee saving until many clean runs.
+Started from a Claude session, the typer closes when that session restarts: start it from the shortcut.
 
 ## Status (2026-12-08)
 
