@@ -73,7 +73,9 @@ export function LinkStatus() {
         <p className="flex items-center gap-1.5 text-destructive">
           <AlertTriangle className="size-4 shrink-0" />
           {s.auth_error
-            ? "الربط ما قدرش يدخل لـ MSTRMND. ادخل من جديد وحط رمز جديد في السر MSTRMND_REFRESH_TOKEN."
+            ? /401|403|api key/i.test(s.auth_error)
+              ? "مفتاح MSTRMND تبدّل ولا انمسح: حط الجديد في السر MSTRMND_API_KEY."
+              : `آخر دورة للربط طاحت: ${s.auth_error}`
             : "الربط ما اشتغلش من أكثر من نص ساعة."}
         </p>
       )}

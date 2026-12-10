@@ -1,22 +1,29 @@
-// الربط مع MSTRMND (api.digitalwallet.cards) بحساب الماسح «ربط تطبيق مخرّم».
-// الدخول بكلمة السر يطلب reCAPTCHA، فما ندخلوش من هنا: صاحب المحل يدخل مرة بيده لتطبيق الماسح
-// وينسخ refresh_token للسر MSTRMND_REFRESH_TOKEN، وهنا نجددو بـ /auth/refresh (نفس اللي يديره الماسح).
-// الرمز الجديد يتحفظ في جدول mstrmnd_auth لأن MSTRMND ممكن يبدّل رمز التجديد مع كل تجديد.
+/* eslint-disable @typescript-eslint/no-explicit-any -- بيانات MSTRMND بلا أنواع */
+// الربط مع MSTRMND (api.digitalwallet.cards) بمفتاح الـ API (السر MSTRMND_API_KEY، من Settings في MSTRMND).
+// المفتاح ما ينتهيش. قبل كان بدخول الحساب (refresh_token)، والدخول يموت بعد 30 يوم مهما جددناه (وقف 8/12/2026).
+// المفتاح يعرّف البطاقة برقمها التسلسلي (k.id = "349348-640-403"). البرنامج يقعد يعرّفها بـ card_id: الرقم الداخلي
+// القديم لو كانت عندنا قبل المفتاح، وإلا أرقام التسلسلي (cardNum تحت). التسلسلي يتحفظ جنبه (serial).
+// الدخول القديم (accessToken) يقعد بس للطلبات النادرة اللي المفتاح ما يديرهاش: card_fix، align_currency، touch_templates.
 //
-// ?action=ping → يجدد الدخول لو يلزم ويقرا عدد البطاقات بس. ما يكتب شي في MSTRMND.
+// ?action=ping → يقرا القوالب بالمفتاح. ما يكتب شي في MSTRMND.
 // ?action=sync (يطلب x-cron-key) → فواتير أمارسوفت الجديدة اللي فيها رقم زبون عنده بطاقة ولاء: البيع يتزاد
 //   على البطاقة (add-point، نفس الماسح لبطاقة الخصم)، والمرتجع والفاتورة المحذوفة ينقصوا (subtract-point)،
 //   والمرتجع اللي ينحذف يرجع. MSTRMND ما ردّش (5xx) → تتعاود؛ الاتصال طاح وسط الكتابة → نقراو البطاقة قبل ما نعاودو.
 //   الوضع من mstrmnd_sync_settings.mode: dry يسجّل شن كان بيبعت بلا كتابة، live يكتب فعلاً.
 //   وبطاقة الأختام (stamp_template_id): ختم على كل فاتورة بيع (add-stamp)، وينقص لو الفاتورة انحذفت.
-//   وكل نص ساعة ينسخ زبائن MSTRMND وبطاقاتهم (mstrmnd_customers) وعملياتهم (mstrmnd_transactions) لصفحة الولاء.
+//   وكل نص ساعة ينسخ زبائن MSTRMND وبطاقاتهم (mstrmnd_customers) لصفحة الولاء. عمليات الموظفين (mstrmnd_transactions)
+//   توصل بالـ webhook (الدالة mstrmnd-webhook) مش من هنا.
 //   الفاتورة اللي توصل من أمارسوفت تشغّله فوراً (mstrmnd_kick من قاعدة البيانات)، والـ cron كل 10 دقايق احتياط.
 //   قفل (mstrmnd_link_acquire) يمنع تشغيلتين مع بعض، باش ما تتزادش نفس الفاتورة مرتين.
-// ?action=issue → يطلّع بطاقة ولاء للزبون بحساب مدير الفرع (تحت).
+//   ويحط المفتاح في mstrmnd_auth.api_key لدوال قاعدة البيانات اللي تكتب في MSTRMND (مراجعة البطاقات، الأعضاء الجدد).
+// ?action=subscribe (يطلب x-cron-key) → يسجّل اشتراك الـ webhook في MSTRMND (مرة وحدة؛ يبان في Settings → Webhooks).
+// ?action=compare (يطلب x-cron-key) → يقارن النسخة بالمفتاح بالنسخة الحالية، بلا كتابة.
+// ?action=issue → يطلّع بطاقة ولاء للزبون (تحت).
 // ?action=live → يحدّث في النسخة وقتها الزباين اللي تبدّلت بطاقاتهم (لشاشة «بطاقة جديدة»). قراءة بس.
-// card_fix في الإعدادات → يصلّح رقم زبون على بطاقته (طلب مرة وحدة، تحت).
+// card_fix في الإعدادات → يصلّح رقم زبون على بطاقته (طلب مرة وحدة، بالدخول القديم، تحت).
 // ?action=remove → الإدارة تحذف بطاقة (نفس «حذف البطاقة» في لوحة MSTRMND)، وتتسجّل في mstrmnd_card_removals.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { type Tpl, cardNum, compareRows, customerBase, customerRow, phone9, tplFrom } from "../_shared/mstrmnd-cards.ts";
 
 const API = "https://api.digitalwallet.cards";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
@@ -115,7 +122,6 @@ async function api(path: string, token: string, init: RequestInit = {}) {
 
 const list = (b: any) => (Array.isArray(b) ? b : b?.data ?? b?.["hydra:member"] ?? []);
 const attrs = (x: any) => x?.attributes ?? x;
-const phone9 = (p: unknown) => String(p ?? "").replace(/\D/g, "").slice(-9);
 
 // رقم البطاقة بالشكل الدولي: ليبي 09x… → +2189…، تركي +90 5… ولا 05xxxxxxxxx → +905…، غيره بمفتاح الدولة.
 // نفس cardPhone في src/lib/loyalty.ts (فيها التجارب). قبل كان كل رقم يتسجّل +218 وآخر 9 أرقام، فالتركي يطلع غلط.
@@ -137,73 +143,74 @@ function cardPhone(raw: string): { e164: string; phone9: string } | { error: str
 type Candidate = { id: number; branch_code: string; kind: string; invoice_no: string; net_dirhams: number; sold_at: string; phone9: string };
 type Settings = { mode: "dry" | "live"; template_id: number; stamp_template_id: number | null; mirror_at: string | null; align_currency?: boolean; currency_target?: number | null; touch_templates?: number[] | null };
 
-// عدّادات MSTRMND تجي أحياناً {prev, current}.
-const num = (v: any) => Number(v && typeof v === "object" ? v.current : v ?? 0) || 0;
-
-// ملخص البطاقة اللي تحتاجه صفحة «بطاقات الزبائن».
-function cardSummary(k: any, stampsPerReward: number) {
-  const stamps = num(k.countStampsTotal), rewards = num(k.countRewardsTotal);
-  return {
-    template_id: Number(k.userTemplateId), card_id: Number(k.id), status: k.status ?? null,
-    expires: k.cardExpiryDate > 86400 ? k.cardExpiryDate : null,
-    level: k.discountCardLevelName ?? null, discount_pct: k.discountPercentage != null ? Number(k.discountPercentage) : null,
-    to_next: k.toNextLevelOfDiscountCard != null ? Number(k.toNextLevelOfDiscountCard) : null,
-    visits: num(k.countVisits), stamps_total: stamps,
-    stamps_now: stampsPerReward ? Math.max(0, stamps - rewards * stampsPerReward) : null,
-    rewards_unused: num(k.countRewardsTotalUnused), rewards_received: num(k.countRewardsTotalReceived),
-    balance: k.balance != null ? Number(k.balance) : null, last_money_at: k.lastMoneySpentDate > 86400 ? k.lastMoneySpentDate : null,
-    // مجموع شرياته على البطاقة (المستوى منه)، ووقت ما طلّع البطاقة: صفحة الفواتير تعرف منهم مستواه وقت كل فاتورة.
-    // (discountAmount في بطاقة الخصم = مجموع الشريات؛ pointsEarned يجي ديما 0.)
-    purchases: k.discountAmount != null ? num(k.discountAmount) : null,
-    card_created: k.createdAt > 86400 ? Number(k.createdAt) : null,
-  };
+// ── المفتاح ──
+const apiKey = () => Deno.env.get("MSTRMND_API_KEY")?.trim() ?? "";
+async function v2(path: string, init: RequestInit = {}) {
+  const key = apiKey();
+  if (!key) throw new Error("no api key: set MSTRMND_API_KEY");
+  const r = await fetch(`${API}/api/v2${path}`, {
+    ...init,
+    headers: { Accept: "application/json", "X-API-Key": key, ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
+  });
+  const body = await r.json().catch(() => null);
+  return { status: r.status, body };
+}
+const v2err = (r: { status: number; body: any }) => String(r.body?.detail ?? r.body?.message ?? r.body?.title ?? r.status).slice(0, 200);
+// كل صفحات القائمة (customers، cards…).
+async function v2All(path: string) {
+  const out: any[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const r = await v2(`${path}${path.includes("?") ? "&" : "?"}itemsPerPage=1000&page=${page}`);
+    // لو القائمة ما جاتش، نوقفو هنا بدل ما نسجّلو كل الفواتير «بلا زبون» ونخسروها.
+    if (r.status !== 200) throw new Error(`${path.split("?")[0]} ${r.status}`);
+    const rows: any[] = r.body?.data ?? [];
+    out.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return out;
 }
 
-// اسم الزبون ورقمه ووقت تسجيله، نفس الشكل في نسخة mstrmnd_customers.
-function customerBase(c: any) {
-  return {
-    full_name: String(c.fullName ?? [c.firstName, c.surname].filter(Boolean).join(" ")).trim() || null,
-    phone9: phone9(c.phone) || null,
-    created_at: c.createdAt ? new Date(Number.isFinite(Number(c.createdAt)) ? Number(c.createdAt) * 1000 : c.createdAt).toISOString() : null,
-  };
-}
-
-// قالب بطاقة الأختام وكم ختم للهدية (يلزم لـ stamps_now)، محفوظ عشر دقايق.
-let stampCache: { tpl: number | null; n: number; at: number } | null = null;
-async function stampInfo(token: string) {
-  if (stampCache && Date.now() - stampCache.at < 10 * 60_000) return stampCache;
+// مستويات بطاقة الخصم (اسم المستوى ونسبته ومن كم يبدا) وكم ختم للهدية، من القوالب. محفوظة عشر دقايق.
+let tplCache: Tpl | null = null;
+async function templates(): Promise<Tpl> {
+  if (tplCache && Date.now() - tplCache.at < 10 * 60_000) return tplCache;
   const { data: s } = await db.from("mstrmnd_sync_settings").select("template_id, stamp_template_id").eq("id", 1).single();
-  const n = Number((await api(`/user_templates/${s?.stamp_template_id ?? s?.template_id}`, token)).body?.stampsNumber ?? 0) || 0;
-  stampCache = { tpl: s?.stamp_template_id ?? null, n, at: Date.now() };
-  return stampCache;
+  const d = await v2(`/templates/${s?.template_id}`);
+  if (d.status !== 200) throw new Error(`template ${d.status}`);
+  const st = s?.stamp_template_id ? await v2(`/templates/${s.stamp_template_id}`) : null;
+  tplCache = tplFrom(d.body?.data, st?.body?.data, s?.stamp_template_id ?? null);
+  return tplCache;
+}
+
+// بطاقات كل زبون في النسخة الحالية (للرقم الداخلي القديم وللحاجات اللي القائمة ما ترجعهاش).
+async function prevCards(ids?: string[]) {
+  const q = db.from("mstrmnd_customers").select("id, cards");
+  const { data } = ids ? await q.in("id", ids) : await q;
+  return new Map<string, any[]>((data ?? []).map((m: any) => [m.id, m.cards ?? []]));
+}
+
+// البطاقة وحدها (فيها الزيارات والهدايا اللي القائمة ما ترجعهاش)؛ لو ما جاتش نقعدو بنسخة القائمة.
+async function cardDetail(k: any) {
+  const r = await v2(`/cards/${encodeURIComponent(k.id)}`).catch(() => null);
+  return r?.status === 200 && r.body?.data ? r.body.data : k;
 }
 
 // البطاقات اللي الإدارة حذفتها: لو MSTRMND لسه يرجّعها في القائمة، ما تتنسخش وما تنكتبلهاش نقاط.
-let removedCache: { ids: Set<number>; at: number } | null = null;
+let removedCache: { ids: Set<number | string>; at: number } | null = null;
 async function removedCards() {
   if (removedCache && Date.now() - removedCache.at < 60_000) return removedCache.ids;
-  const { data } = await db.from("mstrmnd_card_removals").select("card_id").eq("ok", true);
-  removedCache = { ids: new Set((data ?? []).map((x: any) => Number(x.card_id))), at: Date.now() };
+  const { data } = await db.from("mstrmnd_card_removals").select("card_id, serial").eq("ok", true);
+  removedCache = { ids: new Set((data ?? []).flatMap((x: any) => (x.serial ? [Number(x.card_id), String(x.serial)] : [Number(x.card_id)]))), at: Date.now() };
   return removedCache.ids;
 }
 
-// يحدّث زبون واحد في النسخة توا (بدل ما يستنى نسخة النص ساعة). known: بطاقاته لو جبناها من قبل.
-async function mirrorOne(customerId: string, token: string, known?: any[]) {
-  const c = await api(`/customers/${customerId}`, token);
-  if (c.status !== 200 || !c.body) throw new Error(`customer ${c.status}`);
-  let ks = known;
-  if (!ks) {
-    const r = await api(`/customers/${customerId}/cards`, token);
-    if (r.status !== 200) throw new Error(`cards ${r.status}`);
-    ks = list(r.body).map(attrs);
-  }
-  const st = await stampInfo(token);
-  const gone = await removedCards();
-  const row = {
-    id: customerId, ...customerBase(attrs(c.body)),
-    cards: ks.filter((k: any) => !gone.has(Number(k.id))).map((k: any) => cardSummary(k, Number(k.userTemplateId) === st.tpl ? st.n : 0)),
-    synced_at: new Date().toISOString(),
-  };
+// يحدّث زبون واحد في النسخة توا (بدل ما يستنى نسخة النص ساعة)، وكل بطاقة يقراها وحدها (فيها الزيارات).
+async function mirrorOne(customerId: string) {
+  const c = await v2(`/customers/${encodeURIComponent(customerId)}`);
+  if (c.status !== 200 || !c.body?.data) throw new Error(`customer ${c.status}`);
+  const ks = [];
+  for (const k of await v2All(`/cards?customerId=${encodeURIComponent(customerId)}`)) ks.push(await cardDetail(k));
+  const row = customerRow(c.body.data, ks, await templates(), (await prevCards([customerId])).get(customerId), await removedCards());
   const { error } = await db.from("mstrmnd_customers").upsert(row);
   if (error) throw new Error(`mirror: ${error.message}`);
   return row;
@@ -211,79 +218,64 @@ async function mirrorOne(customerId: string, token: string, known?: any[]) {
 
 async function sync(s: Settings) {
   const { mode } = s;
-  const { token } = await accessToken();
-
-  // زبائن MSTRMND برقم الهاتف (آخر 9 أرقام)، وبطاقاتهم نجيبوها وقت نحتاجوها بس.
-  const people: any[] = [];
-  const customers = new Map<string, string>();
-  for (let page = 1; page < 20; page++) {
-    const r = await api(`/customers?itemsPerPage=500&page=${page}`, token);
-    // لو القائمة ما جاتش، نوقفو هنا بدل ما نسجّلو كل الفواتير «بلا زبون» ونخسروها.
-    if (r.status !== 200) throw new Error(`customers ${r.status}`);
-    const rows = list(r.body).map((c: any) => ({ ...attrs(c), _id: String(c.id ?? attrs(c).id) }));
-    people.push(...rows);
-    for (const c of rows) if (phone9(c.phone).length === 9) customers.set(phone9(c.phone), c._id);
-    if (rows.length < 500) break;
-  }
-  const cardsOf = new Map<string, any[]>();
+  const t = await templates();
   const gone = await removedCards();
-  async function cards(customerId: string) {
-    if (!cardsOf.has(customerId)) {
-      const r = await api(`/customers/${customerId}/cards`, token);
-      if (r.status !== 200) throw new Error(`cards ${r.status}`);
-      cardsOf.set(customerId, list(r.body).map(attrs).filter((k: any) => !gone.has(Number(k.id))));
+
+  // زبائن MSTRMND برقم الهاتف (آخر 9 أرقام)، وكل البطاقات في طلب واحد مقسومة على الزباين.
+  const people = (await v2All("/customers")).map((c: any) => ({ ...c, _id: String(c.id) }));
+  const customers = new Map<string, string>();
+  for (const c of people) if (phone9(c.phone).length === 9) customers.set(phone9(c.phone), c._id);
+  const prev = await prevCards();
+  const cardsOf = new Map<string, any[]>();
+  const load = async () => {
+    cardsOf.clear();
+    for (const k of await v2All("/cards")) {
+      const cid = String(k.customerId);
+      const num = cardNum(k, prev.get(cid));
+      if (gone.has(num) || gone.has(String(k.id))) continue;
+      cardsOf.set(cid, [...(cardsOf.get(cid) ?? []), { ...k, _num: num }]);
     }
-    return cardsOf.get(customerId)!;
-  }
-  const cardFor = async (customerId: string, templateId: number) =>
-    (await cards(customerId)).find((k: any) => Number(k.userTemplateId) === templateId) ?? null;
+  };
+  await load();
+  const cards = (customerId: string) => cardsOf.get(customerId) ?? [];
+  const cardFor = (customerId: string, templateId: number) => cards(customerId).find((k: any) => Number(k.templateId) === templateId) ?? null;
+  // البطاقة برقمها في البرنامج (للفواتير اللي تبعتت قبل): عند نفس الزبون، ولا في الكل لو الزبون مش معروف.
+  const serialOf = (customerId: string | null, num: number) => {
+    const pool = customerId ? cards(customerId) : [...cardsOf.values()].flat();
+    return pool.find((k: any) => k._num === Number(num))?.id ?? null;
+  };
 
   // كتابة في MSTRMND: نقاط بطاقة الخصم (قيمة الفاتورة) أو ختم بطاقة الأختام.
   //   transient: MSTRMND ما ردّش (5xx/429)، ولا الاتصال طاح وتأكدنا من البطاقة إنها ما وصلتش → تتعاود في الدورة الجاية.
   //   unsure: الاتصال طاح وما قدرناش نتأكدو → ما نعاودوهاش (ممكن وصلت وتتزاد مرتين)، وتبان في الصفحة باش يتأكدو.
+  // المفتاح يكتب باسم الحساب كله (مش مدير الفرع)؛ فرع الفاتورة محفوظ عندنا في mstrmnd_sync وتقارير الفروع تاخذه منها.
   type Wrote = { status: number | null; ok: boolean; err: string | null; transient?: boolean; unsure?: boolean };
-  // حساب مدير الفرع للكتابة؛ لو ما عندهش سر ولا تجديده فشل، نكتبو بالحساب الرئيسي باش الربط ما يوقفش.
-  const branchTokens = new Map<string, string | null>();
-  async function tokenFor(branch: string) {
-    if (!branchTokens.has(branch)) {
-      branchTokens.set(branch, await accessToken(branch, true).then((t) => t?.token ?? null).catch(() => null));
-    }
-    return branchTokens.get(branch) ?? token;
-  }
-
-  async function write(branch: string, customerId: string | null, cardId: number, kind: "point" | "stamp", action: "add" | "subtract",
+  async function write(serial: string | null, kind: "point" | "stamp", action: "add" | "subtract",
                        amount: number, comment: string, purchase: number | null): Promise<Wrote> {
     if (mode === "dry") return { status: null, ok: true, err: null };
-    const writeToken = await tokenFor(branch);
+    if (!serial) return { status: null, ok: false, err: "البطاقة مش موجودة في MSTRMND (انحذفت؟)" };
+    const path = `/cards/${encodeURIComponent(serial)}`;
     const body = kind === "point"
-      ? { sourceType: 1, points: amount, comment, purchaseSum: action === "add" ? purchase : null }
-      : { sourceType: 1, stamps: amount, comment, purchaseSum: action === "add" ? purchase : null };
+      ? { points: amount, comment, purchaseSum: action === "add" ? purchase : null }
+      : { stamps: amount, comment, purchaseSum: action === "add" ? purchase : null };
     // أرقام البطاقة قبل الكتابة: لو الاتصال طاح وسطها، نقارنوها بعدها ونعرفو هل MSTRMND خداها.
     const mark = async () => {
-      const k = customerId ? (await cards(customerId)).find((x: any) => Number(x.id) === cardId) : null;
+      const r = await v2(path);
+      const k = r.status === 200 ? r.body?.data : null;
+      if (!k) return null;
+      const b = k.balance ?? {};
       // add-point/subtract-point يبدّلو discountAmount (مجموع الشريات)؛ أي رقم تبدّل = وصلت.
-      return k ? (kind === "point"
-        ? `${num(k.discountAmount)}/${num(k.countVisits)}/${k.lastMoneySpentDate ?? ""}`
-        : `${num(k.countStampsTotal)}/${num(k.countRewardsTotal)}/${num(k.countRewardsTotalUnused)}`) : null;
+      return kind === "point" ? `${b.discountAmount}/${k.countVisits}` : `${b.numberStampsTotal}/${b.numberRewardsUnused}/${b.stampsBeforeReward}`;
     };
     const before = await mark().catch(() => null);
     try {
-      let r = await api(`/cards/${cardId}/${action}-${kind}`, writeToken, { method: "POST", body: JSON.stringify(body) });
-      // المدير ما عندهش صلاحية (401/403): الطلب ما تنفّذش، نعاودوه بالحساب الرئيسي.
-      if ((r.status === 401 || r.status === 403) && writeToken !== token) {
-        branchTokens.set(branch, null);
-        r = await api(`/cards/${cardId}/${action}-${kind}`, token, { method: "POST", body: JSON.stringify(body) });
-      }
+      const r = await v2(`${path}/${action}-${kind}`, { method: "POST", body: JSON.stringify(body) });
       const ok = r.status >= 200 && r.status < 300;
-      return {
-        status: r.status, ok, err: ok ? null : String(r.body?.detail ?? r.body?.message ?? r.status).slice(0, 200),
-        transient: r.status >= 500 || r.status === 429,
-      };
+      return { status: r.status, ok, err: ok ? null : v2err(r), transient: r.status >= 500 || r.status === 429 };
     } catch (e) {
       const msg = String((e as Error).message).slice(0, 120);
       if (before != null) {
         try {
-          cardsOf.delete(customerId!);
           const after = await mark();
           if (after != null) return after !== before ? { status: null, ok: true, err: null } : { status: null, ok: false, err: msg, transient: true };
         } catch { /* ما قدرناش نقراو البطاقة */ }
@@ -313,19 +305,19 @@ async function sync(s: Settings) {
       const amount = p.kind === "point" ? ld : 1;
       const row: Record<string, unknown> = { invoice_id: inv.id, mode, template_id: p.templateId, action, amount_ld: p.kind === "point" ? ld : 1, updated_at: now() };
       const customerId = customers.get(inv.phone9);
-      const card = customerId ? await cardFor(customerId, p.templateId) : null;
+      const card = customerId ? cardFor(customerId, p.templateId) : null;
       if (!ld) Object.assign(row, { status: "skipped", reason: "zero_amount" });
       else if (p.kind === "stamp" && isReturn) Object.assign(row, { status: "skipped", reason: "return_no_stamp" });
       else if (!customerId) Object.assign(row, { status: "skipped", reason: "no_mstrmnd_customer" });
       else if (!card) Object.assign(row, { status: "skipped", reason: p.kind === "point" ? "no_loyalty_card" : "no_stamp_card", mstrmnd_customer_id: customerId });
       else {
-        const w = await write(inv.branch_code, customerId, Number(card.id), p.kind, action, amount, `أمارسوفت ${inv.branch_code}-${inv.invoice_no}`, ld);
+        const w = await write(String(card.id), p.kind, action, amount, `أمارسوفت ${inv.branch_code}-${inv.invoice_no}`, ld);
         // MSTRMND ما ردّش: ما نسجّلوش حاجة، فالفاتورة تتعاود في الدورة الجاية.
         if (w.transient) { bump(`${p.kind}_retry`); continue; }
         // البطاقة تبدّلت: النسخة اللي تحت تقرا الأرقام الجديدة بدل اللي قبل الإرسال.
-        if (w.ok && mode === "live") { cardsOf.delete(customerId); touched.add(customerId); }
+        if (w.ok && mode === "live") touched.add(customerId);
         Object.assign(row, {
-          mstrmnd_customer_id: customerId, card_id: Number(card.id), http_status: w.status,
+          mstrmnd_customer_id: customerId, card_id: card._num, card_serial: String(card.id), http_status: w.status,
           status: mode === "dry" ? "would_send" : w.ok ? "sent" : "error", reason: w.err,
         });
       }
@@ -342,10 +334,10 @@ async function sync(s: Settings) {
   }[]) {
     const kind = r.template_id === s.stamp_template_id ? "stamp" : "point";
     const undo = r.action === "subtract" ? "add" : "subtract";
-    const w = await write(r.branch_code, r.mstrmnd_customer_id, r.card_id, kind, undo, r.amount_ld,
+    const w = await write(serialOf(r.mstrmnd_customer_id, r.card_id), kind, undo, r.amount_ld,
       `حذف ${r.action === "subtract" ? "مرتجع" : "فاتورة"} أمارسوفت ${r.branch_code}-${r.invoice_no}`, undo === "add" ? r.amount_ld : null);
     if (w.transient) { bump(`${kind}_reverse_retry`); continue; }   // يقعد sent ويتعاود
-    if (w.ok && mode === "live") { cardsOf.clear(); wroteAll = true; }
+    if (w.ok && mode === "live") wroteAll = true;
     // ما تأكدناش إنها تنقصت: ما نعاودوهاش (ممكن تنقص مرتين)، وتبان «error» باش يشوفو البطاقة.
     const status = mode === "dry" ? "would_reverse" : w.ok ? "reversed" : w.unsure ? "error" : "sent";
     await db.from("mstrmnd_sync").update({ status, reason: w.err, http_status: w.status, updated_at: now() })
@@ -362,11 +354,11 @@ async function sync(s: Settings) {
   }[]) {
     if (mode !== "live") break;
     const delta = (r.ld_now - r.amount_ld) * (r.action === "subtract" ? -1 : 1);
-    const w = await write(r.branch_code, r.mstrmnd_customer_id, r.card_id, "point", delta > 0 ? "add" : "subtract", Math.abs(delta),
+    const w = await write(serialOf(r.mstrmnd_customer_id, r.card_id), "point", delta > 0 ? "add" : "subtract", Math.abs(delta),
       `تعديل فاتورة أمارسوفت ${r.branch_code}-${r.invoice_no}`, delta > 0 ? Math.abs(delta) : null);
     // ما تأكدناش: نسجّلو المبلغ الجديد باش الفرق ما يتزادش مرتين، والسبب يقول يشوفو البطاقة.
     if (w.ok || w.unsure) {
-      cardsOf.clear(); wroteAll = true;
+      wroteAll = true;
       await db.from("mstrmnd_sync").update({
         amount_ld: r.ld_now, reason: w.unsure ? w.err : `تعدّلت: كانت ${r.amount_ld}`, http_status: w.status, updated_at: now(),
       }).eq("invoice_id", r.invoice_id).eq("mode", mode).eq("template_id", r.template_id);
@@ -374,45 +366,28 @@ async function sync(s: Settings) {
     bump(w.ok ? "point_adjusted" : w.unsure ? "point_adjust_unsure" : "point_adjust_error");
   }
 
-  // 3) نسخة زبائن MSTRMND وبطاقاتهم للصفحة: الكل كل نص ساعة، واللي تبدّلت بطاقاتهم توا في نفس اللحظة.
-  const tplStamps = async () => Number((await api(`/user_templates/${s.stamp_template_id ?? s.template_id}`, token)).body?.stampsNumber ?? 0) || 0;
-  const mirrorRow = async (c: any, stampsPerReward: number) => ({
-    id: c._id, ...customerBase(c),
-    cards: (await cards(c._id)).map((k: any) => cardSummary(k, Number(k.userTemplateId) === s.stamp_template_id ? stampsPerReward : 0)),
-    synced_at: now(),
-  });
-  let mirrored: boolean | "touched" = false;
-  if (!wroteAll && touched.size && !(!s.mirror_at || Date.now() - new Date(s.mirror_at).getTime() > 30 * 60_000)) {
-    const spr = await tplStamps();
-    const rows = [];
-    for (const c of people) if (touched.has(c._id)) rows.push(await mirrorRow(c, spr));
-    if (rows.length) await db.from("mstrmnd_customers").upsert(rows);
-    mirrored = "touched";
-  } else if (wroteAll || touched.size || !s.mirror_at || Date.now() - new Date(s.mirror_at).getTime() > 30 * 60_000) {
-    const spr = await tplStamps();
-    const rows = [];
-    for (const c of people) rows.push(await mirrorRow(c, spr));
+  // 3) نسخة زبائن MSTRMND وبطاقاتهم للصفحة: الكل كل نص ساعة (من القائمة)، واللي تبدّلت بطاقاتهم توا (كل بطاقة وحدها):
+  //    اللي بعتنالهم شرية، واللي وصلنا عليهم حدث من MSTRMND (مسح، ختم، تركيب) في آخر ربع ساعة.
+  const due = wroteAll || !s.mirror_at || Date.now() - new Date(s.mirror_at).getTime() > 30 * 60_000;
+  const { data: ev } = await db.from("mstrmnd_events").select("customer_id")
+    .gt("received_at", new Date(Date.now() - 15 * 60_000).toISOString()).not("customer_id", "is", null);
+  for (const e of ev ?? []) touched.add(String(e.customer_id));
+  let mirrored: boolean | number = false;
+  if (due) {
+    if (wroteAll || touched.size) await load();
+    const rows = people.map((c: any) => customerRow(c, cards(c._id), t, prev.get(c._id), gone));
     if (rows.length) {
-      await db.from("mstrmnd_customers").upsert(rows);
+      const { error } = await db.from("mstrmnd_customers").upsert(rows);
+      if (error) throw new Error(`mirror: ${error.message}`);
       await db.from("mstrmnd_customers").delete().not("id", "in", `(${rows.map((r) => `"${r.id}"`).join(",")})`);
-    }
-    // عمليات MSTRMND (المسح بالفرع، التركيب، الأختام...) لتقرير الفروع. وقت MSTRMND بتوقيت طرابلس (+02:00).
-    for (let page = 1; page <= 5; page++) {
-      const t = await api(`/transactions?itemsPerPage=1000&page=${page}`, token);
-      if (t.status !== 200) break;
-      const txs = list(t.body).map(attrs).filter((x: any) => x?.id).map((x: any) => ({
-        id: Number(x.id), customer_id: x.customerId ?? null, template_id: x.templateId != null ? Number(x.templateId) : null,
-        operation: String(x.operationName ?? "").trim(), amount: x.amount !== "" && x.amount != null ? Number(x.amount) : null,
-        purchase_sum: x.purchaseSum != null ? Number(x.purchaseSum) / 1000 : null, location: String(x.location ?? "").trim() || null,
-        manager: String(x.managerName ?? "").trim() || null, device: x.device || null, utm: x.utmSource || null,
-        reversed: Boolean(x.reversed), created_at: x.createdAt ? new Date(String(x.createdAt).replace(" ", "T") + "+02:00").toISOString() : null,
-      }));
-      if (txs.length) await db.from("mstrmnd_transactions").upsert(txs);
-      if (txs.length < 1000) break;
     }
     await db.from("mstrmnd_sync_settings").update({ mirror_at: now() }).eq("id", 1);
     mirrored = true;
   }
+  // القائمة ما فيهاش الزيارات والهدايا المستلمة: اللي تبدّلوا نقراو بطاقاتهم وحدها (20 على الأكثر في الدورة).
+  let n = 0;
+  for (const id of [...touched].slice(0, 20)) if (await mirrorOne(id).then(() => true, () => false)) n++;
+  if (!due) mirrored = n;
   return { mode, customers: customers.size, mirrored, ...counts };
 }
 
@@ -530,7 +505,7 @@ async function fixCard(f: { serial: string; phone: string; expect9: string; writ
   const after = await api(`/customers/${custRef}`, token);
   out.after = attrs(after.body)?.phone ?? null;
   if (phone9(out.after) === cp.phone9) {
-    await mirrorOne(String(custRef), token).catch((e) => { out.mirror = String((e as Error).message); });
+    await mirrorOne(String(custRef)).catch((e) => { out.mirror = String((e as Error).message); });
     background(upgradeNow([String(custRef)]));
     out.ok = true;
   }
@@ -543,10 +518,9 @@ async function fixCard(f: { serial: string; phone: string; expect9: string; writ
 async function upgradeNow(ids: string[]) {
   const { data: n, error } = await db.rpc("mstrmnd_backfill_new_members");
   if (error || !n) return;
-  const { token } = await accessToken();
   for (const wait of [3_000, 5_000, 10_000]) {
     await new Promise((r) => setTimeout(r, wait));
-    for (const id of ids) await mirrorOne(id, token).catch(() => undefined);
+    for (const id of ids) await mirrorOne(id).catch(() => undefined);
   }
 }
 const background = (p: Promise<unknown>) => {
@@ -554,9 +528,10 @@ const background = (p: Promise<unknown>) => {
   try { (globalThis as any).EdgeRuntime?.waitUntil?.(run); } catch { /* يكمّل عادي */ }
 };
 
-// ?action=issue (POST {branch, name, phone}، بدخول الموظف): يطلّع بطاقة الولاء بحساب مدير الفرع باش تتسجّل في MSTRMND بفرعه،
-// ويرجّع رابط التركيب (getpass) للـ QR. الرقم اللي عنده بطاقة: MSTRMND يرجّع نفس البطاقة بلا تكرار.
-// branch فاضي = «من الإدارة» (للي يشوف كل الفروع بس): بالحساب الرئيسي وبلا فرع، فما تنحسبش لحتى فرع في البطاقات اللي طلّعها.
+// ?action=issue (POST {branch, name, phone}، بدخول الموظف): يطلّع بطاقة الولاء بالمفتاح ويرجّع رابط التركيب للـ QR.
+// الزبون يتلقى برقمه (ولا يتزاد في MSTRMND لو جديد)؛ لو عنده بطاقة ولاء، نرجّعو نفسها بلا تكرار.
+// الفرع يتسجّل عندنا (mstrmnd_issued_cards) وتقارير الفروع تاخذه منها — المفتاح ما يكتبش باسم مدير الفرع.
+// branch فاضي = «من الإدارة» (للي يشوف كل الفروع بس): بلا فرع، فما تنحسبش لحتى فرع في البطاقات اللي طلّعها.
 const LOYALTY = { templateId: 908119, nameField: 4027964, phoneField: 4027965 };
 async function issue(req: Request): Promise<[unknown, number?]> {
   if (req.method !== "POST") return [{ error: "POST only" }, 405];
@@ -576,39 +551,42 @@ async function issue(req: Request): Promise<[unknown, number?]> {
     return [{ error: office ? "«من الإدارة» للمشرفين والإدارة بس" : "الفرع مش متاحلك" }, 403];
   }
 
-  const { data: before } = await db.from("mstrmnd_customers").select("id").eq("phone9", p9).limit(1);
-  const mgr = office ? null : await accessToken(branch, true).catch(() => null);
-  const token = mgr?.token ?? (await accessToken()).token;
-  const r = await api("/cards/issue", token, {
-    method: "POST",
-    body: JSON.stringify({ templateId: LOYALTY.templateId, fields: [{ id: LOYALTY.nameField, value: name }, { id: LOYALTY.phoneField, value: cp.e164 }] }),
-  });
-  if (r.status >= 300) return [{ error: `MSTRMND ${r.status}`, detail: r.body?.detail ?? r.body?.message ?? null }, 502];
-  const serial = r.body?.serialNumber ?? null;
+  // الزبون: برقمه في MSTRMND (يرجّع الأرقام بلا +، فندوّرو بالشكلين)، ولا من النسخة، ولا نزيدوه برقمه الدولي (+218…).
+  const { data: mirrored } = await db.from("mstrmnd_customers").select("id").eq("phone9", p9).limit(1);
+  let customerId: string | null = mirrored?.[0]?.id ?? null;
+  for (const q of [cp.e164.slice(1), cp.e164]) {
+    if (customerId) break;
+    const found = await v2(`/customers?phone=${encodeURIComponent(q)}&itemsPerPage=5`);
+    customerId = ((found.body?.data ?? []) as any[]).find((c) => phone9(c.phone) === p9)?.id ?? null;
+  }
+  if (!customerId) {
+    const c = await v2("/customers", { method: "POST", body: JSON.stringify({ firstName: name, phone: cp.e164 }) });
+    if (c.status >= 300 || !c.body?.data?.id) return [{ error: `MSTRMND ${c.status}`, detail: v2err(c) }, 502];
+    customerId = String(c.body.data.id);
+  }
+  const has = await v2(`/cards?customerId=${encodeURIComponent(customerId)}&templateId=${LOYALTY.templateId}&itemsPerPage=5`);
+  let card: any = ((has.body?.data ?? []) as any[])[0] ?? null;
+  const existed = !!card;
+  if (!card) {
+    const r = await v2("/cards", {
+      method: "POST",
+      body: JSON.stringify({
+        templateId: LOYALTY.templateId, customerId,
+        customFields: [{ id: LOYALTY.nameField, value: name }, { id: LOYALTY.phoneField, value: cp.e164 }],
+      }),
+    });
+    if (r.status >= 300 || !r.body?.data?.id) return [{ error: `MSTRMND ${r.status}`, detail: v2err(r) }, 502];
+    card = r.body.data;
+  }
+  const serial = String(card.id);
   await db.from("mstrmnd_issued_cards").insert({
-    branch_code: office ? null : branch, phone9: p9, full_name: name, serial, existed: !!before?.length, issued_by: u.user.id, via_manager: !!mgr,
+    branch_code: office ? null : branch, phone9: p9, full_name: name, serial, existed, issued_by: u.user.id, via_manager: false,
   });
-
-  // رابط التركيب: نلقاو الزبون برقمه ونجيبو cardholderHash لبطاقة الولاء.
-  let url: string | null = null;
-  const main = (await accessToken()).token;
-  let customerId: string | null = before?.[0]?.id ?? null;
-  for (let page = 1; !customerId && page < 20; page++) {
-    const c = await api(`/customers?itemsPerPage=500&page=${page}`, main);
-    const rows = list(c.body).map((x: any) => ({ ...attrs(x), _id: String(x.id ?? attrs(x).id) }));
-    customerId = rows.find((x: any) => phone9(x.phone) === p9)?._id ?? null;
-    if (rows.length < 500) break;
-  }
-  if (customerId) {
-    const r = await api(`/customers/${customerId}/cards`, main);
-    const ks = r.status === 200 ? list(r.body).map(attrs) : [];
-    const k = ks.find((x: any) => Number(x.userTemplateId) === LOYALTY.templateId);
-    if (k?.templateHash && k?.cardholderHash) url = `https://app.mstrmnd.agency/getpass/${k.templateHash}/${k.cardholderHash}`;
-    // البطاقة تبان في البرنامج وقتها (بطاقات Wallet، الزبائن...) بدل ما تستنى نسخة النص ساعة.
-    if (r.status === 200) await mirrorOne(customerId, main, ks).catch(() => undefined);
-    background(upgradeNow([customerId]));
-  }
-  return [{ ok: true, serial, existed: !!before?.length, via_manager: !!mgr, office, url, customer_id: customerId }];
+  const url = card.installLink ?? card.directInstallLink?.universal ?? null;
+  // البطاقة تبان في البرنامج وقتها (بطاقات Wallet، الزبائن...) بدل ما تستنى نسخة النص ساعة.
+  await mirrorOne(customerId).catch(() => undefined);
+  background(upgradeNow([customerId]));
+  return [{ ok: true, serial, existed, via_manager: false, office, url, customer_id: customerId }];
 }
 
 // ?action=live (بدخول الموظف): «بطاقة جديدة» تناديه كل كم ثانية. يجيب قائمة زبائن MSTRMND (فيها حالة كل بطاقة)
@@ -627,26 +605,21 @@ async function live(req: Request): Promise<[unknown, number?]> {
     .eq("id", 1).or(`live_at.is.null,live_at.lt.${cutoff}`).select("id");
   if (!claimed?.length) return [{ ok: true, skipped: true }];
 
-  const { token } = await accessToken();
-  const people: any[] = [];
-  for (let page = 1; page < 20; page++) {
-    const r = await api(`/customers?itemsPerPage=500&page=${page}`, token);
-    if (r.status !== 200) throw new Error(`customers ${r.status}`);
-    const rows = list(r.body);
-    people.push(...rows);
-    if (rows.length < 500) break;
-  }
-  const sig = (xs: { id: unknown; status: unknown }[]) => xs.map((k) => `${k.id}:${k.status}`).sort().join(",");
+  // كل البطاقات (صفحتين تقريباً) مقسومة على الزباين، ونقارنو حالة كل بطاقة بالنسخة.
+  const all = await v2All("/cards");
+  const byCustomer = new Map<string, any[]>();
+  for (const k of all) byCustomer.set(String(k.customerId), [...(byCustomer.get(String(k.customerId)) ?? []), k]);
+  const sig = (xs: { t: unknown; status: unknown }[]) => xs.map((k) => `${k.t}:${k.status}`).sort().join(",");
   const { data: mirror } = await db.from("mstrmnd_customers").select("id, cards");
-  const have = new Map((mirror ?? []).map((m: any) => [m.id, sig((m.cards ?? []).map((k: any) => ({ id: k.card_id, status: k.status })))]));
+  const have = new Map((mirror ?? []).map((m: any) => [m.id, sig((m.cards ?? []).map((k: any) => ({ t: k.template_id, status: k.status })))]));
   const gone = await removedCards();
-  const changed = people
-    .map((c: any) => ({ id: String(c.id ?? attrs(c).id), cards: (attrs(c).cards ?? []).filter((k: any) => !gone.has(Number(k.id))) }))
-    .filter((c) => have.get(c.id) !== sig(c.cards.map((k: any) => ({ id: k.id, status: k.status }))))
+  const changed = [...byCustomer.entries()]
+    .map(([id, ks]) => ({ id, cards: ks.filter((k: any) => !gone.has(String(k.id))) }))
+    .filter((c) => have.get(c.id) !== sig(c.cards.map((k: any) => ({ t: k.templateId, status: k.status }))))
     .slice(0, 15);
   let updated = 0;
   for (const c of changed) {
-    if (await mirrorOne(c.id, token).then(() => true, () => false)) updated++;
+    if (await mirrorOne(c.id).then(() => true, () => false)) updated++;
   }
   // زبون جديد (طلّع البطاقة بروحه بالـ QR): شرياته القديمة تنضاف لبطاقته توا، باش ياخذ مستواه من أول شرية.
   if (changed.length) {
@@ -655,11 +628,11 @@ async function live(req: Request): Promise<[unknown, number?]> {
     const fresh = changed.filter((c) => !seen.has(c.id)).map((c) => c.id);
     if (fresh.length) background(upgradeNow(fresh));
   }
-  return [{ ok: true, customers: people.length, updated }];
+  return [{ ok: true, customers: byCustomer.size, updated }];
 }
 
 // ?action=remove (POST {card_id, reason}، الإدارة بس): يحذف البطاقة من MSTRMND — نفس زر «حذف البطاقة» في لوحتهم
-// (POST /cards/{id}/remove): تروح من تليفون الزبون ومن البرنامج، ونقاطها وأختامها معاها. يتسجّل مين حذفها وشن كان عليها.
+// (DELETE /api/v2/cards/{serial}): تروح من تليفون الزبون ومن البرنامج، ونقاطها وأختامها معاها. يتسجّل مين حذفها وشن كان عليها.
 // بطاقة الولاء: لو الزبون طلّع بطاقة جديدة بعدها، شرياته القديمة تنضاف ليها من أول (mstrmnd_backfill_new_members).
 async function removeCard(req: Request): Promise<[unknown, number?]> {
   if (req.method !== "POST") return [{ error: "POST only" }, 405];
@@ -679,25 +652,61 @@ async function removeCard(req: Request): Promise<[unknown, number?]> {
   const c: any = owners?.[0];
   if (!c) return [{ error: "البطاقة مش موجودة في البرنامج" }, 404];
   const k = (c.cards ?? []).find((x: any) => Number(x.card_id) === cardId);
-  const { token } = await accessToken();
+  // رقمها التسلسلي من النسخة؛ النسخة القديمة (قبل المفتاح) ما فيهاش: نلقوها في بطاقات الزبون بالقالب.
+  let serial: string | null = k?.serial ?? null;
+  if (!serial) {
+    const r = await v2(`/cards?customerId=${encodeURIComponent(c.id)}&templateId=${Number(k?.template_id)}&itemsPerPage=5`);
+    serial = ((r.body?.data ?? []) as any[])[0]?.id ?? null;
+  }
   // البطاقة مش في MSTRMND (انحذفت من لوحتهم ولا ما وصلتش): ما فيش شي نحذفوه غادي — تنشال من البرنامج بس.
-  const found = await api(`/cards/${cardId}`, token);
+  const found = serial ? await v2(`/cards/${encodeURIComponent(serial)}`) : { status: 404, body: null };
   const missing = found.status === 404 || found.status === 410;
-  const r = missing ? found : await api(`/cards/${cardId}/remove`, token, { method: "POST" });
+  const r = missing ? found : await v2(`/cards/${encodeURIComponent(serial!)}`, { method: "DELETE" });
   const ok = missing || (r.status >= 200 && r.status < 300);
   await db.from("mstrmnd_card_removals").insert({
-    card_id: cardId, customer_id: c.id, template_id: k?.template_id ?? null, full_name: c.full_name, phone9: c.phone9,
+    card_id: cardId, serial, customer_id: c.id, template_id: k?.template_id ?? null, full_name: c.full_name, phone9: c.phone9,
     level: k?.level ?? null, purchases: k?.purchases ?? null, stamps: k?.stamps_now ?? null,
     reason: missing ? [reason, "ما كانتش في MSTRMND"].filter(Boolean).join(" — ") : reason, removed_by: u.user.id,
     http_status: r.status, ok,
   });
-  if (!ok) return [{ error: `MSTRMND ${r.status}`, detail: r.body?.detail ?? r.body?.message ?? null }, 502];
+  if (!ok) return [{ error: `MSTRMND ${r.status}`, detail: v2err(r) }, 502];
   removedCache = null;
-  // تنشال من النسخة وقتها (حتى لو MSTRMND ما ردّش على الزبون نفسه)، وبعدها نعاودو ننسخوه.
+  // تنشال من النسخة وقتها، وبعدها نعاودو ننسخوا الزبون.
   await db.from("mstrmnd_customers").update({ cards: (c.cards ?? []).filter((x: any) => Number(x.card_id) !== cardId) }).eq("id", c.id);
   if (Number(k?.template_id) === LOYALTY.templateId) await db.from("mstrmnd_member_backfill").delete().eq("customer_id", c.id);
-  await mirrorOne(c.id, token).catch(() => undefined);
+  await mirrorOne(c.id).catch(() => undefined);
   return [{ ok: true, card_id: cardId, customer: c.full_name, missing }];
+}
+
+// ?action=compare (يطلب x-cron-key): يبني النسخة بالمفتاح ويقارنها بالنسخة الحالية بلا ما يكتب شي.
+// أعداد وأمثلة بلا أسامي ولا أرقام: للتأكد قبل ما الربط يتحوّل (المستوى، النسبة، مجموع الشريات، للمستوى التالي، الأختام).
+async function compare() {
+  return compareRows(await v2All("/customers"), await v2All("/cards"), await prevCards(), await templates(), await removedCards());
+}
+
+// المفتاح لدوال قاعدة البيانات اللي تكتب في MSTRMND (مراجعة البطاقات، شريات الأعضاء الجدد): نحطوه لو تبدّل بس.
+async function shareKey() {
+  const key = apiKey();
+  if (!key) throw new Error("no api key: set MSTRMND_API_KEY");
+  const { data } = await db.from("mstrmnd_auth").select("api_key").eq("id", 1).maybeSingle();
+  if (data?.api_key === key) return;
+  const { error } = data ? await db.from("mstrmnd_auth").update({ api_key: key }).eq("id", 1) : await db.from("mstrmnd_auth").insert({ id: 1, api_key: key });
+  if (error) throw new Error(`api key: ${error.message}`);
+}
+
+// اشتراك الـ webhook: MSTRMND يبعت أحداث البطاقات (مسح، ختم، تركيب، حذف…) لـ mstrmnd-webhook. ما يتكررش لو موجود.
+const HOOK_EVENTS = [
+  "CardScannedEvent", "CardBalanceUpdatedEvent", "CardInstalledEvent", "CardIssuedEvent", "CardRemovedEvent",
+  "CardExpiredEvent", "CouponRedeemedEvent", "CustomerCreatedEvent",
+];
+async function subscribe() {
+  const url = `${Deno.env.get("SUPABASE_URL")}/functions/v1/mstrmnd-webhook`;
+  const cur = await v2("/webhooks");
+  if (cur.status !== 200) return { error: `webhooks ${cur.status}`, detail: v2err(cur) };
+  const mine = ((cur.body?.data ?? []) as any[]).find((w) => w.url === url);
+  if (mine) return { ok: true, existed: true, id: mine.id ?? null, events: mine.events ?? null };
+  const r = await v2("/webhooks", { method: "POST", body: JSON.stringify({ url, events: HOOK_EVENTS }) });
+  return r.status < 300 ? { ok: true, id: r.body?.data?.id ?? null, events: HOOK_EVENTS } : { error: `MSTRMND ${r.status}`, detail: v2err(r) };
 }
 
 Deno.serve(async (req) => {
@@ -705,14 +714,20 @@ Deno.serve(async (req) => {
   const action = new URL(req.url).searchParams.get("action");
   try {
     if (action === "ping") {
-      // ?branch=01 → يجرّب حساب مدير الفرع بدل الرئيسي (قراءة بس).
-      const { token, refreshed } = await accessToken(new URL(req.url).searchParams.get("branch") ?? undefined);
-      const t = await api("/user_templates/brief", token);
-      const me = await api("/users/me", token);
-      return json({
-        ok: t.status === 200, refreshed, templates: list(t.body).length,
-        account: { isManager: me.body?.isManager ?? null, name: me.body?.name ?? me.body?.fullName ?? null },
-      });
+      const t = await v2("/templates?itemsPerPage=50");
+      return json({ ok: t.status === 200, templates: (t.body?.data ?? []).length });
+    }
+    if (action === "compare") {
+      const { data: s } = await db.from("mstrmnd_sync_settings").select("cron_key").eq("id", 1).single();
+      if (!s || req.headers.get("x-cron-key") !== s.cron_key) return json({ error: "forbidden" }, 403);
+      return json(await compare());
+    }
+    if (action === "subscribe") {
+      const { data: s } = await db.from("mstrmnd_sync_settings").select("cron_key").eq("id", 1).single();
+      if (!s || req.headers.get("x-cron-key") !== s.cron_key) return json({ error: "forbidden" }, 403);
+      const res = await subscribe();
+      await db.from("mstrmnd_sync_settings").update({ webhook_result: { at: new Date().toISOString(), ...res } }).eq("id", 1);
+      return json(res);
     }
     if (action === "sync") {
       const { data: s } = await db.from("mstrmnd_sync_settings").select("*").eq("id", 1).single();
@@ -724,6 +739,7 @@ Deno.serve(async (req) => {
       if (!got) return json({ queued: true });
       let result: Record<string, unknown> = {};
       try {
+        await shareKey();
         if (s.align_currency || s.currency_target) {
           const res = await alignCurrency(s.template_id, s.currency_target).catch((e) => ({ error: String((e as Error).message) }));
           await db.from("mstrmnd_sync_settings")
@@ -746,8 +762,11 @@ Deno.serve(async (req) => {
         }
       } catch (e) {
         await db.rpc("mstrmnd_link_release", { p_keep: false });
+        // الشريط الأحمر عند الإدارة يقرا هذا (mstrmnd_link_health).
+        await db.from("mstrmnd_sync_settings").update({ last_error: String((e as Error).message).slice(0, 300), last_error_at: new Date().toISOString() }).eq("id", 1);
         throw e;
       }
+      await db.from("mstrmnd_sync_settings").update({ last_error: null }).eq("id", 1);
       return json(result);
     }
     if (action === "issue") return json(...(await issue(req)));
