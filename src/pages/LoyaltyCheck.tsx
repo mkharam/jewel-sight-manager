@@ -19,7 +19,7 @@ import { sb } from "@/lib/amarsoft";
 import { normalizeDecimalInput } from "@/lib/constants";
 import { daysSince, sinceText, tripoliDate } from "@/lib/customers";
 import { discountNow, tierAt } from "@/lib/loyaltyDiscount";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { STAMP_REWARD, SYNC_REASON_AR, TIERS, Tier, tierOfLevel } from "@/lib/loyalty";
 import MissingCustomerAlert from "@/components/loyalty/MissingCustomerAlert";
 
@@ -114,7 +114,9 @@ const personOf = (i: Inv): Person => ({
   has_stamp_card: i.has_stamp_card, stamp_installed: i.stamp_installed, purchases: null, visits: null,
 });
 
-export default function LoyaltyCheck() {
+/** الفروع المتاحة، الفرع المختار (?b=)، وفواتيره المباشرة — مشتركة بين «لوحة الولاء» و«فواتير الفرع». */
+function useCounter() {
+  const [params] = useSearchParams();
   const { data: branches } = useQuery({
     queryKey: ["loyalty-counter-branches"],
     queryFn: async () => {
@@ -123,15 +125,7 @@ export default function LoyaltyCheck() {
       return (data ?? []) as Branch[];
     },
   });
-  const { data: s } = useQuery({
-    queryKey: ["loyalty-settings"],
-    queryFn: async () => {
-      const { data, error } = await sb.from("loyalty_settings").select("*").eq("id", 1).single();
-      if (error) throw error;
-      return data as Settings;
-    },
-  });
-  const [pickedBranch, setPickedBranch] = useState<string | null>(null);
+  const [pickedBranch, setPickedBranch] = useState<string | null>(() => params.get("b"));
   const branch = pickedBranch ?? branches?.find((b) => b.mine)?.code ?? (branches?.length === 1 ? branches[0].code : "all");
   const { data: invoices, isLoading } = useQuery({
     queryKey: ["loyalty-counter", branch],
@@ -143,80 +137,114 @@ export default function LoyaltyCheck() {
     },
     refetchInterval: 10_000,
   });
+  const branchName = branch !== "all" ? branches?.find((b) => b.code === branch)?.name : null;
+  return { branches, branch, branchName, setPickedBranch, invoices, isLoading };
+}
 
-  // «زباين الفرع» تفتح الزبون هنا برقمه (?tab=discount&q=09…).
+function BranchPicker({ branches, branch, onPick }: { branches?: Branch[]; branch: string; onPick: (code: string) => void }) {
+  if ((branches?.length ?? 0) < 2) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {[{ code: "all", name: "كل الفروع" }, ...(branches ?? [])].map((b) => (
+        <button key={b.code} onClick={() => onPick(b.code)}
+          className={`text-xs rounded-full border px-2.5 py-1 ${branch === b.code ? "bg-primary text-primary-foreground border-primary" : ""}`}>
+          {b.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * لوحة الولاء (قدام الزبون): البحث على الزبون، بطاقته وخصمه، والـQR — بلا فواتير الفرع، باش الزبون اللي يشوف الشاشة
+ * ما يشوفش فواتير الزباين الثانيين. الفواتير في خانة «فواتير الفرع»، والضغط على فاتورة يفتحها هنا (?inv=).
+ */
+export default function LoyaltyCheck() {
+  const { branches, branch, branchName, setPickedBranch, invoices } = useCounter();
+  const { data: s } = useQuery({
+    queryKey: ["loyalty-settings"],
+    queryFn: async () => {
+      const { data, error } = await sb.from("loyalty_settings").select("*").eq("id", 1).single();
+      if (error) throw error;
+      return data as Settings;
+    },
+  });
+
+  // «زباين الفرع» تفتح الزبون هنا برقمه (?q=09…)، و«فواتير الفرع» تفتح فاتورة (?inv=).
   const [initParams] = useSearchParams();
   const [q, setQ] = useState(() => initParams.get("q") ?? "");
   const [value, setValue] = useState("");
-  const [pickedId, setPickedId] = useState<number | null>(null);
+  const [pickedId, setPickedId] = useState<number | null>(() => Number(initParams.get("inv")) || null);
   const picked = invoices?.find((i) => i.invoice_id === pickedId) ?? null;
-  const panelRef = useRef<HTMLDivElement>(null);
-  const pick = (i: Inv) => {
-    setPickedId(i.invoice_id);
-    setQ(i.phone9 ? `0${i.phone9}` : "");
-    setValue("");
-    if (window.innerWidth < 1024) panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
+  useEffect(() => {
+    if (picked?.phone9 && !q) setQ(`0${picked.phone9}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picked?.invoice_id]);
   const reset = () => { setPickedId(null); setQ(""); setValue(""); };
-  const branchName = branch !== "all" ? branches?.find((b) => b.code === branch)?.name : null;
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto max-w-2xl space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex-1 min-w-0">
           <h2 className="text-lg font-bold">لوحة الولاء{branchName ? ` · ${branchName}` : ""}</h2>
-          <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-            <span className="size-2 rounded-full bg-status-available animate-pulse" /> مباشر: الفواتير والبطاقات تتحدّث وحدها
-          </p>
+          <p className="text-xs text-muted-foreground">اكتب رقم الزبون، ولا اختار فاتورته من «فواتير الفرع».</p>
         </div>
-        {(branches?.length ?? 0) > 1 && (
-          <div className="flex flex-wrap gap-1.5">
-            {[{ code: "all", name: "كل الفروع" }, ...(branches ?? [])].map((b) => (
-              <button key={b.code} onClick={() => { setPickedBranch(b.code); setPickedId(null); }}
-                className={`text-xs rounded-full border px-2.5 py-1 ${branch === b.code ? "bg-primary text-primary-foreground border-primary" : ""}`}>
-                {b.name}
-              </button>
-            ))}
-          </div>
-        )}
+        <BranchPicker branches={branches} branch={branch} onPick={(c) => { setPickedBranch(c); setPickedId(null); }} />
       </div>
 
-      {branches && <MissingCustomerAlert branch={branch === "all" ? null : branch} />}
-      <TodayStats invoices={invoices} />
       <RulesStrip s={s} />
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] items-start">
-        <div ref={panelRef} className="space-y-3 scroll-mt-4">
-          <Card className="p-3 space-y-2">
-            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_11rem]">
-              <div className="space-y-1">
-                <Label>الزبون</Label>
-                <div className="relative">
-                  <Search className="absolute right-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                  <Input value={q} onChange={(e) => { setQ(e.target.value); setPickedId(null); }}
-                    placeholder="رقم موبايله أو اسمه" className="pr-9 h-12 text-lg" autoFocus />
-                </div>
-              </div>
-              <div className="space-y-1">
-                <Label>قيمة الفاتورة (د.ل)</Label>
-                <Input value={value} onChange={(e) => { setValue(e.target.value); setPickedId(null); }}
-                  inputMode="decimal" dir="ltr" placeholder="0" className="h-12 text-lg" />
+      <div className="space-y-3">
+        <Card className="p-3 space-y-2">
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_11rem]">
+            <div className="space-y-1">
+              <Label>الزبون</Label>
+              <div className="relative">
+                <Search className="absolute right-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                <Input value={q} onChange={(e) => { setQ(e.target.value); setPickedId(null); }}
+                  placeholder="رقم موبايله أو اسمه" className="pr-9 h-12 text-lg" autoFocus />
               </div>
             </div>
-            {(q || value || picked) && (
-              <button onClick={reset} className="text-xs text-muted-foreground flex items-center gap-1 hover:text-foreground">
-                <X className="size-3" /> زبون جديد
-              </button>
-            )}
-          </Card>
-          <CustomerArea q={q} value={Number(normalizeDecimalInput(value)) || 0} picked={picked} s={s} onChoose={(p) => setQ(`0${p.phone9}`)} />
-        </div>
-
-        <LiveFeed invoices={invoices} loading={isLoading || !branches} noBranch={branches?.length === 0} allBranches={branch === "all"}
-          pickedId={pickedId} onPick={pick} />
+            <div className="space-y-1">
+              <Label>قيمة الفاتورة (د.ل)</Label>
+              <Input value={value} onChange={(e) => { setValue(e.target.value); setPickedId(null); }}
+                inputMode="decimal" dir="ltr" placeholder="0" className="h-12 text-lg" />
+            </div>
+          </div>
+          {(q || value || picked) && (
+            <button onClick={reset} className="text-xs text-muted-foreground flex items-center gap-1 hover:text-foreground">
+              <X className="size-3" /> زبون جديد
+            </button>
+          )}
+        </Card>
+        <CustomerArea q={q} value={Number(normalizeDecimalInput(value)) || 0} picked={picked} s={s} onChoose={(p) => setQ(`0${p.phone9}`)} />
       </div>
 
       <HowItWorks s={s} />
+    </div>
+  );
+}
+
+/** «فواتير الفرع»: فواتير اليوم المباشرة وأرقامها — للموظفين بس (مش قدام الزبون). الضغط على فاتورة يفتحها في اللوحة. */
+export function LoyaltyBranchInvoices() {
+  const { branches, branch, branchName, setPickedBranch, invoices, isLoading } = useCounter();
+  const navigate = useNavigate();
+  const open = (i: Inv) => navigate(`/loyalty?tab=discount&inv=${i.invoice_id}${branch !== "all" ? `&b=${branch}` : ""}`);
+  return (
+    <div className="mx-auto max-w-3xl space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex-1 min-w-0">
+          <h2 className="text-lg font-bold">فواتير الفرع{branchName ? ` · ${branchName}` : ""}</h2>
+          <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+            <span className="size-2 rounded-full bg-status-available animate-pulse" /> مباشر — اضغط على فاتورة تفتحها في «لوحة الولاء»
+          </p>
+        </div>
+        <BranchPicker branches={branches} branch={branch} onPick={setPickedBranch} />
+      </div>
+      {branches && <MissingCustomerAlert branch={branch === "all" ? null : branch} />}
+      <TodayStats invoices={invoices} />
+      <LiveFeed invoices={invoices} loading={isLoading || !branches} noBranch={branches?.length === 0} allBranches={branch === "all"}
+        pickedId={null} onPick={open} />
     </div>
   );
 }

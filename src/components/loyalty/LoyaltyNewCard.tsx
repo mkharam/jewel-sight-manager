@@ -13,7 +13,7 @@ import { WALLET_CARDS, cardInstallUrl, cardPhone } from "@/lib/loyalty";
 type Branch = { code: string; name: string; mine: boolean };
 type Issued = { serial: string | null; existed: boolean; via_manager: boolean; office?: boolean; url: string | null; phone9: string };
 type Recent = {
-  customer_id: string | null; full_name: string | null; phone9: string; at: string; branch_code: string | null; via_app: boolean;
+  customer_id: string | null; full_name: string | null; phone9: string; at: string; branch_code: string | null; via_app: boolean; seller?: string | null; invoice_no?: string | null;
   cards: { template_id: number; status: string | null; level: string | null }[];
   office: boolean; used_code: string | null;
 };
@@ -113,6 +113,8 @@ function RecentCards({ recent, loaded, branches }: { recent: Recent[]; loaded: b
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {new Date(r.at).toLocaleTimeString("ar-LY", { hour: "2-digit", minute: "2-digit" })}
                   {branches.length > 1 ? (r.office ? " · الإدارة" : r.branch_code ? ` · ${branchName(r.branch_code)}` : "") : ""}
+                  {/* الفرع والبائع من فاتورة الزبون (البطاقة تنربط بفاتورتها وحدها). */}
+                  {r.invoice_no ? ` · فاتورة ${r.invoice_no}${r.seller ? ` · ${r.seller}` : ""}` : ""}
                 </span>
               </div>
               <div className="flex flex-wrap gap-1">

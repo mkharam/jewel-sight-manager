@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { sb, formatLD } from "@/lib/amarsoft";
 import { TIERS, Tier, cardUrl, waPhone } from "@/lib/loyalty";
-import LoyaltyCheck from "@/pages/LoyaltyCheck";
+import LoyaltyCheck, { LoyaltyBranchInvoices } from "@/pages/LoyaltyCheck";
 import { WalletCards } from "@/pages/WalletCustomers";
 import LoyaltyBranches from "@/components/loyalty/LoyaltyBranches";
 import LoyaltyLevels from "@/components/loyalty/LoyaltyLevels";
@@ -45,7 +45,9 @@ export default function Loyalty() {
   // الموظف: 3 خانات؛ المشرف: 4؛ المدير العام: 5 — والباقي «تفاصيل أكثر» تحت خانته.
   // الروابط القديمة (?tab=members، wallet، cards…) تفتح خانتها والقسم مفتوح (PageTabs)، و/discount و/wallet-customers زي ما هم.
   const tabs: PageTab[] = [
-    { key: "discount", label: "لوحة الولاء", render: () => <div className="mx-auto max-w-6xl"><LoyaltyCheck /></div> },
+    // اللوحة قدام الزبون بلا فواتير الفرع؛ الفواتير في خانة لحالها (للموظفين).
+    { key: "discount", label: "لوحة الولاء", render: () => <LoyaltyCheck /> },
+    { key: "branchinv", label: "فواتير الفرع", render: () => <LoyaltyBranchInvoices /> },
     { key: "newcard", label: "بطاقة جديدة", render: () => narrow(<LoyaltyNewCard />) },
     { key: "customers", label: "الزباين", render: () => narrow(<LoyaltyBranchCustomers />),
       sections: [
@@ -62,8 +64,10 @@ export default function Loyalty() {
         { key: "review", label: "مراجعة البطاقات", hint: "بطاقات تحتاج تصحيح.", render: () => narrow(<LoyaltyCardReview />) },
         { key: "activity", label: "فواتير الولاء", hint: "الفواتير اللي اتبعتت لبطاقات الزباين: شن وصل للبطاقة والخصم.", render: () => narrow(<LoyaltyInvoices />) },
         { key: "wallet", label: "بطاقات Wallet", hint: "بطاقات الآيفون والأندرويد.", render: () => narrow(<WalletCards />) },
+        { key: "rules", label: "القواعد", hint: "النقاط والمستويات والخصم.", render: () => narrow(<Rules canEdit />) },
       ] }] : []),
-    ...(isManager ? [{ key: "rules", label: "القواعد", hint: "النقاط والمستويات والخصم.", render: () => narrow(<Rules canEdit={isAdmin} />) }] : []),
+    // المدير العام: القواعد تحت «المتابعة» باش الخانات تقعد 5 (?tab=rules يفتحها زي قبل).
+    ...(isManager && !isAdmin ? [{ key: "rules", label: "القواعد", hint: "النقاط والمستويات والخصم.", render: () => narrow(<Rules canEdit={false} />) }] : []),
   ];
   return <PageTabs tabs={tabs} />;
 }
