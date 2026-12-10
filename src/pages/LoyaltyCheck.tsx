@@ -22,6 +22,7 @@ import { discountNow, tierAt } from "@/lib/loyaltyDiscount";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { STAMP_REWARD, SYNC_REASON_AR, TIERS, Tier, tierOfLevel } from "@/lib/loyalty";
 import MissingCustomerAlert from "@/components/loyalty/MissingCustomerAlert";
+import { BranchQr } from "@/components/loyalty/BranchQr";
 
 type Branch = { code: string; name: string; mine: boolean };
 type Inv = {
@@ -217,6 +218,8 @@ export default function LoyaltyCheck() {
             </button>
           )}
         </Card>
+        {/* QR الفرع قدام الزبون: اللي يركّب منه ينحسب للفرع حتى قبل الفاتورة. */}
+        {!q && !value && !picked && branch !== "all" && <BranchQr code={branch} name={branchName} />}
         <CustomerArea q={q} value={Number(normalizeDecimalInput(value)) || 0} picked={picked} s={s} onChoose={(p) => setQ(`0${p.phone9}`)} />
       </div>
 
