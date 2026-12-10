@@ -1,6 +1,7 @@
 ﻿# amarsoft-typer.ps1 — «كاتب الفواتير»: يجيب بيعات التلفون ويكتبها في أمارسوفت (Remote Desktop) زي الموظف.
 # الوضع (config.json → mode):
-#   review = يكتب الفاتورة ويتأكد منها خانة خانة، ويخليها مفتوحة: الموظف يراجع ويحفظ ويطبع.
+#   review = يكتب الفاتورة لما تضغط الزر، ويتأكد منها خانة خانة، ويخليها مفتوحة: الموظف يراجع ويحفظ ويطبع.
+#   autotype = نفس review، لكن يبدا وحده أول ما توصل بيعة والكمبيوتر ما حد لمسه 45 ثانية.
 #   auto   = نفس الشي، وكان كل خانة مطابقة يحفظها وحده. لو أي فرق: يوقف، يخلي الفاتورة للموظف، ويبلّغ التطبيق.
 # ما يكتبش في ملفات أمارسوفت أبداً — الشاشة بس. ما يفتحش Remote Desktop: يخدم على النافذة المفتوحة.
 param([switch]$NoAuto)
@@ -62,7 +63,8 @@ $form.Controls.Add($bar)
 $list.BringToFront()   # the Fill control must dock last, or the status line covers the list's header and first row
 
 function Set-Status([string]$t, [string]$color = 'Black') { $status.Text = $t; $status.ForeColor = [Drawing.Color]::FromName($color); [Windows.Forms.Application]::DoEvents() }
-function Update-PauseButton { $btnPause.Text = if ($script:paused) { 'كمّل' } else { 'وقّف' }; $btnPause.Visible = ($mode -eq 'auto') }
+function Update-PauseButton { $btnPause.Text = if ($script:paused) { 'كمّل' } else { 'وقّف' }; $btnPause.Visible = ($mode -ne 'review') }
+$script:skip = @()   # sales whose «مين البياع؟» was cancelled: not typed by itself again (the button still works)
 Update-PauseButton
 
 function Mask-Phone($p) { if (-not $p) { return '' }; $d = ($p -replace '\D', ''); if ($d.Length -le 3) { return $d }; '***' + $d.Substring($d.Length - 3) }
@@ -85,7 +87,10 @@ function Refresh-Feed {
     }
     $n = @($script:feed.sales).Count
     if (-not $script:busy) {
-      $m = if ($mode -eq 'auto') { if ($script:paused) { 'موقوف' } else { 'يكتب ويحفظ وحده' } } else { 'يكتب والموظف يحفظ' }
+      $m = if ($mode -ne 'review' -and $script:paused) { 'موقوف' }
+           elseif ($mode -eq 'auto') { 'يكتب ويحفظ وحده' }
+           elseif ($mode -eq 'autotype') { 'يكتب وحده والموظف يحفظ' }
+           else { 'يكتب والموظف يحفظ' }
       Set-Status "$($script:feed.user) · فرع $($script:feed.branch) · $n بيعة تستنى · $m"
     }
   } catch {
@@ -126,7 +131,7 @@ function Select-Sman($sale) {
 function Type-Sale($sale, [bool]$save) {
   if (-not $save -and -not $sale.sman) {
     $code = Select-Sman $sale
-    if (-not $code) { Set-Status 'ما تكتبتش: ما اخترتش البياع' 'DarkRed'; return $false }
+    if (-not $code) { $script:skip += $sale.id; Set-Status 'ما تكتبتش: ما اخترتش البياع' 'DarkRed'; return $false }
     $sale | Add-Member -NotePropertyName sman -NotePropertyValue $code -Force
   }
   $script:busy = $true
@@ -146,6 +151,7 @@ function Type-Sale($sale, [bool]$save) {
       try { [void](Set-ATTyped $sale.id) } catch {}
       AM-Log "TYPED sale $($sale.id) (waiting for the employee to save)"
       $form.WindowState = 'Normal'; Set-Status 'راجع الفاتورة في أمارسوفت، احفظها واطبعها' 'DarkBlue'
+      [Media.SystemSounds]::Asterisk.Play()
     }
     return $true
   } catch {
@@ -175,16 +181,23 @@ $btnUndo.Add_Click({
 $btnPause.Add_Click({ $script:paused = -not $script:paused; Update-PauseButton; Refresh-Feed })
 $btnLogin.Add_Click({ if ($script:busy) { return }; if (Show-ATLogin $form) { Refresh-Feed } })
 
-# ---------------- auto mode ----------------
-# Starts a sale only when: auto mode, not paused, nothing running, the PC untouched for 45 s (nobody is working in
-# Amarsoft), and the sale wasn't already stopped once (those wait for the employee).
+# ---------------- automatic modes ----------------
+# autotype = types by itself, the employee checks, saves and prints. auto = types and saves by itself.
+# Starts a sale only when: not paused, nothing running, the PC untouched for 45 s (nobody is working in Amarsoft),
+# the sale wasn't already typed or stopped once (those wait for the employee), and Amarsoft has no invoice with
+# something typed in it open (someone is working, or the last one still waits to be saved): then it just waits.
 $tick = New-Object Windows.Forms.Timer; $tick.Interval = 20000
 $tick.Add_Tick({
   Refresh-Feed
-  if ($mode -ne 'auto' -or $script:paused -or $script:busy -or -not $script:feed) { return }
+  if ($mode -eq 'review' -or $script:paused -or $script:busy -or -not $script:feed) { return }
   if ([ATIdle]::IdleMs() -lt 45000) { return }
-  $next = @($script:feed.sales) | Where-Object { -not $_.typer_state -and -not $_.typed_at } | Select-Object -First 1
-  if ($next) { [void](Type-Sale $next $true) }
+  $next = @($script:feed.sales) | Where-Object { -not $_.typer_state -and -not $_.typed_at -and $script:skip -notcontains $_.id } | Select-Object -First 1
+  if (-not $next) { return }
+  $script:busy = $true
+  try { $open = AM-OpenInvoice } catch { $open = 'error' } finally { $script:busy = $false }
+  if ($open -eq 'busy') { Set-Status 'بيعة تستنى: فيه فاتورة مفتوحة في أمارسوفت — احفظها، وبعدها نكتب الجاية' 'DarkBlue'; return }
+  if ($open -eq 'error') { Set-Status 'بيعة تستنى: افتح «مبيعات المفرق» في أمارسوفت' 'DarkRed'; return }
+  [void](Type-Sale $next ($mode -eq 'auto'))
 })
 $form.Add_Shown({ Refresh-Feed; $tick.Start() })
 [void]$form.ShowDialog()

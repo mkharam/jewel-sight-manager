@@ -23,6 +23,9 @@ Install folder on the shop PC: `%LOCALAPPDATA%\AmarsoftTyper\` (copy these files
 
 - `review` (start here): types the whole invoice, reads every field back, leaves it open. The employee checks,
   saves and prints. The sale shows «⌨️ انكتبت في أمارسوفت — تستنى الحفظ».
+- `autotype` (حي الأندلس since 2026-12-10): like `review`, but starts by itself when a sale arrives and the PC has been
+  untouched for 45 s. If Amarsoft has an invoice with something typed in it open (the last one not saved yet), it
+  waits. A sale recorded from a non-salesman account (admin) asks «مين البياع؟» on the PC.
 - `auto`: same, then presses «حفظ» only if every field matches; waits for Amarsoft to return to browse mode.
   Any window after saving (alert, print, question) = stop, leave it to the employee. Only starts a sale when the PC
   has been untouched for 45 s and Amarsoft is not in the middle of an invoice. Results go back to the app

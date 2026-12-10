@@ -118,6 +118,19 @@ function AM-IsEditing {
   for ($x = 0; $x -lt $b.Width; $x++) { for ($y = 0; $y -lt $b.Height; $y++) { $c = $b.GetPixel($x, $y); if (($c.R * 0.3 + $c.G * 0.59 + $c.B * 0.11) -lt 90) { $n++ } } }
   $b.Dispose(); return ($n -gt 12)
 }
+# Is an invoice open in «مبيعات المفرق»? 'none' (browse mode), 'empty' (a NEW invoice nobody typed in: employees often
+# press إضافة/F5 and leave it) or 'busy' (something typed: someone is working, or the last one waits to be saved).
+function AM-OpenInvoice {
+  AM-FindAnchor | Out-Null
+  if (-not (AM-IsEditing)) { return 'none' }
+  $mob0 = (AM-Read 255 -100 390 -84) -replace '\D', ''
+  $sman0 = (AM-Read 362 -67 400 -49) -replace '\D', ''
+  $grid0 = SC-Num ((AM-Read -230 85 -90 115) -split '\|' | Select-Object -First 1)
+  $net0 = SC-Num (AM-Read -200 182 -110 200)
+  AM-Log "open invoice: mobile='$mob0' sman='$sman0' grid=$grid0 net=$net0"
+  if ($mob0.Length -ge 3 -or $sman0 -or ($grid0 -and $grid0 -ne 0) -or ($net0 -and $net0 -ne 0)) { return 'busy' }
+  return 'empty'
+}
 # --- the invoice --------------------------------------------------------------------------------
 # $sale: feed object. $mode: 'dry' (type everything, then discard) or 'save'.
 function AM-TypeSale($sale, [string]$mode = 'dry') {
@@ -133,17 +146,9 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
   }
 
   # 1. new invoice (browse mode -> F5). Focus the invoice window first. Must be a NEW number (last + 1).
-  if (AM-IsEditing) {
-    # Employees often press إضافة/F5 and leave a NEW, EMPTY invoice open. Empty = no mobile, no salesman, no lines,
-    # net 0: cancel it (nothing is lost) and go on. Anything typed in it = someone is working: don't touch it.
-    $mob0 = (AM-Read 255 -100 390 -84) -replace '\D', ''
-    $sman0 = (AM-Read 362 -67 400 -49) -replace '\D', ''
-    $grid0 = SC-Num ((AM-Read -230 85 -90 115) -split '\|' | Select-Object -First 1)
-    $net0 = SC-Num (AM-Read -200 182 -110 200)
-    AM-Log "open invoice: mobile='$mob0' sman='$sman0' grid=$grid0 net=$net0"
-    if ($mob0.Length -ge 3 -or $sman0 -or ($grid0 -and $grid0 -ne 0) -or ($net0 -and $net0 -ne 0)) {
-      AM-Fail 'BUSY' 'فيه فاتورة مفتوحة في أمارسوفت وفيها كتابة (حد يخدم عليها) — ما لمستهاش'
-    }
+  $open = AM-OpenInvoice
+  if ($open -eq 'busy') { AM-Fail 'BUSY' 'فيه فاتورة مفتوحة في أمارسوفت وفيها كتابة (حد يخدم عليها) — ما لمستهاش' }
+  if ($open -eq 'empty') {
     AM-Click -181 248; Start-Sleep -Milliseconds 1000   # إلغاء
     if (AM-ClickYes) { AM-Log 'empty open invoice: «تجاهل التغييرات» -> Yes' }
     Start-Sleep -Milliseconds 600; AM-FindAnchor | Out-Null
