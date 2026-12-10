@@ -13,6 +13,7 @@ import { sb, periodDays, daysToRange, addDays, previousDays, type Period, shared
 import MarketRatesCard from "@/components/MarketRatesCard";
 import SalesHours from "@/components/staff/SalesHours";
 import MonthPicker from "@/components/MonthPicker";
+import { usePeriodParam } from "@/hooks/usePeriodParam";
 import { useTeamBlocks } from "@/components/team/teamBlocks";
 
 type Raw = {
@@ -639,7 +640,7 @@ export function useStaffNumbers(period: Period, level: "staff" | "branches", bra
 }
 
 export default function StaffEval() {
-  const [period, setPeriod] = useState<Period>("month");
+  const [period, setPeriod] = usePeriodParam<Period>("month", { allowYear: true });
   const [level, setLevel] = useState<"staff" | "branches">("staff");
   const [branch, setBranch] = useState<string>("all");
   const [params, setParams] = useSearchParams();

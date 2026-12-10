@@ -1,7 +1,6 @@
 // «تسجيل الزبائن»: كل فرع وكل بائع — كم فاتورة بيع فيها اسم الزبون، وكم فيها رقمه. الاسم الحقيقي بس
 // (مش «ذهب مسبوك» ولا حرف واحد)، والرقم موبايل ليبي صحيح. نفس الأرقام تدخل في نقاط التقييم.
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, UserCheck } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -9,6 +8,8 @@ import { cn } from "@/lib/utils";
 import { addDays, daysToRange, periodDays, sb, tripoliToday, type MonthPeriod } from "@/lib/amarsoft";
 import { isMissingInDb } from "@/lib/goldMarket";
 import MonthPicker from "@/components/MonthPicker";
+import { usePeriodParam } from "@/hooks/usePeriodParam";
+import { TabLink } from "@/components/PageTabs";
 
 type Row = {
   branch_code: string; branch_name: string; sman: string; salesman_name: string; is_store: boolean;
@@ -46,7 +47,7 @@ function Bar({ label, n, of }: { label: string; n: number; of: number }) {
 }
 
 export default function CustomerCapture() {
-  const [period, setPeriod] = useState<PeriodKey>("month");
+  const [period, setPeriod] = usePeriodParam<PeriodKey>("month", { keys: PERIODS.map((p) => p.key) });
   const range = useMemo(() => {
     const today = tripoliToday();
     const r = period === "3m" ? { from: addDays(today, -89), to: today } : periodDays(period);
@@ -136,7 +137,7 @@ export default function CustomerCapture() {
           })}
 
           <p className="px-1 text-xs text-muted-foreground">
-            «اسم ورقم الزبون» داخل في نقاط التقييم — شوف <Link to="/team?tab=numbers" className="font-semibold text-primary underline">أرقام البائعين والفروع</Link>.
+            «اسم ورقم الزبون» داخل في نقاط التقييم — شوف <TabLink to="/team" tab="numbers" className="font-semibold text-primary underline">أرقام البائعين والفروع</TabLink>.
             الفواتير «بلا اسم بائع» ما تدخلش في تقييم أي موظف، لكنها تبان هنا في فرعها.
           </p>
         </>

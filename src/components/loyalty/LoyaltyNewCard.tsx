@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { sb } from "@/lib/amarsoft";
-import { WALLET_CARDS, cardInstallUrl } from "@/lib/loyalty";
+import { WALLET_CARDS, cardInstallUrl, cardPhone } from "@/lib/loyalty";
 
 type Branch = { code: string; name: string; mine: boolean };
 type Issued = { serial: string | null; existed: boolean; via_manager: boolean; office?: boolean; url: string | null; phone9: string };
@@ -147,7 +147,9 @@ function IssueCard({ branch, recent, onIssued }: { branch: string; recent: Recen
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Issued | null>(null);
 
+  const checked = phone.replace(/\D/g, "").length >= 9 ? cardPhone(phone) : null;
   const submit = async () => {
+    if (!checked || "error" in checked) return;
     setBusy(true);
     const { data, error } = await sb.functions.invoke("mstrmnd-link?action=issue", { body: { branch, name, phone } });
     setBusy(false);
@@ -157,7 +159,7 @@ function IssueCard({ branch, recent, onIssued }: { branch: string; recent: Recen
       toast.error(msg);
       return;
     }
-    setDone({ ...(data as Issued), phone9: phone.replace(/\D/g, "").slice(-9) });
+    setDone({ ...(data as Issued), phone9: checked.phone9 });
     onIssued();
     if (!data.via_manager && !data.office) toast.warning("طلعت بالحساب الرئيسي (حساب مدير الفرع مش مربوط)، فما تنحسبش على الفرع في MSTRMND");
   };
@@ -184,8 +186,10 @@ function IssueCard({ branch, recent, onIssued }: { branch: string; recent: Recen
     <Card className="p-4 space-y-2">
       <p className="font-bold">طلّع بطاقة ولاء للزبون</p>
       <input className="w-full rounded-md border px-3 py-2 text-sm bg-background" placeholder="اسم الزبون" value={name} onChange={(e) => setName(e.target.value)} />
-      <input className="w-full rounded-md border px-3 py-2 text-sm bg-background" placeholder="رقم الموبايل 09xxxxxxxx" dir="ltr" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-      <Button className="w-full" disabled={busy || !name.trim() || phone.replace(/\D/g, "").length < 9} onClick={submit}>
+      <input className="w-full rounded-md border px-3 py-2 text-sm bg-background" placeholder="رقم الموبايل 09xxxxxxxx (أجنبي: +90…)" dir="ltr" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+      {checked && "error" in checked && <p className="text-xs text-destructive">{checked.error}</p>}
+      {checked && "e164" in checked && !checked.e164.startsWith("+218") && <p className="text-xs text-muted-foreground" dir="ltr" style={{ textAlign: "right" }}>{checked.e164}</p>}
+      <Button className="w-full" disabled={busy || !name.trim() || !checked || "error" in checked} onClick={submit}>
         {busy ? "لحظة…" : "طلّع البطاقة"}
       </Button>
     </Card>

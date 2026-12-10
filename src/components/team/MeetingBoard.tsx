@@ -1,27 +1,36 @@
-// «للاجتماع»: صفحة تتعرض قدام الموظفين — الجداول أعداد واضحة (مش نسب)، والجوايز فوقها (بفلوسها ووزن كل واحد):
+// «الاجتماع»: صفحة تتعرض قدام الإدارة والمشرفين والموظفين، بالترتيب: تصليحات قبل الاجتماع (سطر بالأعداد)، الجوايز
+// (والشكر والملاحظات وشن ناقص)، كل واحد وشن دار، الجداول، وآخر شي كيف تنحسب النقاط. في الشاشة تبان الحاجات المهمة
+// بس: التصليحات، قواعد الجوايز، الميزانية، كشف الصرف، والشرح الطويل مسكّرين (PaperFold — يتفتحوا بالضغط)؛ الورق
+// (الطباعة وPDF) فيه كل شي زي ما كان، إلا الإعدادات.
+// الجداول أعداد واضحة (مش نسب)، والجوايز فوقها (بفلوسها ووزن كل واحد):
 // كم فاتورة، كم فيها الزبون مسجّل، كم لزبون عنده بطاقة المستويات ولا بطاقة الخمس شريات، كم زبون رجع،
 // ونوع اللي يبيعه (قطع قديمة/جديدة، خفيفة/متوسطة/تقيلة). كل جدول يترتّب بأي عمود.
 // العدل: النقاط من النسب (مش من الوزن ولا الفلوس)، فالفاتورة الكبيرة ما تزيدش ولا تنقّص حد. والمشرفين في
 // جدول لحالهم — ياخذوا البيعات الكبيرة، فما يتقارنوش بالموظفين. الحسابات المشتركة («بيعة مشتركة») في الفرع بس.
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import MonthPicker from "@/components/MonthPicker";
+import { usePeriodParam } from "@/hooks/usePeriodParam";
 import SortTable, { type Col } from "@/components/SortTable";
 import { daysToRange, periodDays, periodLabel, prevMonth, sb, tripoliToday, type Period } from "@/lib/amarsoft";
+import { riseFrom, toQualityRow } from "@/lib/leaderboardPoints";
 import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
-  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CRIT_POINTS, CUSTOMER_POINTS, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
+  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CRIT_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
   awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, lentShares, thanksList,
-  type AwardBranch, type AwardKey, type AwardPerson,
+  type AwardBranch, type AwardKey, type AwardPerson, type RiseMap,
 } from "@/lib/awards";
 import { AwardExtrasEditor, useAwardExtras } from "@/components/team/AwardExtras";
-import { FixCard, HowCard, PaperButtons, PrintCover } from "@/components/team/MeetingPaper";
+import { TabLink } from "@/components/PageTabs";
+import { FixCard, HowCard, PaperButtons, PaperFold, PrintCover } from "@/components/team/MeetingPaper";
 import { fixList, howCounted, quality, type MeetingChecks } from "@/lib/meetingPaper";
 
+/** ترتيب الاجتماع (الأزرار فوق): الجوايز، الترتيب الكامل، الجداول، وآخر شي كيف تنحسب النقاط. */
+const AGENDA: [string, string][] = [["m-awards", "الجوايز"], ["m-everyone", "كل واحد وشن دار"], ["m-tables", "الجداول"], ["m-how", "كيف تنحسب النقاط"]];
 /** أقل عدد فواتير باش يدخل الترتيب. */
 const MIN_INV = 5;
 /** في الجوايز «قديمة» = أكثر من سنة في المحل، دايماً — أزرار «قديمة لو قعدت أكثر من» للجداول بس، ما تبدّلش الفايزين. */
@@ -42,8 +51,7 @@ type Person = Row & { id: string; entry: number | null; score: number | null; ca
 
 const N = (v: unknown) => Number(v ?? 0);
 const ratio = (a: number, b: number) => (b > 0 ? a / b : null);
-/** النقاط من 100: متوسط 4 حاجات تبيّن شغل الموظف نفسه — مش وزن ولا فلوس. «زباين رجعوله» تدخل لو عنده 5 زباين
- *  على الأقل (زبون رجع من 2 = 50% — رقم يكبّر بلا سبب). */
+/** النقاط من 100: متوسط 3 حاجات تبيّن شغل الموظف نفسه (التسجيل، الولاء، في وقتها) — مش وزن ولا فلوس. */
 function scoreOf(r: Row, cards: number, entry: number | null) {
   // نفس الحسبة اللي في ورق الاجتماع («كيف تنحسب») — من مكان واحد.
   return quality({ invoices: r.invoices, rec: r.with_both, cards, customers: r.customers, returners: r.returners, onTime: entry }).score;
@@ -57,11 +65,26 @@ const of = (a: number, b: number, good?: boolean) => (
 const scoreCls = (s: number | null) => (s == null ? "text-muted-foreground" : s >= 60 ? "text-emerald-600" : s < 35 ? "text-red-600" : "text-amber-600");
 
 export default function MeetingBoard() {
-  const [period, setPeriod] = useState<Period>(() => { const t = tripoliToday(); return Number(t.slice(8, 10)) <= 10 ? `m:${prevMonth(t.slice(0, 7))}` : "month"; });
+  const [period, setPeriod] = usePeriodParam<Period>("month");
   const [oldDays, setOldDays] = useState(365);
   // ورق الاجتماع PDF (التليفون): الصفحة نفسها تتصوّر بعرض الورقة — PaperButtons.
   const paperRef = useRef<HTMLDivElement>(null);
   const { from, to } = periodDays(period);
+  // 📈 «أكثر واحد تحسّن»: نقاط «أحسن موظف» (بلا تقييم المشرف) الشهر هذا والشهر اللي فات — نفس مصدر المتصدرين.
+  const riseQ = useQuery({
+    queryKey: ["meeting-rise", from, to],
+    queryFn: async () => {
+      const pm = periodDays(`m:${prevMonth(from.slice(0, 7))}`);
+      const [cur, prev] = await Promise.all([daysToRange(from, to), daysToRange(pm.from, pm.to)].map(async (r) => {
+        const { data, error } = await sb.rpc("leaderboard_quality", { p_start: r.start, p_end: r.end });
+        if (error) throw error;
+        return ((data ?? []) as Record<string, unknown>[]).map(toQualityRow);
+      }));
+      // نسبة القديم في مخزون كل فرع أول الشهر — القديم «على قد المخزون».
+      const oldShare = new Map(cur.filter((r) => r.stock_old_share != null).map((r) => [r.branch_code, r.stock_old_share]));
+      return { rise: riseFrom(prev, cur), oldShare };
+    },
+  });
   const weights = useMemo(loadWeights, []);
   // الوزن والفواتير لكل فرع، والتسجيل في وقته، والمشرفين (من ربط البائع بالموظف) — من نفس حسبة «أرقام البائعين».
   const staff = useStaffNumbers(period, "staff", "all", weights);
@@ -125,6 +148,24 @@ export default function MeetingBoard() {
   const people: Person[] = people0.map((p) => (people0.some((o) => o.id !== p.id && o.salesman_name === p.salesman_name)
     ? { ...p, salesman_name: `${p.salesman_name} (${branchName(p.branch_code).replace(/^\d+\s*-\s*/, "")})` } : p));
   const isShared = (p: Person) => q.data?.shared.has(p.id) ?? false;
+  // علامة «مشرف» للمتصدرين (amarsoft_salesmen.is_manager): نفس مشرفين الاجتماع — تتحدّث وحدها لما المدير يفتح الصفحة
+  // (البائعين اللي باعوا الشهر هذا بس، ومرة وحدة لكل تغيير).
+  const managerSync = staff.q.isLoading || !q.data || !managers.size ? ""
+    : people0.filter((p) => !q.data!.shared.has(p.id)).map((p) => `${p.id}=${managers.has(p.id) ? 1 : 0}`).sort().join(",");
+  const syncedRef = useRef("");
+  useEffect(() => {
+    if (!managerSync || syncedRef.current === managerSync) return;
+    syncedRef.current = managerSync;
+    void (async () => {
+      const { data } = await sb.from("amarsoft_salesmen").select("branch_code, sman, is_manager");
+      for (const pair of managerSync.split(",")) {
+        const [id, m] = pair.split("=");
+        const [code, sman] = [id.slice(0, id.indexOf("|")), id.slice(id.indexOf("|") + 1)];
+        const cur = ((data ?? []) as { branch_code: string; sman: string; is_manager: boolean }[]).find((r) => r.branch_code === code && r.sman === sman);
+        if (cur && cur.is_manager !== (m === "1")) await sb.from("amarsoft_salesmen").update({ is_manager: m === "1" }).eq("branch_code", code).eq("sman", sman);
+      }
+    })();
+  }, [managerSync]);
   const emps = people.filter((p) => !isShared(p) && !managers.has(p.id));
   const mgrs = people.filter((p) => !isShared(p) && managers.has(p.id));
   const codes = [...new Set(people.map((p) => p.branch_code))].sort();
@@ -174,6 +215,8 @@ export default function MeetingBoard() {
     customers: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.customers, 0),
     returners: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.returners, 0),
     old: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + (q.data?.oldAward.get(p.id) ?? 0), 0),
+    pieces: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.pieces, 0),
+    oldShare: riseQ.data?.oldShare.get(b.code) ?? null,
   }));
   const gramsOf = (id: string) => staff.who.find((w) => w.id === id)?.m.grams ?? 0;
   // «اشرف و محمد»: البيعة المشتركة اللي فيها أسماء — نصيب كل واحد يبان معاه لحاله (مش في وزنه ولا في الجوايز:
@@ -191,9 +234,11 @@ export default function MeetingBoard() {
       grams: gramsOf(p.id) - (l?.lentOut ?? 0) + (l?.lentIn ?? 0), joint: j || undefined,
       lentOut: l?.lentOut || undefined, lentIn: l?.lentIn || undefined, rec: p.with_both, cards: p.cards, customers: p.customers, returners: p.returners,
       onTime: p.entry, evalFinal: evalOf.get(p.id) ?? null, old: q.data?.oldAward.get(p.id) ?? 0, pieces: p.pieces,
+      oldShare: riseQ.data?.oldShare.get(p.branch_code) ?? null,
     };
   });
-  const loading = q.isLoading || staff.q.isLoading || br.q.isLoading;
+  // نستنوا نقاط الشهرين ونسبة القديم في المخزون زادة — باش الجوايز ما تبانش بالعدد وبعدها تتبدّل.
+  const loading = q.isLoading || staff.q.isLoading || br.q.isLoading || riseQ.isLoading;
   const oldLabel = OLD_CHOICES.find(([d]) => d === oldDays)?.[1] ?? `${oldDays} يوم`;
 
   const personCols = (ranked: boolean): Col<Person>[] => [
@@ -237,38 +282,50 @@ export default function MeetingBoard() {
       <style>{"@media print { @page { size: A4 landscape; margin: 9mm; } body { background: #fff !important; } }"}</style>
       <PrintCover label={periodLabel(period)} printedAt={new Date().toLocaleString("en-GB", { timeZone: "Africa/Tripoli", dateStyle: "short", timeStyle: "short" })} />
       <Card className="min-w-0 space-y-2 p-3 print:hidden">
-        <h2 className="text-lg font-bold">للاجتماع — {periodLabel(period)}</h2>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          كل الأرقام أعداد: «15 من 27» يعني 15 فاتورة من 27. في التليفون تبان الأعمدة المهمة بس — كل التفاصيل على اللابتوب ولا التليفون بالعرض.
-          الجوايز (فوق) فيها الفلوس ووزن كل واحد بنسبة صغيرة؛ الجداول تحت أعداد بس بلا فلوس ولا وزن لكل موظف. الترتيب بالأحسن، واضغط على أي عمود ترتّب بيه.
-          <b> الجودة</b> من 100 (في الجداول): متوسط 4 حاجات — سجّل الزبون (الاسم والرقم)، بطاقة الولاء (المستويات ولا الخمس شريات)، عنده زباين رجعوله، وسجّل الفاتورة في وقتها. الترتيب العام بالجوايز في «كل واحد وشن دار».
-          <b> الفاتورة الكبيرة ما تزيدش ولا تنقّص النقاط</b>، والمشرفين لحالهم (ياخذوا البيعات الكبيرة)، و«البيعة المشتركة» تنحسب للفرع بس.
-        </p>
+        <h2 className="text-lg font-bold">الاجتماع — {periodLabel(period)}</h2>
         <div className="flex flex-wrap items-center gap-2">
           <MonthPicker value={period} onChange={setPeriod} />
           <PaperButtons disabled={loading} root={paperRef} fileName={`ورق الاجتماع - ${periodLabel(period)}.pdf`} />
         </div>
+        {/* ترتيب الاجتماع: كل زر يوديك لجزءه. */}
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-muted-foreground">في الجداول، القطعة «قديمة» لو قعدت في المحل أكثر من (الجوايز دايماً سنة):</span>
-          {OLD_CHOICES.map(([d, l]) => (
-            <button key={d} type="button" onClick={() => setOldDays(d)} className={`rounded-full border px-2.5 py-1 font-semibold ${oldDays === d ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}>{l}</button>
+          <span className="font-bold text-muted-foreground">ترتيب الاجتماع:</span>
+          {AGENDA.map(([id, l], i) => (
+            <button key={id} type="button" onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              className="rounded-full border bg-card px-2.5 py-1 font-semibold hover:bg-secondary">{i + 1}. {l}</button>
           ))}
         </div>
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          عن القطع القديمة: أغلب البضاعة دخلت في صيف 2025 (يونيو لأكتوبر)، وبعدها دفعات صغيرة (مارس، يوليو، سبتمبر 2026) — فنص المخزون عمره أكثر من سنة.
-          بـ«6 شهور» تقريباً كل القطع تطلع قديمة وما تفرقش بين حد؛ «سنة» تفرّق بين اللي يبيع من البضاعة القديمة واللي يبيع الجديد بس.
-          اسم البائع في الفواتير بدا من نوفمبر 2026 — الشهور قبله فاضية لين تتعاود المزامنة الكاملة من أمارسوفت.
-        </p>
+        <details className="rounded-lg border bg-muted/30 px-3 py-2">
+          <summary className="cursor-pointer text-xs font-bold">كيف تنقرا الأرقام؟ — الجودة، القطع القديمة، والمشرفين</summary>
+          <div className="mt-2 space-y-2">
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              كل الأرقام أعداد: «15 من 27» يعني 15 فاتورة من 27. في التليفون تبان الأعمدة المهمة بس — كل التفاصيل على اللابتوب ولا التليفون بالعرض.
+              الجوايز (فوق) فيها الفلوس ووزن كل واحد بنسبة صغيرة؛ الجداول تحت أعداد بس بلا فلوس ولا وزن لكل موظف. الترتيب بالأحسن، واضغط على أي عمود ترتّب بيه.
+              <b> الجودة</b> من 100 (في الجداول): متوسط 3 حاجات — سجّل الزبون (الاسم والرقم)، بطاقة الولاء (المستويات ولا الخمس شريات)، وسجّل الفاتورة في وقتها. الزباين اللي رجعوا تبان بالعدد. الترتيب العام بالجوايز في «كل واحد وشن دار».
+              <b> الفاتورة الكبيرة ما تزيدش ولا تنقّص النقاط</b>، والمشرفين لحالهم (ياخذوا البيعات الكبيرة)، و«البيعة المشتركة» تنحسب للفرع بس.
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-muted-foreground">في الجداول، القطعة «قديمة» لو قعدت في المحل أكثر من (الجوايز دايماً سنة):</span>
+              {OLD_CHOICES.map(([d, l]) => (
+                <button key={d} type="button" onClick={() => setOldDays(d)} className={`rounded-full border px-2.5 py-1 font-semibold ${oldDays === d ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}>{l}</button>
+              ))}
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              عن القطع القديمة: أغلب البضاعة دخلت في صيف 2025 (يونيو لأكتوبر)، وبعدها دفعات صغيرة (مارس، يوليو، سبتمبر 2026) — فنص المخزون عمره أكثر من سنة.
+              بـ«6 شهور» تقريباً كل القطع تطلع قديمة وما تفرقش بين حد؛ «سنة» تفرّق بين اللي يبيع من البضاعة القديمة واللي يبيع الجديد بس.
+              اسم البائع في الفواتير بدا من نوفمبر 2026 — الشهور قبله فاضية لين تتعاود المزامنة الكاملة من أمارسوفت.
+            </p>
+          </div>
+        </details>
       </Card>
 
       {loading ? <div className="flex justify-center py-10"><Loader2 className="size-6 animate-spin text-primary" /></div>
         : !people.length ? <Card className="p-4 text-sm">ما فيش بائعين في فواتير الفترة هذي — اسم البائع بدا يتسجّل من نوفمبر 2026. اختار نوفمبر ولا بعده.</Card>
         : (<>
           <FixCard items={fixList({ branches: awardBranches, people: awardPeople, open: to >= tripoliToday(), noWa: !wa, checks: checks.data, extras: extrasList })} />
-          <HowCard items={howCounted(awardBranches, awardPeople, wa?.branches, waQ.setup?.settings?.window_min)} />
-          <AwardsCard key={from} branches={awardBranches} people={awardPeople} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} />
-          <EveryoneCard branches={awardBranches} people={awardPeople} />
-          <Card className="min-w-0 space-y-2 p-3 print:break-before-page print:shadow-none">
+          <div id="m-awards" className="scroll-mt-20"><AwardsCard key={from} branches={awardBranches} people={awardPeople} rise={riseQ.data?.rise} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} /></div>
+          <div id="m-everyone" className="scroll-mt-20"><EveryoneCard branches={awardBranches} people={awardPeople} rise={riseQ.data?.rise} /></div>
+          <Card id="m-tables" className="min-w-0 scroll-mt-20 space-y-2 p-3 print:break-before-page print:shadow-none">
             <h3 className="font-bold">الفروع</h3>
             <SortTable rows={branches} rowKey={(b) => b.code} initial="grams" cols={branchCols} />
           </Card>
@@ -291,6 +348,9 @@ export default function MeetingBoard() {
               <SortTable rows={mgrs} rowKey={(p) => p.id} initial="score" cols={personCols(false)} />
             </Card>
           )}
+          <div id="m-how" className="scroll-mt-20">
+            <HowCard items={howCounted(awardBranches, awardPeople, wa?.branches, waQ.setup?.settings?.window_min)} />
+          </div>
         </>)}
     </div>
   );
@@ -300,20 +360,20 @@ export default function MeetingBoard() {
 const load = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } };
 const save = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
 const AWARD_LABEL: Record<AwardKey, string> = {
-  branch: "أحسن فرع", improved: "أكثر فرع تطوّر", manager: "أحسن مشرف", employee: "أحسن موظف", invoices: "أحسن فواتير", sales: "أحسن موظف مبيعات",
+  branch: "أحسن فرع", improved: "أكثر فرع تطوّر", manager: "أحسن مشرف", employee: "أحسن موظف", sales: "أحسن موظف مبيعات", rising: "أكثر واحد تحسّن",
 };
 const fmt = (v: number) => Math.round(v).toLocaleString("en-US");
 
 /** جوايز الشهر: الفايزين وليش، ويستحقوا الشكر (قربوا)، والفلوس وكشف الصرف. */
-function AwardsCard({ branches, people, label, open, noWa }: {
-  branches: AwardBranch[]; people: AwardPerson[]; label: string; open: boolean; noWa: boolean;
+function AwardsCard({ branches, people, rise, label, open, noWa }: {
+  branches: AwardBranch[]; people: AwardPerson[]; rise?: RiseMap; label: string; open: boolean; noWa: boolean;
 }) {
   const [budget, setBudgetS] = useState(() => load("meeting.awards.budget.v2", 10000));
   const [shares, setSharesS] = useState<Record<AwardKey, number>>(() => ({ ...AWARD_SHARES, ...load("meeting.awards.shares.v2", {}) }));
   const setBudget = (v: number) => { setBudgetS(v); save("meeting.awards.budget.v2", v); };
   const setShare = (k: AwardKey, v: number) => { const n = { ...shares, [k]: v }; setSharesS(n); save("meeting.awards.shares.v2", n); };
 
-  const awards = computeAwards(branches, people);
+  const awards = computeAwards(branches, people, { rise });
   const money = awardMoney(awards, budget, shares);
   // «برا الجوايز» (المحاسب والعمال): من برا الميزانية، وما يدخلوش في تقسيم جايزة الفرع.
   const extrasQ = useAwardExtras();
@@ -322,7 +382,7 @@ function AwardsCard({ branches, people, label, open, noWa }: {
   const extrasTotal = extraRows.reduce((a, x) => a + x.total, 0);
   const noEvalM = people.filter((p) => p.manager && p.evalFinal == null);
   const noEvalE = people.filter((p) => !p.manager && p.invoices >= MIN_INV && p.evalFinal == null);
-  const imp = improvements(branches, people, awards);
+  const imp = improvements(branches, people, awards, { rise });
   const { thanks, winners: winnerNotes } = thanksList(awards, { people, branches, imp });
   // اللي في «يستحقوا الشكر» ملاحظاتهم مكتوبة معاهم — ما يتعاودوش في «شن ناقص».
   const thanked = new Set(thanks.map((t) => t.name));
@@ -345,44 +405,52 @@ function AwardsCard({ branches, people, label, open, noWa }: {
     <Card className="min-w-0 space-y-3 border-primary/40 bg-gold-soft p-3 print:break-before-page print:shadow-none">
       <h3 className="text-lg font-bold">🏅 جوايز {label}</h3>
       {open && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">الشهر هذا لسه ما كملش — الجوايز تتبدّل لين آخر يوم. أعلنها بعد ما يكمل.</p>}
-      {noWa && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">ما فيش ملف واتساب للشهر هذا — «أحسن فرع» انحسب بلا سرعة الرد. ارفعه من «المحلات ← سرعة الرد».</p>}
+      {noWa && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">ما فيش ملف واتساب للشهر هذا — «أحسن فرع» انحسب بلا سرعة الرد. ارفعه من <TabLink to="/team" tab="replies" className="underline">سرعة الرد في الواتساب</TabLink>.</p>}
       {noEvalM.length + noEvalE.length > 0 ? (
-        <div className="space-y-0.5 rounded-lg bg-red-500/10 p-2 text-xs text-red-800 dark:text-red-300 print:hidden">
-          <p className="font-bold">⚠️ قبل ما تعلن — ناقصهم تقييم الشهر هذا (التقييم داخل في «أحسن موظف» و«أحسن مشرف»):</p>
-          {noEvalM.length > 0 && <p>• المشرفين: <b>{noEvalM.map((p) => p.name).join("، ")}</b> — موظفينهم ما قيّموهمش، فياخذوا صفر في نقطة التقييم.</p>}
-          {noEvalE.length > 0 && <p>• الموظفين: <b>{noEvalE.map((p) => p.name).join("، ")}</b> — مشرفهم ما قيّمهمش، فالتقييم مش داخل في حسبتهم.</p>}
-          <p>كمّلوهم من لوحة التقييم ← «مين اتقيّم ومين لا»، والجوايز تتحسب من جديد وحدها.</p>
-        </div>
+        <p className="rounded-lg bg-red-500/10 p-2 text-xs font-semibold text-red-800 dark:text-red-300 print:hidden">
+          ⚠️ قبل ما تعلن: ناقصهم تقييم الشهر — {[
+            noEvalM.length ? `${noEvalM.length} ${noEvalM.length === 1 ? "مشرف" : "مشرفين"}` : "",
+            noEvalE.length ? `${noEvalE.length} ${noEvalE.length === 1 ? "موظف" : "موظفين"}` : "",
+          ].filter(Boolean).join(" و")}. الأسماء في «قبل الاجتماع» فوق، وكمّلوهم من لوحة التقييم.
+        </p>
       ) : <p className="rounded-lg bg-card/60 p-2 text-xs">✓ كل الموظفين والمشرفين اتقيّموا الشهر هذا.</p>}
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        قواعد ثابتة: الفرع ينقارن بنفسه (الشهر قدام متوسط الثلاث شهور اللي قبله، كل بيع الفرع حتى المشترك، بلا المسبوك والكسر)؛ «أكثر فرع تطوّر» لازم يسجّل الزبون في {MIN_REC * 100}% من فواتيره؛
-        المشرفين ينقارنوا ببعض بس؛ النقاط دايماً أرقام كاملة: في «أحسن فرع» و«أحسن مشرف» الأحسن في كل بند ياخذ {CRIT_POINTS} والباقي على قد رقمه من رقم الأحسن
-        (الفرق الصغير ياخذ نقاط قليلة)، والموظفين من 100 — واللي يتعادلوا القاعدة مكتوبة جنبهم؛ وكل موظف جايزة وحدة بس، والتوزيع من الأكبر للأصغر (أحسن موظف، بعدها الفواتير، بعدها المبيعات) باش الأعلى نتيجة ياخذ الأكبر.
-        عدد الفواتير {Math.round(EMP_INV_SHARE * 100)}% من «أحسن موظف» (قدام الأكثر فواتير بين الموظفين).
-        الوزن داخل بنسبة صغيرة باش جهد البيعات الكبيرة ينحسب: {Math.round(EMP_WEIGHT_SHARE * 100)}% في «أحسن موظف» و{Math.round(SALES_WEIGHT_SHARE * 100)}% في «أحسن موظف مبيعات» —
-        صغيرة لأن البيعات الكبيرة غالباً ياخذها المشرف.
-      </p>
-      <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
-        ⚖️ <b>الوزن وعدد الفواتير داخلين في «أحسن فرع»</b>: {VOLUME_POINTS} نقاط لكل واحد زي باقي البنود
-        (الأكثر وزن ياخذ {VOLUME_POINTS}، والباقي على قد وزنه منه) — جهد الفرع اللي يبيع أكثر ينحسب، والتسجيل والوقت والواتساب والولاء معاه.
-        و«التطوّر» يقعد زي ما هو: الفرع قدام عادته.
-      </p>
-      <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
-        💳 <b>بطاقة الولاء داخلة في كل الجوايز</b> (فاتورة لزبون عنده بطاقة المستويات ولا الخمس شريات): نقطة من نقاط «أحسن فرع» و«أحسن مشرف»،
-        جزء من «أحسن موظف» و«أحسن فواتير»، و{Math.round(SALES_LOYALTY_SHARE * 100)}% من «أحسن موظف مبيعات»
-        ({Math.round(SALES_INV_SHARE * 100)}% عدد الفواتير، {Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن). اللي ما يبيعش ببطاقة الولاء يخسر نقاط في كل جايزة.
-      </p>
-      <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
-        👥 <b>كم زبون رجع وكم زبون جديد</b> داخلين بنسبة صغيرة: {CUSTOMER_POINTS} نقاط لكل واحد (بدل {CRIT_POINTS}) في «أحسن فرع» و«أحسن مشرف»،
-        و{Math.round(CUSTOMER_SHARE * 100)}% لكل واحد في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). الزبون يتحسب لو رقمه مسجّل في الفاتورة.
-      </p>
-      <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
-        📦 <b>البضاعة القديمة داخلة في الجوايز</b> (كم قطعة باع قعدت في المحل أكثر من سنة): {OLD_POINTS} نقاط (بدل {CRIT_POINTS}) في «أحسن فرع» و«أحسن مشرف»،
-        و{Math.round(OLD_SHARE * 100)}% في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). في الجوايز «قديمة» = أكثر من سنة دايماً، مهما كان الزر فوق.
-        <br />🤝 <b>البيعة المشتركة</b> («اشرف و محمد») لحالها: مش في وزن موظف ولا في جوايز الموظفين — تبان مع أصحابها في «كل واحد وشن دار». لكنها تقعد في وزن الفرع وفواتيره (أحسن فرع، التطوّر).
-        <br />🔁 <b>قطعة فرع ثاني</b> (جت لفرعك من فرع ثاني قبل البيعة بأسبوع ولا أقل، وانباعت عندك): وزنها يقعد للفرع اللي كانت عنده ويتقسم بالتساوي على موظفينه،
-        والفرع اللي باعها ما ياخذش وزنها — الفاتورة نفسها (العدد، الزبون، الولاء، الوقت) تقعد للبياع. القطع اللي تحوّلت من زمان تقعد للفرع اللي باعها.
-      </p>
+      <PaperFold title="📜 قواعد الجوايز" note="كيف ينحسب كل شي: الفرع، المشرف، الموظف، الوزن، الولاء، الزبائن، والبضاعة القديمة — اضغط تقرا">
+        <div className="space-y-2">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            قواعد ثابتة: الفرع ينقارن بنفسه (الشهر قدام متوسط الثلاث شهور اللي قبله، كل بيع الفرع حتى المشترك، بلا المسبوك والكسر)؛ «أكثر فرع تطوّر» لازم يسجّل الزبون في {MIN_REC * 100}% من فواتيره؛
+            المشرفين ينقارنوا ببعض بس؛ النقاط دايماً أرقام كاملة: في «أحسن فرع» و«أحسن مشرف» الأحسن في كل بند ياخذ {CRIT_POINTS} والباقي على قد رقمه من رقم الأحسن
+            (الفرق الصغير ياخذ نقاط قليلة)، والموظفين من 100 — واللي يتعادلوا القاعدة مكتوبة جنبهم؛ وكل موظف جايزة وحدة بس، والتوزيع من الأكبر للأصغر (أحسن موظف، بعدها المبيعات، بعدها أكثر واحد تحسّن) باش الأعلى نتيجة ياخذ الأكبر.
+            عدد الفواتير {Math.round(EMP_INV_SHARE * 100)}% من «أحسن موظف» (قدام الأكثر فواتير بين الموظفين).
+            الوزن: {Math.round(EMP_WEIGHT_SHARE * 100)}% بس في «أحسن موظف» (الجودة هي الأساس، والبيعات الكبيرة غالباً ياخذها المشرف)،
+            و{Math.round(SALES_WEIGHT_SHARE * 100)}% في «أحسن موظف مبيعات» (الوزن والفواتير هم الأهم فيها).
+            تقييم المشرف {Math.round(EMP_EVAL_SHARE * 100)}% بس في «أحسن موظف» — واللي ما اتقيّمش يبان في «قبل الاجتماع».
+            📈 «أكثر واحد تحسّن»: أكثر واحد زادت نقاطه في «أحسن موظف» على الشهر اللي فات (بلا تقييم المشرف) — كل واحد ينقارن بروحه.
+          </p>
+          <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
+            ⚖️ <b>الوزن وعدد الفواتير داخلين في «أحسن فرع»</b>: {VOLUME_POINTS} نقاط لكل واحد زي باقي البنود
+            (الأكثر وزن ياخذ {VOLUME_POINTS}، والباقي على قد وزنه منه) — جهد الفرع اللي يبيع أكثر ينحسب، والتسجيل والوقت والواتساب والولاء معاه.
+            و«التطوّر» يقعد زي ما هو: الفرع قدام عادته.
+          </p>
+          <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
+            💳 <b>بطاقة الولاء داخلة في كل الجوايز</b> (فاتورة لزبون عنده بطاقة المستويات ولا الخمس شريات): نقطة من نقاط «أحسن فرع» و«أحسن مشرف»،
+            جزء من «أحسن موظف»، و{Math.round(SALES_LOYALTY_SHARE * 100)}% من «أحسن موظف مبيعات»
+            ({Math.round(SALES_INV_SHARE * 100)}% عدد الفواتير و{Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن). اللي ما يبيعش ببطاقة الولاء يخسر نقاط في كل جايزة.
+          </p>
+          <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
+            👥 <b>كم زبون رجع وكم زبون جديد</b> داخلين بنسبة صغيرة: {CUSTOMER_POINTS} نقاط لكل واحد (بدل {CRIT_POINTS}) في «أحسن فرع» و«أحسن مشرف»،
+            و{Math.round(CUSTOMER_SHARE * 100)}% لكل واحد في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). الزبون يتحسب لو رقمه مسجّل في الفاتورة.
+          </p>
+          <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
+            📦 <b>البضاعة القديمة داخلة في الجوايز «على قد مخزون كل فرع»</b>: «قديمة» = أكثر من سنة في المحل (دايماً، مهما كان الزر فوق)،
+            والحسبة نسبة القديم في البيع قدام نسبة القديم في مخزون الفرع أول الشهر — كل فرع يتقاس ببضاعته (القديم 59–82% من مخزون الفروع،
+            وقطع السنة ونص في حي الأندلس والنوفليين بس). {OLD_POINTS} نقاط (بدل {CRIT_POINTS}) في «أحسن فرع» و«أحسن مشرف»،
+            و{Math.round(OLD_SHARE * 100)}% في «أحسن موظف» (قدام الأحسن بين الموظفين).
+            <br />🤝 <b>البيعة المشتركة</b> («اشرف و محمد») لحالها: مش في وزن موظف ولا في جوايز الموظفين — تبان مع أصحابها في «كل واحد وشن دار». لكنها تقعد في وزن الفرع وفواتيره (أحسن فرع، التطوّر).
+            <br />🔁 <b>قطعة فرع ثاني</b> (جت لفرعك من فرع ثاني قبل البيعة بأسبوع ولا أقل، وانباعت عندك): وزنها يقعد للفرع اللي كانت عنده ويتقسم بالتساوي على موظفينه،
+            والفرع اللي باعها ما ياخذش وزنها — الفاتورة نفسها (العدد، الزبون، الولاء، الوقت) تقعد للبياع. القطع اللي تحوّلت من زمان تقعد للفرع اللي باعها.
+          </p>
+        </div>
+      </PaperFold>
 
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
         {money.map((a) => (
@@ -425,53 +493,57 @@ function AwardsCard({ branches, people, label, open, noWa }: {
       )}
 
       {winnerNotes.length > 0 && (
-        <div className="space-y-1.5 rounded-xl border bg-card p-3">
-          <h4 className="font-bold">📝 ملاحظات للي خذوا جايزة — قربوا من جايزة ثانية</h4>
-          <p className="text-xs text-muted-foreground">خذوا جايزة (هم ولا فرعهم)، وكانوا قريبين من جايزة ثانية — باش يعرفوا شن ناقصهم.</p>
-          {winnerNotes.map((t) => (
-            <div key={t.name} className="border-t pt-1.5 text-sm">
-              <p className="font-semibold">
-                {t.name}{t.branch && t.branch !== t.name ? <span className="text-xs font-normal text-muted-foreground"> · {t.branch}</span> : null}
-                <span className="mr-1 rounded-full bg-emerald-500/15 px-1.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">خذا: {t.won.join("، ")}</span>
-              </p>
-              {t.notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
-            </div>
-          ))}
-        </div>
+        <PaperFold title={`📝 ملاحظات للي خذوا جايزة — ${winnerNotes.length}`} note="قربوا من جايزة ثانية — اضغط تفتح">
+          <div className="space-y-1.5 rounded-xl border bg-card p-3">
+            <h4 className="hidden font-bold print:block">📝 ملاحظات للي خذوا جايزة — قربوا من جايزة ثانية</h4>
+            <p className="text-xs text-muted-foreground">خذوا جايزة (هم ولا فرعهم)، وكانوا قريبين من جايزة ثانية — باش يعرفوا شن ناقصهم.</p>
+            {winnerNotes.map((t) => (
+              <div key={t.name} className="border-t pt-1.5 text-sm">
+                <p className="font-semibold">
+                  {t.name}{t.branch && t.branch !== t.name ? <span className="text-xs font-normal text-muted-foreground"> · {t.branch}</span> : null}
+                  <span className="mr-1 rounded-full bg-emerald-500/15 px-1.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">خذا: {t.won.join("، ")}</span>
+                </p>
+                {t.notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
+              </div>
+            ))}
+          </div>
+        </PaperFold>
       )}
 
       {impRest.length > 0 && (
-        <div className="space-y-2 rounded-xl border bg-card p-3">
-          <h4 className="font-bold">📋 شن ناقص اللي ما ربحوش</h4>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            لكل فرع ومشرف وموظف ما خذاش جايزته: <span className="font-semibold text-red-700 dark:text-red-400">✗ نقاط الضعف بالأرقام</span>
-            (⚠️ = عنده 2 وفوق — يحتاج يتحسّن)، و<span className="font-semibold text-emerald-800 dark:text-emerald-300">→ باش يربح</span>: الهدف اللي كان يخلّيه ياخذ الجايزة الشهر هذا، بنفس الحسبة بالضبط.
-            {thanked.size > 0 && " اللي في «يستحقوا الشكر» ملاحظاتهم فوق معاهم."}
-          </p>
-          {(["branch", "manager", "employee"] as const).map((kind) => {
-            const xs = impRest.filter((x) => x.kind === kind);
-            if (!xs.length) return null;
-            return (
-              <div key={kind} className="space-y-1.5">
-                <p className="text-sm font-bold text-muted-foreground">{{ branch: "الفروع", manager: "المشرفين", employee: "الموظفين" }[kind]}</p>
-                <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 print:grid-cols-2">
-                  {xs.map((x) => (
-                    <div key={`${x.kind}|${x.name}|${x.branch}`} className={`min-w-0 space-y-1 rounded-lg border p-2 ${x.weak ? "border-red-300 bg-red-50/60 dark:border-red-900 dark:bg-red-950/20" : ""}`}>
-                      <p className="flex flex-wrap items-center gap-1 text-sm font-semibold">
-                        {x.weak ? "⚠️ " : ""}{x.name}{x.branch ? <span className="text-xs font-normal text-muted-foreground">· {x.branch}</span> : null}
-                        {x.weak && <span className="rounded-full bg-red-500/15 px-1.5 text-[10px] font-bold text-red-700 dark:text-red-300">يحتاج يتحسّن</span>}
-                        {x.got.length > 0 && <span className="rounded-full bg-emerald-500/15 px-1.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">خذا: {x.got.join("، ")}</span>}
-                      </p>
-                      {x.problems.map((pr) => <p key={pr} className="text-xs text-red-700 dark:text-red-400">✗ {pr}</p>)}
-                      {!x.problems.length && <p className="text-xs text-muted-foreground">ما فيش نقاط ضعف واضحة — قريب.</p>}
-                      {x.toWin.map((t) => <p key={t} className="text-xs text-emerald-800 dark:text-emerald-300">→ باش يربح {t}</p>)}
-                    </div>
-                  ))}
+        <PaperFold title={`📋 شن ناقص اللي ما ربحوش — ${impRest.length}`} note="لكل فرع ومشرف وموظف: شن ناقصه وكيف يربح — اضغط تفتح">
+          <div className="space-y-2 rounded-xl border bg-card p-3">
+            <h4 className="hidden font-bold print:block">📋 شن ناقص اللي ما ربحوش</h4>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              لكل فرع ومشرف وموظف ما خذاش جايزته: <span className="font-semibold text-red-700 dark:text-red-400">✗ نقاط الضعف بالأرقام</span>
+              (⚠️ = عنده 2 وفوق — يحتاج يتحسّن)، و<span className="font-semibold text-emerald-800 dark:text-emerald-300">→ باش يربح</span>: الهدف اللي كان يخلّيه ياخذ الجايزة الشهر هذا، بنفس الحسبة بالضبط.
+              {thanked.size > 0 && " اللي في «يستحقوا الشكر» ملاحظاتهم فوق معاهم."}
+            </p>
+            {(["branch", "manager", "employee"] as const).map((kind) => {
+              const xs = impRest.filter((x) => x.kind === kind);
+              if (!xs.length) return null;
+              return (
+                <div key={kind} className="space-y-1.5">
+                  <p className="text-sm font-bold text-muted-foreground">{{ branch: "الفروع", manager: "المشرفين", employee: "الموظفين" }[kind]}</p>
+                  <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 print:grid-cols-2">
+                    {xs.map((x) => (
+                      <div key={`${x.kind}|${x.name}|${x.branch}`} className={`min-w-0 space-y-1 rounded-lg border p-2 ${x.weak ? "border-red-300 bg-red-50/60 dark:border-red-900 dark:bg-red-950/20" : ""}`}>
+                        <p className="flex flex-wrap items-center gap-1 text-sm font-semibold">
+                          {x.weak ? "⚠️ " : ""}{x.name}{x.branch ? <span className="text-xs font-normal text-muted-foreground">· {x.branch}</span> : null}
+                          {x.weak && <span className="rounded-full bg-red-500/15 px-1.5 text-[10px] font-bold text-red-700 dark:text-red-300">يحتاج يتحسّن</span>}
+                          {x.got.length > 0 && <span className="rounded-full bg-emerald-500/15 px-1.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">خذا: {x.got.join("، ")}</span>}
+                        </p>
+                        {x.problems.map((pr) => <p key={pr} className="text-xs text-red-700 dark:text-red-400">✗ {pr}</p>)}
+                        {!x.problems.length && <p className="text-xs text-muted-foreground">ما فيش نقاط ضعف واضحة — قريب.</p>}
+                        {x.toWin.map((t) => <p key={t} className="text-xs text-emerald-800 dark:text-emerald-300">→ باش يربح {t}</p>)}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </PaperFold>
       )}
 
       <p className="hidden text-sm print:block">
@@ -479,99 +551,105 @@ function AwardsCard({ branches, people, label, open, noWa }: {
         {AWARD_KEYS.filter((k) => activeKeys.includes(k)).map((k) => `${AWARD_LABEL[k]} ${shares[k]}%`).join(" · ")}. جايزة الفرع بالتساوي على بياعين فريقه؛
         المحاسب والعمال من برا الميزانية (في كشف الصرف).
       </p>
-      <div className="space-y-2 rounded-xl border bg-card p-3 print:hidden">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-bold">ميزانية المكافآت</span>
-          <Input type="number" inputMode="numeric" min={0} value={budget || ""} className="h-9 w-32"
-            onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))} />
-          <span className="text-sm">د.ل</span>
+      <PaperFold screenOnly title={`⚙️ الميزانية و«برا الجوايز» — ${fmt(budget)} د.ل`} note="تقسيم الميزانية على الجوايز، والمحاسب والعمال (من برا الميزانية)">
+        <div className="space-y-2 rounded-xl border bg-card p-3 print:hidden">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold">ميزانية المكافآت</span>
+            <Input type="number" inputMode="numeric" min={0} value={budget || ""} className="h-9 w-32"
+              onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))} />
+            <span className="text-sm">د.ل</span>
+          </div>
+          <p className="text-[11px] text-muted-foreground">تتقسم على الجوايز اللي فيها فايز بالنسب هذي (لو جايزة ما فيهاش فايز، نصيبها يتوزّع على الباقيين). جايزة الفرع بالتساوي على بياعين فريقه (المحاسب والعمال برا — تحت).</p>
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {AWARD_KEYS.map((k) => (
+              <label key={k} className="flex items-center justify-between gap-1 rounded-lg border px-2 py-1 text-xs">
+                <span className="min-w-0 truncate">{AWARD_LABEL[k]}</span>
+                <span className="flex items-center gap-0.5">
+                  <input type="number" min={0} max={100} step={0.5} value={shares[k]} onChange={(e) => setShare(k, Math.max(0, Number(e.target.value) || 0))}
+                    className="h-7 w-12 rounded border bg-background px-1 text-center tabular-nums" />%
+                </span>
+              </label>
+            ))}
+          </div>
+          {Math.abs(shareSum - 100) > 0.01 && <p className="text-[11px] text-amber-700 dark:text-amber-400">مجموع النسب {shareSum}% — تتقسم على مجموعها (كأنها من {shareSum}).</p>}
         </div>
-        <p className="text-[11px] text-muted-foreground">تتقسم على الجوايز اللي فيها فايز بالنسب هذي (لو جايزة ما فيهاش فايز، نصيبها يتوزّع على الباقيين). جايزة الفرع بالتساوي على بياعين فريقه (المحاسب والعمال برا — تحت).</p>
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-          {AWARD_KEYS.map((k) => (
-            <label key={k} className="flex items-center justify-between gap-1 rounded-lg border px-2 py-1 text-xs">
-              <span className="min-w-0 truncate">{AWARD_LABEL[k]}</span>
-              <span className="flex items-center gap-0.5">
-                <input type="number" min={0} max={100} step={0.5} value={shares[k]} onChange={(e) => setShare(k, Math.max(0, Number(e.target.value) || 0))}
-                  className="h-7 w-12 rounded border bg-background px-1 text-center tabular-nums" />%
-              </span>
-            </label>
-          ))}
-        </div>
-        {Math.abs(shareSum - 100) > 0.01 && <p className="text-[11px] text-amber-700 dark:text-amber-400">مجموع النسب {shareSum}% — تتقسم على مجموعها (كأنها من {shareSum}).</p>}
-      </div>
 
-      <div className="print:hidden">
-        <AwardExtrasEditor extras={extrasQ.data ?? []} branches={branches.map((b) => ({ code: b.code, name: b.name }))}
-          totals={new Map(extras.map((x) => [x.id, x.total]))} />
-      </div>
+        <div>
+          <AwardExtrasEditor extras={extrasQ.data ?? []} branches={branches.map((b) => ({ code: b.code, name: b.name }))}
+            totals={new Map(extras.map((x) => [x.id, x.total]))} />
+        </div>
+      </PaperFold>
 
       {(payRows.length > 0 || extraRows.length > 0) && (
-        <div className="space-y-1.5 rounded-xl border bg-card p-3 print:break-inside-avoid">
-          <h4 className="font-bold">💵 كشف الصرف</h4>
-          <table className="w-full table-fixed text-sm">
-            <thead>
-              <tr className="text-[11px] text-muted-foreground">
-                <th className="w-[26%] py-1 text-right font-semibold">الاسم</th><th className="text-right font-semibold">من أنهي جايزة</th>
-                <th className="w-[20%] font-semibold">المجموع</th>
-              </tr>
-            </thead>
-            <tbody>
-              {payRows.map(([name, e]) => (
-                <tr key={name} className="border-t">
-                  <td className="py-1.5 font-semibold">{name}</td>
-                  <td className="text-xs text-muted-foreground">{e.from.join(" · ") || "—"}</td>
-                  <td className="text-center font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{fmt(e.awards)}</td>
+        <PaperFold title={`💵 كشف الصرف — ${fmt(paidAwards + extrasTotal)} د.ل`} note={`${payRows.length + extraRows.length} واحد: كل واحد قداش ومن أنهي جايزة — اضغط تفتح`}>
+          <div className="space-y-1.5 rounded-xl border bg-card p-3 print:break-inside-avoid">
+            <h4 className="hidden font-bold print:block">💵 كشف الصرف</h4>
+            <table className="w-full table-fixed text-sm">
+              <thead>
+                <tr className="text-[11px] text-muted-foreground">
+                  <th className="w-[26%] py-1 text-right font-semibold">الاسم</th><th className="text-right font-semibold">من أنهي جايزة</th>
+                  <th className="w-[20%] font-semibold">المجموع</th>
                 </tr>
-              ))}
-              <tr className="border-t-2 font-bold">
-                <td className="py-1.5">{extraRows.length ? "من الميزانية" : "المجموع"}</td><td />
-                <td className="text-center tabular-nums">{fmt(paidAwards)} د.ل</td>
-              </tr>
-              {extraRows.map((x) => (
-                <tr key={x.id} className="border-t">
-                  <td className="py-1.5 font-semibold">{x.name}</td>
-                  <td className="text-xs text-muted-foreground">{x.from.map((f) => `${f.title} ${fmt(f.amount)}`).join(" · ")} — برا الميزانية</td>
-                  <td className="text-center font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{fmt(x.total)}</td>
+              </thead>
+              <tbody>
+                {payRows.map(([name, e]) => (
+                  <tr key={name} className="border-t">
+                    <td className="py-1.5 font-semibold">{name}</td>
+                    <td className="text-xs text-muted-foreground">{e.from.join(" · ") || "—"}</td>
+                    <td className="text-center font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{fmt(e.awards)}</td>
+                  </tr>
+                ))}
+                <tr className="border-t-2 font-bold">
+                  <td className="py-1.5">{extraRows.length ? "من الميزانية" : "المجموع"}</td><td />
+                  <td className="text-center tabular-nums">{fmt(paidAwards)} د.ل</td>
                 </tr>
-              ))}
-              {extraRows.length > 0 && (
-                <>
-                  <tr className="border-t font-bold">
-                    <td className="py-1.5">برا الميزانية</td><td />
-                    <td className="text-center tabular-nums">{fmt(extrasTotal)} د.ل</td>
+                {extraRows.map((x) => (
+                  <tr key={x.id} className="border-t">
+                    <td className="py-1.5 font-semibold">{x.name}</td>
+                    <td className="text-xs text-muted-foreground">{x.from.map((f) => `${f.title} ${fmt(f.amount)}`).join(" · ")} — برا الميزانية</td>
+                    <td className="text-center font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{fmt(x.total)}</td>
                   </tr>
-                  <tr className="border-t-2 font-black">
-                    <td className="py-1.5">الكل</td><td />
-                    <td className="text-center tabular-nums">{fmt(paidAwards + extrasTotal)} د.ل</td>
-                  </tr>
-                </>
-              )}
-            </tbody>
-          </table>
-          {Math.abs(paidAwards - budget) > 0 && Math.abs(paidAwards - budget) < 20 && <p className="text-[11px] text-muted-foreground">فرق {fmt(Math.abs(paidAwards - budget))} د.ل من التقريب.</p>}
-        </div>
+                ))}
+                {extraRows.length > 0 && (
+                  <>
+                    <tr className="border-t font-bold">
+                      <td className="py-1.5">برا الميزانية</td><td />
+                      <td className="text-center tabular-nums">{fmt(extrasTotal)} د.ل</td>
+                    </tr>
+                    <tr className="border-t-2 font-black">
+                      <td className="py-1.5">الكل</td><td />
+                      <td className="text-center tabular-nums">{fmt(paidAwards + extrasTotal)} د.ل</td>
+                    </tr>
+                  </>
+                )}
+              </tbody>
+            </table>
+            {Math.abs(paidAwards - budget) > 0 && Math.abs(paidAwards - budget) < 20 && <p className="text-[11px] text-muted-foreground">فرق {fmt(Math.abs(paidAwards - budget))} د.ل من التقريب.</p>}
+          </div>
+        </PaperFold>
       )}
     </Card>
   );
 }
 
 /** «كل واحد وشن دار»: كل فرع ومشرف وموظف — حتى اللي ما ربحوش ولا فواتيرهم قليلة — بترتيبه وأحسن حاجة دارها. */
-function EveryoneCard({ branches, people }: { branches: AwardBranch[]; people: AwardPerson[] }) {
-  const list = everyone(branches, people, computeAwards(branches, people));
+function EveryoneCard({ branches, people, rise }: { branches: AwardBranch[]; people: AwardPerson[]; rise?: RiseMap }) {
+  const list = everyone(branches, people, computeAwards(branches, people, { rise }));
   const groups = [
     { kind: "branch", title: "الفروع", how: "بنقاط «أحسن فرع»." },
     { kind: "manager", title: "المشرفين", how: "بنقاط «أحسن مشرف» (فريقهم) — وميدالياتهم على شغلهم هم وعلى فريقهم." },
     { kind: "employee", title: "الموظفين",
-      how: "الترتيب العام = متوسط الجوايز الثلاثة (أحسن موظف، أحسن فواتير، أحسن مبيعات)، كل وحدة قدام الأحسن فيها — الجودة والكمية مع بعض." },
+      how: "الترتيب العام = متوسط «أحسن موظف» و«أحسن موظف مبيعات»، كل وحدة قدام الأحسن فيها — الجودة والكمية مع بعض." },
   ] as const;
   return (
     <Card className="min-w-0 space-y-3 p-3 print:break-before-page print:shadow-none">
       <h3 className="text-lg font-bold">🌟 كل واحد وشن دار — الترتيب الكامل</h3>
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        ما فيش حد يتنسى: كل واحد بترتيبه بنفس حسبة الجوايز، و🥇🥈🥉 في كل حاجة كان فيها من الأوائل (الموظفين: الثلاثة الأوائل؛ الفروع والمشرفين: الأول بس)،
-        وتحتها أرقامه كلها. «قطع قديمة» هنا = أكثر من سنة (نفس الجوايز)، و🤝 البيعة المشتركة مكتوبة لحالها.
-      </p>
+      <PaperFold title="ℹ️ كيف ينقرا الترتيب؟" note="🥇🥈🥉، القطع القديمة، والبيعة المشتركة">
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          ما فيش حد يتنسى: كل واحد بترتيبه بنفس حسبة الجوايز، و🥇🥈🥉 في كل حاجة كان فيها من الأوائل (الموظفين: الثلاثة الأوائل؛ الفروع والمشرفين: الأول بس)،
+          وتحتها أرقامه كلها. «قطع قديمة» هنا = أكثر من سنة (نفس الجوايز)، و🤝 البيعة المشتركة مكتوبة لحالها.
+        </p>
+      </PaperFold>
       {groups.map((g) => {
         const xs = list.filter((x) => x.kind === g.kind);
         if (!xs.length) return null;

@@ -15,13 +15,13 @@ const nMin = (n: number) => (n === 1 ? "دقيقة" : n === 2 ? "دقيقتين"
 const sg = (v: number) => `${v > 0 ? "+" : ""}${v}%`;
 const waWindowTxt = (m: number) => (m % 60 === 0 ? (m === 60 ? "ساعة" : m === 120 ? "ساعتين" : `${m / 60} ساعات`) : `${m} دقيقة`);
 
-/** الجودة من 100 (جداول الاجتماع): متوسط 4 — سجّل الزبون، بطاقة الولاء، زباين رجعوله (لو عنده 5 زباين وفوق)،
- *  سجّل الفاتورة في وقتها. الأجزاء ترجع مع النتيجة باش المثال يبيّن الحسبة. */
+/** الجودة من 100 (جداول الاجتماع): متوسط 3 — سجّل الزبون، بطاقة الولاء، سجّل الفاتورة في وقتها. «زباين رجعوله»
+ *  طلعت منها (ديسمبر 2026): كانت تدخل على اللي سجّل 5 زباين وفوق بس، فتعاقب اللي يسجّل — تبان في الجداول بالعدد.
+ *  الأجزاء ترجع مع النتيجة باش المثال يبيّن الحسبة. */
 export function quality(p: { invoices: number; rec: number; cards: number; customers: number; returners: number; onTime: number | null }) {
   const parts: { label: string; v: number }[] = [];
   if (p.invoices > 0) {
     parts.push({ label: "سجّل الزبون", v: p.rec / p.invoices }, { label: "بطاقة الولاء", v: p.cards / p.invoices });
-    if (p.customers >= MIN_INV) parts.push({ label: "زباين رجعوله", v: p.returners / p.customers });
   }
   if (p.onTime != null) parts.push({ label: "في وقتها", v: p.onTime / 100 });
   const score = p.invoices >= MIN_INV && parts.length ? Math.round((parts.reduce((a, x) => a + x.v, 0) / parts.length) * 100) : null;
@@ -135,7 +135,7 @@ export function howCounted(branches: AwardBranch[], people: AwardPerson[], wa?: 
     const scored = ps.map((p) => ({ p, q: quality(p) })).filter((x) => x.q.score != null);
     const top = scored.sort((a, b) => (b.q.score ?? 0) - (a.q.score ?? 0) || b.p.invoices - a.p.invoices)[0];
     const ex = top ? [`${who(top.p)} جودته ${top.q.score}: ${top.q.parts.map((x) => `${x.label} ${Math.round(x.v * 100)}%`).join(" + ")} — متوسطهم ${top.q.score}.`] : [];
-    out.push({ title: "«الجودة» من 100 (في الجداول)", what: `متوسط 4 حاجات من شغل الموظف نفسه: سجّل الزبون، بطاقة الولاء، زباين رجعوله (لو عنده ${MIN_INV} زباين وفوق)، والفواتير في وقتها. ما فيهاش وزن ولا فلوس — الفاتورة الكبيرة ما تزيدش ولا تنقّص. اللي عنده أقل من ${MIN_INV} فواتير ما عندهش جودة.`, examples: ex });
+    out.push({ title: "«الجودة» من 100 (في الجداول)", what: `متوسط 3 حاجات من شغل الموظف نفسه: سجّل الزبون، بطاقة الولاء، والفواتير في وقتها. ما فيهاش وزن ولا فلوس — الفاتورة الكبيرة ما تزيدش ولا تنقّص. اللي عنده أقل من ${MIN_INV} فواتير ما عندهش جودة.`, examples: ex });
   }
   return out;
 }
@@ -164,7 +164,7 @@ export function fixList(o: {
     ...(noEvalE.length ? [`الموظفين: ${noEvalE.map((p) => `${p.name} (${bName(p.code)})`).join("، ")} — مشرفهم ما قيّمهمش، فالتقييم مش داخل في «أحسن موظف».`] : []),
     "كمّلوهم من لوحة التقييم ← «مين اتقيّم ومين لا»، والجوايز تتحسب من جديد وحدها.",
   ] });
-  if (o.noWa) out.push({ tone: "red", title: "ما فيش ملف واتساب للشهر", lines: ["«أحسن فرع» انحسب بلا سرعة الرد. ارفع ملف القروب من «المحلات ← سرعة الرد» قبل ما تطبع."] });
+  if (o.noWa) out.push({ tone: "red", title: "ما فيش ملف واتساب للشهر", lines: ["«أحسن فرع» انحسب بلا سرعة الرد. ارفع ملف القروب من «الموظفين ← الحضور ← سرعة الرد في الواتساب» قبل ما تطبع."] });
   for (const s of o.checks?.suspect ?? []) out.push({ tone: "amber", title: `فاتورة تبي مراجعة: ${bName(s.branch_code)} رقم ${s.invoice_no} (${dm(s.date)})`, lines: [
     `${s.lines > 1 ? `${s.lines} قطع` : "قطعة"} وزنها ${s.grams} جم، بلا اسم زبون، والجرام بـ ${g0(s.rate)} د.ل والمعتاد في الفرع ${g0(s.usual)} — غالباً بيعة جملة ولا مسبوك ما تكتبش اسمه.`,
     `توا محسوبة${s.seller ? ` على ${s.seller} و` : " "}على الفرع. لو هي جملة ولا مسبوك: اكتبوا في اسم الزبون في أمارسوفت «ذهب مسبوك» ولا «كسر» وتطلع من الحسبة وحدها.`,
@@ -175,7 +175,7 @@ export function fixList(o: {
     "البائع يختار اسمه في كل فاتورة في أمارسوفت؛ لو نسي، المشرف يصلّحها نفس اليوم.",
   ] });
   const placeholder = (o.extras ?? []).filter((x) => /^(عامل \d+|اسم جديد)$/.test(x.name.trim()));
-  if (placeholder.length) out.push({ tone: "amber", title: "«برا الجوايز» ناقصها أسماء", lines: [`${placeholder.map((x) => `«${x.name}»`).join("، ")} — اكتب أسماهم الصحيحة في صفحة الاجتماع (تحت الميزانية) باش يطلعوا صح في كشف الصرف.`] });
+  if (placeholder.length) out.push({ tone: "amber", title: "«برا الجوايز» ناقصها أسماء", lines: [`${placeholder.map((x) => `«${x.name}»`).join("، ")} — اكتب أسماهم الصحيحة في صفحة الاجتماع (افتح «الميزانية وبرا الجوايز» تحت الجوايز) باش يطلعوا صح في كشف الصرف.`] });
   const few = o.people.filter((p) => p.invoices > 0 && p.invoices < MIN_INV);
   if (few.length) out.push({ tone: "info", title: `أقل من ${MIN_INV} فواتير — ما دخلوش ترتيب الموظفين`, lines: [
     `${few.map((p) => `${p.name} (${bName(p.code)}) ${nInv(p.invoices)}`).join("، ")}. لو باعوا أكثر ومكتوب على اسم غيرهم ولا بلا اسم، صلّحوها في أمارسوفت.`,

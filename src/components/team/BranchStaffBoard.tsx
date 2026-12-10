@@ -10,7 +10,8 @@ import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import MonthPicker from "@/components/MonthPicker";
-import { periodDays, periodLabel, prevMonth, previousDays, tripoliToday, type Period } from "@/lib/amarsoft";
+import { usePeriodParam } from "@/hooks/usePeriodParam";
+import { periodDays, periodLabel, previousDays, type Period } from "@/lib/amarsoft";
 import { useEntryLag, type EntryStat } from "@/lib/entryLag";
 import { PersonCard, f, loadWeights, notesFor, useStaffNumbers, type M, type Note, type Who } from "@/pages/StaffEval";
 import { branchNotes, useReportOps, type Ops } from "@/components/team/MonthReport";
@@ -197,7 +198,7 @@ function BranchTable({ rows, entry, ops, blocks, staffCount, onPick }: {
 
 export default function BranchStaffBoard() {
   // أول 10 أيام في الشهر: يفتح على الشهر اللي فات (الشهر الحالي لسه في أوله).
-  const [period, setPeriod] = useState<Period>(() => { const t = tripoliToday(); return Number(t.slice(8, 10)) <= 10 ? `m:${prevMonth(t.slice(0, 7))}` : "month"; });
+  const [period, setPeriod] = usePeriodParam<Period>("month", { allowYear: true });
   const [sort, setSort] = useState<SortKey>("score");
   const [open, setOpen] = useState<string | null>(null);
   const [openEach, setOpenEach] = useState<string | null>(null);

@@ -3,7 +3,9 @@
 //  * اللوحة: الدرجة من تقييمهم لبعض بس (المشرف للموظف، الموظفين للمشرف) — التقييم الذاتي لوحده للمقارنة،
 //    وعلامة على اللي قيّم نفسه 5 في كل البنود. مين اتقيّم ومين لا (يوم بيوم)، الفروع، البنود، وشهر بشهر.
 //    كل رقم واسم ويوم يتضغط ويفتح تفاصيله (الحسبة في lib/evalBoard، والأقسام في components/evaluations).
-//  * تسجيل تقييم: نفس استمارة الرابط، لأيمن يسجّل عن اللي ما يعرفوش يبلّغوا.
+//    تحت (للإدارة): تقييم سراج لحاله — ما يدخلش في الدرجة.
+//  * تسجيل تقييم: نفس استمارة الرابط، لأيمن يسجّل عن اللي ما يعرفوش يبلّغوا. وللإدارة «تقييم سراج»
+//    (نفس صفحة /visit-eval، ورابطها يتنسخ ويتبعت لسراج).
 //  * الإعدادات: رابط التقييم (نسخ/واتساب)، قائمة الموظفين، والمسؤولين على التقييم.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,8 +22,9 @@ import { BranchesCard, CriteriaCard, Kpis, ResultCard, SelfCompare, TrendCard, W
 import { EvalDetail } from "@/components/evaluations/EvalDetail";
 import type { Detail } from "@/components/evaluations/bits";
 import { businessToday } from "@/lib/dates";
-import { GM_EVAL_ENABLED, SELF_EVAL_ENABLED, db, defaultMonth, isYmd, monthLabel, monthStart, shiftMonth, type EvalStaff, type Evaluation, useIsEvalAdmin } from "@/lib/evaluation";
+import { GM_EVAL_ENABLED, SELF_EVAL_ENABLED, boardMonths, db, isYmd, monthLabel, monthStart, shiftMonth, type EvalStaff, type Evaluation, useIsEvalAdmin } from "@/lib/evaluation";
 import { buildBoard } from "@/lib/evalBoard";
+import { VisitEvalForm, VisitMonthCard } from "@/pages/VisitEval";
 
 type Tab = "board" | "record" | "settings";
 
@@ -47,8 +50,8 @@ export default function Evaluations() {
   const isAdmin = roles.includes("admin");
   const allowed = useIsEvalAdmin();
   const [tab, setTab] = useState<Tab>("board");
-  const [month, setMonth] = useState(() => defaultMonth(businessToday()));
-  const [recordMode, setRecordMode] = useState<"gm" | "behalf">(GM_EVAL_ENABLED ? "gm" : "behalf");
+  const [month, setMonth] = useState(() => boardMonths(businessToday())[0] ?? "");
+  const [recordMode, setRecordMode] = useState<"gm" | "behalf" | "siraj">(GM_EVAL_ENABLED ? "gm" : "behalf");
   // التفاصيل: كل ضغطة تفتح فوق اللي قبلها، و«رجوع» يرجّع خطوة.
   const [stack, setStack] = useState<Detail[]>([]);
   const open = useCallback((d: Detail) => setStack((s) => [...s, d]), []);
@@ -72,7 +75,8 @@ export default function Evaluations() {
   });
 
   const b = useMemo(() => (data ? buildBoard(data.staff, data.evals, month, businessToday()) : null), [data, month]);
-  const months = Array.from({ length: 6 }, (_, i) => shiftMonth(defaultMonth(businessToday()), -i));
+  // من الشهر الحالي لورا، واللوحة تفتح على الشهر الحالي من أول يوم (الشهر اللي فات زر جنبه).
+  const months = boardMonths(businessToday());
 
   if (allowed === undefined) return <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>;
   if (!allowed) return <Card className="max-w-md mx-auto p-6 text-center text-muted-foreground">هذي الصفحة للمدير العام ومسؤول التقييم بس.</Card>;
@@ -98,18 +102,28 @@ export default function Evaluations() {
 
       {tab === "record" && (
         <Card className="p-3 space-y-3">
-          {GM_EVAL_ENABLED && (
-            <div className="grid grid-cols-2 gap-1.5">
-              <Button variant={recordMode === "gm" ? "default" : "outline"} onClick={() => setRecordMode("gm")}>تقييم المدير العام</Button>
+          {(GM_EVAL_ENABLED || isAdmin) && (
+            <div className="flex gap-1.5 [&>*]:flex-1">
+              {GM_EVAL_ENABLED && <Button variant={recordMode === "gm" ? "default" : "outline"} onClick={() => setRecordMode("gm")}>تقييم المدير العام</Button>}
               <Button variant={recordMode === "behalf" ? "default" : "outline"} onClick={() => setRecordMode("behalf")}>نيابة عن موظف</Button>
+              {isAdmin && <Button variant={recordMode === "siraj" ? "default" : "outline"} onClick={() => setRecordMode("siraj")}>تقييم سراج</Button>}
             </div>
           )}
+          {recordMode === "siraj" && isAdmin ? (<>
+            <p className="text-sm text-muted-foreground">سراج يقيّم أي موظف في أي فرع يكون فيه — اليوم، ولا أمس لو فاته. لحاله، ما يدخلش في الدرجة ولا الجوايز.</p>
+            <Button variant="outline" size="sm" className="w-full" onClick={() => {
+              const url = `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}/visit-eval`;
+              navigator.clipboard?.writeText(url).then(() => toast.success("انسخ الرابط — ابعته لسراج"), () => toast.error(url));
+            }}><Copy className="size-4" />انسخ رابط سراج</Button>
+            <VisitEvalForm />
+          </>) : (<>
           <p className="text-sm text-muted-foreground">
             {recordMode === "gm"
               ? "تقييم المدير العام لكل موظف ومشرف: الحضور والانصراف، الالتزام، النتائج… منفصل على تقييم المشرف."
               : "سجّل التقييم اللي وصلك من موظف ولا مشرف ما يعرفش يبعته من الرابط — اختار اسمه وعبّي البنود كيف قالك."}
           </p>
           <EvaluationForm key={recordMode} recorder={recordMode === "behalf"} gm={recordMode === "gm"} />
+          </>)}
         </Card>
       )}
 
@@ -138,6 +152,7 @@ export default function Evaluations() {
             <section id="ev-criteria" className="scroll-mt-24"><CriteriaCard b={b} open={open} /></section>
           </div>
           <TrendCard b={b} />
+          {isAdmin && data && <VisitMonthCard key={month} staff={data.staff.filter((s) => s.active !== false && s.role === "employee")} month={month} />}
         </>
       ))}
 

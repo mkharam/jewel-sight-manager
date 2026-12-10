@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import MonthPicker from "@/components/MonthPicker";
+import { usePeriodParam } from "@/hooks/usePeriodParam";
 import { sb, periodDays, prevMonth, monthName, tripoliToday, isMonthPeriod, type Period } from "@/lib/amarsoft";
 import { useEntryLag, useEntryLagByBranchId, type EntryStat } from "@/lib/entryLag";
 import { summaryText } from "@/lib/evalBoard";
@@ -263,14 +264,15 @@ function BranchMatrix({ codes, names, rows }: { codes: string[]; names: Map<stri
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => {
+            {rows.map((r, ri) => {
               if (r.group) return <tr key={`g-${r.group}`} className="border-t bg-muted/30"><td colSpan={codes.length + 2} className="px-2 py-1 text-[11px] font-bold text-primary sm:text-xs">{r.group}</td></tr>;
               const vals = codes.map((c) => r.get(c));
               const valid = vals.filter((v): v is number => v !== null && Number.isFinite(v));
               const hi = r.better && valid.length > 1 ? Math.max(...valid) : null, lo = r.better && valid.length > 1 ? Math.min(...valid) : null;
               const tot = r.total === "none" ? null : typeof r.total === "function" ? r.total(codes) : valid.reduce((a, b) => a + b, 0);
               return (
-                <tr key={r.label} className="border-t">
+                // «الوزن (جم)» يتعاود (البيع والمخزون) — المفتاح برقم السطر.
+                <tr key={`${ri}-${r.label}`} className="border-t">
                   <td className="sticky right-0 z-10 whitespace-nowrap bg-card px-2 py-1.5 font-medium">{r.label}</td>
                   {vals.map((v, i) => {
                     const best = v !== null && hi !== lo && v === (r.better === "high" ? hi : lo);
@@ -372,7 +374,7 @@ export function useReportOps(from: string, to: string) {
 export default function MonthReport() {
   const today = tripoliToday();
   // أول 10 أيام في الشهر: التقرير على الشهر اللي فات (اللي خلص). بعدها: الشهر الحالي لين اليوم.
-  const [period, setPeriod] = useState<Period>(() => `m:${Number(today.slice(8, 10)) <= 10 ? prevMonth(today.slice(0, 7)) : today.slice(0, 7)}`);
+  const [period, setPeriod] = usePeriodParam<Period>(() => `m:${today.slice(0, 7)}`);
   const ym = isMonthPeriod(period) ? period.slice(2) : today.slice(0, 7);
   const { from, to } = periodDays(period);
   const weights = useMemo(loadWeights, []);

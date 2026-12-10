@@ -13,11 +13,13 @@ import { isShared } from "@/lib/teamMatch";
 import { Badges, roleLabel } from "@/components/evaluations/bits";
 import { abovePct, avgInv, custPct, int, useTeamBlocks, type Block, type Line } from "@/components/team/teamBlocks";
 import MonthPicker from "@/components/MonthPicker";
+import { usePeriodParam } from "@/hooks/usePeriodParam";
+import { TabLink } from "@/components/PageTabs";
 
 const PERIODS: { key: Period; label: string }[] = [{ key: "week", label: "الأسبوع" }, { key: "month", label: "الشهر" }, { key: "year", label: "السنة" }];
 
 export default function TeamCompare() {
-  const [period, setPeriod] = useState<Period>("month");
+  const [period, setPeriod] = usePeriodParam<Period>("month", { allowYear: true });
   const [open, setOpen] = useState<string | null>(null);
   const { from, to } = periodDays(period);
   const { blocks, month, ...q } = useTeamBlocks(from, to);
@@ -209,7 +211,7 @@ function LineDetail({ l }: { l: Line }) {
       {p && !s && <p className="text-[11px] text-muted-foreground">ما لقيتش اسمه بين بائعين أمارسوفت في فرعه — لو يبيع باسم ثاني، اربط حسابه في أمارسوفت.</p>}
       <div className="flex flex-wrap gap-3 text-xs font-semibold">
         {p && <Link to="/team?tab=evaluations" className="text-primary underline">تفاصيل التقييم</Link>}
-        {s && <Link to="/team?tab=numbers" className="text-primary underline">أرقام البائع كاملة</Link>}
+        {s && <TabLink to="/team" tab="numbers" className="text-primary underline">أرقام البائع كاملة</TabLink>}
       </div>
     </div>
   );

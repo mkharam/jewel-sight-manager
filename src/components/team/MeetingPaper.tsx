@@ -1,6 +1,6 @@
 // ورق الاجتماع: الغلاف (في الطباعة بس)، «قبل الاجتماع — تصليحات»، و«كيف تنحسب كل نقطة» بأمثلة من أرقام الشهر.
 // الحسبة في lib/meetingPaper.ts — هنا العرض بس.
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Download, ExternalLink, FileText, Loader2, Printer, Share2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -99,25 +99,58 @@ const TONE: Record<FixItem["tone"], { cls: string; icon: string }> = {
   info: { cls: "bg-card", icon: "ℹ️" },
 };
 
-/** «قبل الاجتماع — تصليحات»: الأحمر يتصلّح قبل ما تعلن، الأصفر يبي مراجعة، والباقي للعلم. */
+/** «قبل الاجتماع — تصليحات»: للمدير قبل ما يعرض الصفحة — في الشاشة سطر بالأعداد (⛔ يتصلّح قبل ما تعلن، ⚠️ يبي
+ *  مراجعة، ℹ️ للعلم) يتفتح بضغطة؛ في الورق (الطباعة وPDF) كامل دايماً. */
 export function FixCard({ items }: { items: FixItem[] }) {
+  const [open, setOpen] = useState(false);
+  if (!items.length) {
+    return <p className="rounded-lg border bg-card p-2 text-sm print:border-black">✓ قبل الاجتماع: ما فيش حاجة تبي تصليح — الأرقام جاهزة.</p>;
+  }
+  const counts = (Object.keys(TONE) as FixItem["tone"][])
+    .map((t) => [t, items.filter((x) => x.tone === t).length] as const).filter(([, n]) => n > 0);
+  const urgent = items.some((x) => x.tone === "red");
   return (
-    <Card className="min-w-0 space-y-2 p-3 print:border-black print:shadow-none">
-      <h3 className="text-lg font-bold">🛠️ قبل الاجتماع — تصليحات وملاحظات</h3>
-      {!items.length ? <p className="text-sm">✓ ما فيش حاجة تبي تصليح — الأرقام جاهزة.</p> : (
-        <>
-          <p className="text-xs text-muted-foreground">⛔ = تتصلّح قبل ما تعلن الجوايز · ⚠️ = تبي مراجعة (ممكن تبدّل الأرقام) · ℹ️ = للعلم.</p>
-          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 print:grid-cols-2">
-            {items.map((x) => (
-              <div key={x.title} className={`min-w-0 space-y-0.5 rounded-lg border p-2 text-sm print:break-inside-avoid ${TONE[x.tone].cls}`}>
-                <p className="font-bold">{TONE[x.tone].icon} {x.title}</p>
-                {x.lines.map((l) => <p key={l} className="text-xs leading-relaxed">{l}</p>)}
-              </div>
-            ))}
-          </div>
-        </>
-      )}
+    <Card className={`min-w-0 space-y-2 p-3 print:border-black print:shadow-none ${urgent ? "border-red-500/60" : ""}`}>
+      <button type="button" className="flex w-full items-center justify-between gap-2 text-right" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        <span className="min-w-0">
+          <span className="block text-lg font-bold">🛠️ قبل الاجتماع — تصليحات وملاحظات</span>
+          <span className="block text-xs text-muted-foreground print:hidden">
+            {counts.map(([t, n]) => `${TONE[t].icon} ${n}`).join(" · ")} — ليك انت قبل ما تعرض الصفحة، اضغط تفتح
+          </span>
+        </span>
+        <ChevronDown className={`size-5 shrink-0 transition-transform print:hidden ${open ? "rotate-180" : ""}`} />
+      </button>
+      <div className={`${open ? "" : "hidden"} space-y-2 print:block`}>
+        <p className="text-xs text-muted-foreground">⛔ = تتصلّح قبل ما تعلن الجوايز · ⚠️ = تبي مراجعة (ممكن تبدّل الأرقام) · ℹ️ = للعلم.</p>
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 print:grid-cols-2">
+          {items.map((x) => (
+            <div key={x.title} className={`min-w-0 space-y-0.5 rounded-lg border p-2 text-sm print:break-inside-avoid ${TONE[x.tone].cls}`}>
+              <p className="font-bold">{TONE[x.tone].icon} {x.title}</p>
+              {x.lines.map((l) => <p key={l} className="text-xs leading-relaxed">{l}</p>)}
+            </div>
+          ))}
+        </div>
+      </div>
     </Card>
+  );
+}
+
+/** جزء مسكّر في الشاشة (سطر بعنوانه، يتفتح بضغطة). في الورق (الطباعة وPDF) مفتوح دايماً — ولا مخبّي كامل لو screenOnly
+ *  (إعدادات زي الميزانية). باش صفحة الاجتماع قدام الإدارة والمشرفين تبان فيها الحاجات المهمة بس. */
+export function PaperFold({ title, note, screenOnly = false, children }: { title: ReactNode; note?: ReactNode; screenOnly?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`min-w-0 space-y-2 ${screenOnly ? "print:hidden" : ""}`}>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
+        className="flex w-full items-center gap-2 rounded-xl border bg-card px-3 py-2 text-right print:hidden">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-bold">{title}</span>
+          {note && <span className="block text-xs text-muted-foreground">{note}</span>}
+        </span>
+        <ChevronDown className={`size-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      <div className={`${open ? "" : "hidden"} print:block`}>{children}</div>
+    </div>
   );
 }
 
