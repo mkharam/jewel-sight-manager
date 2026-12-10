@@ -59,7 +59,7 @@ $btnPause = New-Object Windows.Forms.Button; $btnPause.AutoSize = $true
 $btnLogin = New-Object Windows.Forms.Button; $btnLogin.Text = 'دخول'; $btnLogin.AutoSize = $true
 $bar.Controls.AddRange(@($btnType, $btnUndo, $btnPause, $btnLogin))
 $form.Controls.Add($bar)
-$status.BringToFront()
+$list.BringToFront()   # the Fill control must dock last, or the status line covers the list's header and first row
 
 function Set-Status([string]$t, [string]$color = 'Black') { $status.Text = $t; $status.ForeColor = [Drawing.Color]::FromName($color); [Windows.Forms.Application]::DoEvents() }
 function Update-PauseButton { $btnPause.Text = if ($script:paused) { 'كمّل' } else { 'وقّف' }; $btnPause.Visible = ($mode -eq 'auto') }
