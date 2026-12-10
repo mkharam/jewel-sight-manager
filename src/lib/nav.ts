@@ -89,6 +89,7 @@ export const NAV: NavSection[] = [
       { to: "/debts", label: "الديون", hint: "الزبائن اللي عليهم دين من البيع بالآجل، وتسجيل الدفعات", icon: Wallet, roles: ["supervisor", "manager"], keywords: "دين ديون آجل اجل باقي عليه دفعة دولار" },
       { to: "/closing", label: "إقفال اليوم", hint: "تسليم الخزينة آخر اليوم", icon: Landmark, roles: ["manager"], keywords: "خزينة" },
       { to: "/evaluations", label: "تقييم الموظفين", hint: "المشرف كل يوم، والموظفين مرتين في الشهر", icon: ClipboardList, roles: ["evalRecorder"] },
+      { to: "/visit-eval", label: "تقييم الزيارة", hint: "سراج: قيّم أي موظف في أي فرع، اليوم ولا أمس", icon: ClipboardList, roles: A, keywords: "سراج زيارة تقييم فروع" },
     ],
   },
   {

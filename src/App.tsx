@@ -47,6 +47,7 @@ const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 const SaleReceipt = lazy(() => import("@/pages/SaleReceipt"));
 const Watches = lazy(() => import("@/pages/Watches"));
 const Evaluations = lazy(() => import("@/pages/Evaluations"));
+const VisitEval = lazy(() => import("@/pages/VisitEval"));
 const EvaluatePublic = lazy(() => import("@/pages/EvaluatePublic"));
 const Loyalty = lazy(() => import("@/pages/Loyalty"));
 const LoyaltyCard = lazy(() => import("@/pages/LoyaltyCard"));
@@ -208,6 +209,7 @@ const App = () => (
                 <Route path="/accountant" element={<Navigate to="/money?tab=accountant" replace />} />
                 {/* المدير العام ومسؤول التقييم (أيمن) — الصلاحية في قاعدة البيانات (is_eval_admin). */}
                 <Route path="/evaluations" element={<Evaluations />} />
+                <Route path="/visit-eval" element={<VisitEval />} />
                 <Route path="/buybacks" element={<RequireRole allow={["admin", "manager"]}><Buybacks /></RequireRole>} />
                 <Route path="/closing" element={<RequireRole allow={["admin", "manager"]}><DailyClosing /></RequireRole>} />
                 <Route path="/admin/repairs" element={<RequireRole allow={["admin", "manager", "supervisor"]}><Repairs /></RequireRole>} />

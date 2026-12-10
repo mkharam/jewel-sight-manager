@@ -3,6 +3,7 @@
 //  * اللوحة: الدرجة من تقييمهم لبعض بس (المشرف للموظف، الموظفين للمشرف) — التقييم الذاتي لوحده للمقارنة،
 //    وعلامة على اللي قيّم نفسه 5 في كل البنود. مين اتقيّم ومين لا (يوم بيوم)، الفروع، البنود، وشهر بشهر.
 //    كل رقم واسم ويوم يتضغط ويفتح تفاصيله (الحسبة في lib/evalBoard، والأقسام في components/evaluations).
+//    تحت: تقييم الزيارة (سراج، صفحة /visit-eval) لحاله — ما يدخلش في الدرجة.
 //  * تسجيل تقييم: نفس استمارة الرابط، لأيمن يسجّل عن اللي ما يعرفوش يبلّغوا.
 //  * الإعدادات: رابط التقييم (نسخ/واتساب)، قائمة الموظفين، والمسؤولين على التقييم.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -22,6 +23,7 @@ import type { Detail } from "@/components/evaluations/bits";
 import { businessToday } from "@/lib/dates";
 import { GM_EVAL_ENABLED, SELF_EVAL_ENABLED, boardMonths, db, isYmd, monthLabel, monthStart, shiftMonth, type EvalStaff, type Evaluation, useIsEvalAdmin } from "@/lib/evaluation";
 import { buildBoard } from "@/lib/evalBoard";
+import { VisitMonthCard } from "@/pages/VisitEval";
 
 type Tab = "board" | "record" | "settings";
 
@@ -139,6 +141,7 @@ export default function Evaluations() {
             <section id="ev-criteria" className="scroll-mt-24"><CriteriaCard b={b} open={open} /></section>
           </div>
           <TrendCard b={b} />
+          {data && <VisitMonthCard key={month} staff={data.staff.filter((s) => s.active !== false && s.role === "employee")} month={month} />}
         </>
       ))}
 
