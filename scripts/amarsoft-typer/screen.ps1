@@ -1,0 +1,157 @@
+﻿# screen.ps1 - screen helpers for the typer: focus the Remote Desktop window, OCR, mouse, keys, Arabic clipboard.
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+
+if (-not ('ATWin' -as [type])) {
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class ATWin {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L; public int T; public int R; public int B; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  public static bool CoversScreen(IntPtr h, int w, int hh) { RECT r; if (!GetWindowRect(h, out r)) return false; return r.L <= 0 && r.T <= 0 && r.R >= w && r.B >= hh; }
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [StructLayout(LayoutKind.Sequential)] public struct PT { public int X; public int Y; }
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(PT p);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [StructLayout(LayoutKind.Sequential)] struct KI { public ushort vk; public ushort scan; public uint flags; public uint time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Explicit, Size = 40)] struct INP { [FieldOffset(0)] public uint type; [FieldOffset(8)] public KI ki; }
+  [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INP[] i, int size);
+  // Unicode key events: the character arrives as itself whatever keyboard layout (Arabic/English) the remote uses.
+  public static uint TypeUnicode(string s) {
+    var list = new System.Collections.Generic.List<INP>();
+    foreach (char c in s) {
+      INP d = new INP(); d.type = 1; d.ki.scan = c; d.ki.flags = 0x0004; list.Add(d);
+      INP u = new INP(); u.type = 1; u.ki.scan = c; u.ki.flags = 0x0004 | 0x0002; list.Add(u);
+    }
+    return SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(INP)));
+  }  public static IntPtr RootAt(int x, int y) { PT p; p.X = x; p.Y = y; return GetAncestor(WindowFromPoint(p), 2); }
+  [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr h);
+  [DllImport("user32.dll")] static extern bool EmptyClipboard();
+  [DllImport("user32.dll")] static extern bool CloseClipboard();
+  [DllImport("user32.dll")] static extern IntPtr SetClipboardData(uint f, IntPtr h);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalAlloc(uint f, UIntPtr n);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr h);
+  [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr h);
+  static IntPtr Mem(byte[] b){ IntPtr h=GlobalAlloc(0x2002,(UIntPtr)(b.Length)); IntPtr p=GlobalLock(h); Marshal.Copy(b,0,p,b.Length); GlobalUnlock(h); return h; }
+  // Amarsoft (Visual FoxPro) is ANSI: give it Arabic code page 1256 text, no Unicode format.
+  public static bool SetArabicClipboard(string s){
+    bool ok=false; for(int i=0;i<20 && !(ok=OpenClipboard(IntPtr.Zero));i++) System.Threading.Thread.Sleep(50);
+    if(!ok) return false;
+    EmptyClipboard();
+    SetClipboardData(16, Mem(BitConverter.GetBytes((int)0x0401)));
+    SetClipboardData(1, Mem(Encoding.GetEncoding(1256).GetBytes(s+"\0")));
+    return CloseClipboard();
+  }
+}
+'@
+}
+[void][ATWin]::SetProcessDPIAware()
+$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime]
+$null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+
+$script:SC_Await = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+  $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function SC-Await($op, [Type]$t) { $task = $script:SC_Await.MakeGenericMethod($t).Invoke($null, @($op)); $task.Wait(-1) | Out-Null; $task.Result }
+$script:SC_Ocr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+
+function SC-Grab([int]$x, [int]$y, [int]$w, [int]$h) {
+  $bmp = New-Object Drawing.Bitmap $w, $h
+  $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x, $y, 0, 0, $bmp.Size); $g.Dispose()
+  return $bmp
+}
+
+# OCR a screen rectangle (scaled up for small text). Returns lines: @{Text; Words=@(@{Text;X;Y;W;H})} in SCREEN coords.
+function SC-Ocr([int]$x, [int]$y, [int]$w, [int]$h, [double]$scale = 2.0) {
+  $src = SC-Grab $x $y $w $h
+  $bw = [int]($w * $scale); $bh = [int]($h * $scale)
+  $bmp = New-Object Drawing.Bitmap $bw, $bh
+  $g = [Drawing.Graphics]::FromImage($bmp); $g.InterpolationMode = 'HighQualityBicubic'; $g.DrawImage($src, 0, 0, $bw, $bh); $g.Dispose(); $src.Dispose()
+  $ms = New-Object IO.MemoryStream; $bmp.Save($ms, [Drawing.Imaging.ImageFormat]::Bmp); $bmp.Dispose()
+  $ras = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
+  $out = $ras.GetOutputStreamAt(0); $wr = New-Object Windows.Storage.Streams.DataWriter $out
+  $wr.WriteBytes($ms.ToArray()); SC-Await ($wr.StoreAsync()) ([uint32]) | Out-Null; SC-Await ($wr.FlushAsync()) ([bool]) | Out-Null
+  $dec = SC-Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras)) ([Windows.Graphics.Imaging.BitmapDecoder])
+  $sb = SC-Await ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+  $res = SC-Await ($script:SC_Ocr.RecognizeAsync($sb)) ([Windows.Media.Ocr.OcrResult])
+  $lines = @()
+  foreach ($l in $res.Lines) {
+    $words = @(); foreach ($wd in $l.Words) { $r = $wd.BoundingRect
+      $words += [pscustomobject]@{ Text = $wd.Text; X = $x + $r.X / $scale; Y = $y + $r.Y / $scale; W = $r.Width / $scale; H = $r.Height / $scale } }
+    $lines += [pscustomobject]@{ Text = $l.Text; Words = $words }
+  }
+  return $lines
+}
+function SC-OcrText([int]$x, [int]$y, [int]$w, [int]$h, [double]$scale = 2.5) { ((SC-Ocr $x $y $w $h $scale) | ForEach-Object { $_.Text }) -join ' | ' }
+
+# Numbers like 45,000.000 read by OCR -> [decimal] or $null
+function SC-Num([string]$t) {
+  # Amarsoft shows 45,000.000 — OCR often garbles the decimals ("45,ooonoo"), so read the whole-dinar part only:
+  # the first group like 45,000 / 1,234,567 / 650 / 0.
+  $t = ($t -replace '[Oo]', '0' -replace '[lI|]', '1' -replace '\s*,\s*', ',')
+  $m = [regex]::Match($t, '-?\d{1,3}(?:,\d{3})+|-?\d+')
+  if (-not $m.Success) { return $null }
+  $v = $m.Value -replace ',', ''
+  return [decimal]$v
+}
+
+function SC-RdpWindow {
+  # Only an already-connected session window (title has the server). Never starts or connects Remote Desktop itself.
+  $w = @(Get-Process mstsc -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like '*makhrram*:3389*' })
+  if ($w.Count -gt 1) { throw 'AMFAIL|RDP_TWO|فيه أكثر من نافذة Remote Desktop مفتوحة — خلي وحدة بس' }
+  $w | Select-Object -First 1
+}
+function SC-IsFullScreen($p) { $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; [ATWin]::CoversScreen($p.MainWindowHandle, $b.Width, $b.Height) }
+function SC-FocusRdp {
+  $p = SC-RdpWindow; if (-not $p) { throw 'RDP_MISSING' }
+  if ([ATWin]::IsIconic($p.MainWindowHandle)) { [ATWin]::ShowWindow($p.MainWindowHandle, 9) | Out-Null; Start-Sleep -Milliseconds 600 }
+  # FULL SCREEN Remote Desktop: then keyboard focus is always inside the remote screen (in a normal window, giving the
+  # window focus back can leave the keys on its frame and they get lost). Ctrl+Alt+Break toggles mstsc full screen.
+  # Only switches the window that is already open; never connects anything.
+  [ATWin]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 300
+  if (-not (SC-IsFullScreen $p)) {
+    [Windows.Forms.SendKeys]::SendWait('^%{BREAK}'); Start-Sleep -Milliseconds 2000
+    if (-not (SC-IsFullScreen $p)) { throw 'AMFAIL|NOT_FULLSCREEN|ما قدرتش نخلي Remote Desktop شاشة كاملة (Ctrl+Alt+Break)' }
+  }
+  [ATWin]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 300
+  return ([ATWin]::GetForegroundWindow() -eq $p.MainWindowHandle)
+}
+
+# SAFETY: every click/key goes only to Remote Desktop. If another window took focus, try once to bring RDP back; else stop.
+function SC-Guard {
+  $p = SC-RdpWindow; if (-not $p) { throw 'AMFAIL|RDP_MISSING|نافذة Remote Desktop مسكرة' }
+  if ([ATWin]::GetForegroundWindow() -eq $p.MainWindowHandle) { return }
+  [ATWin]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 400
+  if ([ATWin]::GetForegroundWindow() -ne $p.MainWindowHandle) { throw 'AMFAIL|FOCUS_LOST|نافذة ثانية خذت الكيبورد — وقفت باش ما نكتبش في مكان غلط' }
+  if (-not (SC-IsFullScreen $p)) { throw 'AMFAIL|NOT_FULLSCREEN|Remote Desktop طلع من الشاشة الكاملة وأنا نكتب — وقفت' }
+}
+function SC-Click([double]$x, [double]$y, [int]$times = 1) {
+  SC-Guard
+  # Another window on top of that spot (e.g. a floating chat window) would get the click: stop instead.
+  $root = [ATWin]::RootAt([int]$x, [int]$y); $rdp = (SC-RdpWindow).MainWindowHandle
+  if ($root -ne $rdp) { [uint32]$cpid = 0; [void][ATWin]::GetWindowThreadProcessId($root, [ref]$cpid)
+    $pn = (Get-Process -Id $cpid -ErrorAction SilentlyContinue).ProcessName
+    throw "AMFAIL|COVERED|نافذة ثانية ($pn) مغطية أمارسوفت — بعّدها ولا صغّرها" }
+  # Absolute mouse input (0..65535) for move, down and up: Remote Desktop gets the real position with each event.
+  $W = [Windows.Forms.SystemInformation]::PrimaryMonitorSize.Width; $H = [Windows.Forms.SystemInformation]::PrimaryMonitorSize.Height
+  $nx = [uint32][Math]::Round($x * 65535 / ($W - 1)); $ny = [uint32][Math]::Round($y * 65535 / ($H - 1))
+  [ATWin]::mouse_event(0x8001, $nx, $ny, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 120
+  [ATWin]::mouse_event(0x8001, $nx, $ny, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 120
+  for ($i = 0; $i -lt $times; $i++) {
+    [ATWin]::mouse_event(0x8002, $nx, $ny, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 90
+    [ATWin]::mouse_event(0x8004, $nx, $ny, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 90
+  }
+  Start-Sleep -Milliseconds 300
+}
+function SC-Keys([string]$k, [int]$waitMs = 300) { SC-Guard; [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds $waitMs }
+function SC-TypeDigits([string]$s) { SC-Guard; [void][ATWin]::TypeUnicode($s); Start-Sleep -Milliseconds 300 }
+function SC-PasteArabic([string]$s) { if (-not [ATWin]::SetArabicClipboard($s)) { throw 'CLIPBOARD_BUSY' }; Start-Sleep -Milliseconds 200; SC-Keys '^v' 400 }

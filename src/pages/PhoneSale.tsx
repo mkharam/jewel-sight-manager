@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Award, Camera, Check, Copy, Loader2, ScanLine, Smartphone, Trash2 } from "lucide-react";
+import { Award, Camera, Check, Copy, Loader2, Printer, ScanLine, Smartphone, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -21,15 +21,46 @@ import { sb, addDays, branchLabel, formatLD, formatTripoli, tripoliToday } from 
 import { compressImage } from "@/lib/image-compress";
 import { tagKey } from "@/lib/tagReader";
 import {
-  AMARSOFT_PAYMENT, LATE_MINUTES, PAYMENTS, READ_LABEL, invoiceMoney, issueText, itemWarning, paymentLabel, phoneOk, statusView, suggestTags,
-  type PhoneItem, type PhonePayment, type PhoneSaleRow, type StockTag, type TagRead,
+  ACCOUNTS, AMARSOFT_PAYMENT, LATE_MINUTES, PAYMENTS, READ_LABEL, floorDirhams, invoiceMoney, issueText, itemWarning, paymentLabel, phoneOk,
+  piecesMoney, splitProblem, statusView, suggestTags,
+  type AmarsoftAccount, type PayRow, type PhoneItem, type PhonePayment, type PhoneSaleRow, type StockTag, type TagRead,
 } from "@/lib/phoneSale";
 import { discountNow, type TierKey, type TierSettings } from "@/lib/loyaltyDiscount";
 import { TIERS } from "@/lib/loyalty";
 
 type Branch = { code: string; branch_id: string | null; name: string };
-type Info = { found: boolean; in_stock: boolean; stock_branch: string | null; type_name: string | null; karat: string | null; grams: number | null };
-type Piece = { key: string; tag: string | null; read: TagRead; info: Info | null; file: File | null; preview: string | null };
+type Info = {
+  found: boolean; in_stock: boolean; stock_branch: string | null; type_name: string | null; karat: string | null; grams: number | null;
+  purity?: number | null; making_sale_rate?: number | null;
+};
+type Piece = { key: string; tag: string | null; read: TagRead; info: Info | null; file: File | null; preview: string | null; price: string };
+type Salesman = { code: string; name: string; shared: boolean; mine: boolean };
+
+/** سعر الذهب اليومي زي ما قراه كمبيوتر المحل من أمارسوفت (اليوم بس). */
+function useDayRate(code: string) {
+  return useQuery({
+    queryKey: ["phone-sale-rate", code],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await sb.rpc("phone_sale_rate", { p_branch: code });
+      if (error) throw error;
+      return (((data ?? []) as { gold_rate: number }[])[0]?.gold_rate ?? null) as number | null;
+    },
+  });
+}
+
+/** بياعين الفرع في أمارسوفت (الناقل)، و«mine» اللي يطابق حساب البياع. */
+function useSalesmen(code: string) {
+  return useQuery({
+    queryKey: ["phone-sale-salesmen", code],
+    staleTime: 30 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await sb.rpc("phone_sale_salesmen", { p_branch: code });
+      if (error) throw error;
+      return (data ?? []) as Salesman[];
+    },
+  });
+}
 
 function useBranches() {
   return useQuery({
@@ -131,13 +162,20 @@ function NewSale({ code }: { code: string }) {
   const qc = useQueryClient();
   const { user, profile } = useAuth();
   const stock = useBranchStock(code);
+  const goldRate = useDayRate(code).data ?? null;
+  const salesmen = useSalesmen(code);
   const [pieces, setPieces] = useState<Piece[]>([]);
   const piecesRef = useRef<Piece[]>([]);
   piecesRef.current = pieces;
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [payment, setPayment] = useState<PhonePayment>("cash");
-  const [price, setPrice] = useState("");
+  const [split, setSplit] = useState<{ account: AmarsoftAccount; amount: string }[]>([
+    { account: "CASH", amount: "" }, { account: "BANK", amount: "" },
+  ]);
+  const [smanPick, setSmanPick] = useState<string | null>(null);
+  const mineSman = salesmen.data?.find((s) => s.mine)?.code ?? null;
+  const sman = smanPick ?? mineSman;
   const [paid, setPaid] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
@@ -157,8 +195,11 @@ function NewSale({ code }: { code: string }) {
     if (piecesRef.current.length >= 20) { toast.error("20 قطعة في البيعة الوحدة كحد أقصى"); return false; }
     const key = crypto.randomUUID();
     const s = stock.data?.find((x) => x.tag === tag);
-    const info: Info | null = s ? { found: true, in_stock: true, stock_branch: code, type_name: s.type_name, karat: s.karat, grams: s.grams } : null;
-    setPieces((ps) => [...ps, { key, tag, read, info, file: null, preview: null }]);
+    const info: Info | null = s ? {
+      found: true, in_stock: true, stock_branch: code, type_name: s.type_name, karat: s.karat, grams: s.grams,
+      purity: s.purity ?? null, making_sale_rate: s.making_sale_rate ?? null,
+    } : null;
+    setPieces((ps) => [...ps, { key, tag, read, info, file: null, preview: null, price: "" }]);
     if (!s) {
       const { data } = await sb.rpc("amarsoft_lookup_tag", { p_code: tag });
       const row = ((data ?? [])[0] ?? null) as { found: boolean; in_stock: boolean; branch_code: string | null; type_name: string | null; karat: string | null; grams: number | null } | null;
@@ -168,7 +209,7 @@ function NewSale({ code }: { code: string }) {
   };
   const addNoTag = () => {
     if (piecesRef.current.length >= 20) return;
-    setPieces((ps) => [...ps, { key: crypto.randomUUID(), tag: null, read: "none", info: null, file: null, preview: null }]);
+    setPieces((ps) => [...ps, { key: crypto.randomUUID(), tag: null, read: "none", info: null, file: null, preview: null, price: "" }]);
   };
 
   const takePhoto = (key: string) => {
@@ -199,25 +240,30 @@ function NewSale({ code }: { code: string }) {
   const loyalty = useLoyalty(phone9);
   const person = loyalty.person;
   const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(/[,\s]/g, "")));
-  const priceNum = num(price);
+  const prices = pieces.map((p) => num(p.price));
+  const floors = pieces.map((p) => (p.tag ? floorDirhams(p.info?.grams, p.info?.purity, p.info?.making_sale_rate, goldRate) : null));
+  const total = prices.every((x) => x != null && x > 0) ? prices.reduce<number>((a, x) => a + (x as number), 0) : null;
   const paidNum = payment === "credit" ? num(paid) : null;
-  const disc = person?.has_card && loyalty.settings ? discountNow(person, priceNum ?? 0, loyalty.settings) : null;
+  const disc = person?.has_card && loyalty.settings ? discountNow(person, total ?? 0, loyalty.settings) : null;
   const pct = disc?.pct ?? (person?.has_card ? Number(person.card_pct ?? 0) : 0);
-  const money = priceNum != null && priceNum > 0 ? invoiceMoney(priceNum, pct) : null;
+  const money = pieces.length ? piecesMoney(prices, pct) : null;
   const custName = name.trim() || person?.name?.trim() || "";
+  const splitRows = split.map((r) => ({ account: r.account, ld: num(r.amount) }));
 
   const problems: string[] = [];
   if (!pieces.length) problems.push("اكتب باركود القطعة ولا امسحه");
   const noPhoto = pieces.findIndex((p) => !p.file);
   if (noPhoto >= 0) problems.push(`صوّر القطعة ${noPhoto + 1}`);
-  if (!phoneOk(phone)) problems.push("رقم الزبون غلط");
-  if (priceNum != null && !(priceNum > 0)) problems.push("قيمة الفاتورة غلط");
-  if (payment === "credit" && !phone9) problems.push("البيع بالآجل لازم رقم الزبون");
-  if (payment === "credit" && !custName) problems.push("البيع بالآجل لازم اسم الزبون");
+  const noPrice = prices.findIndex((x) => x == null || !(x > 0));
+  if (noPrice >= 0) problems.push(`اكتب سعر القطعة ${noPrice + 1}`);
+  const low = prices.findIndex((x, i) => x != null && floors[i] != null && Math.round(x * 1000) < (floors[i] as number));
+  if (low >= 0) problems.push(`سعر القطعة ${low + 1} تحت الحد الأدنى (${formatLD(floors[low])}) — أمارسوفت ما يقبلهوش`);
+  if (!phoneOk(phone) || !phone9) problems.push("اكتب رقم الزبون صحيح (09xxxxxxxx)");
+  if (!custName) problems.push("اكتب اسم الزبون");
+  if (salesmen.data && salesmen.data.length && !sman) problems.push("اختار البياع (الناقل في أمارسوفت)");
   if (paidNum != null && !(paidNum >= 0)) problems.push("المقدّم غلط");
   if (paidNum != null && money && paidNum * 1000 > money.net) problems.push("المقدّم أكثر من الصافي");
-  // قطع بلا باركود بس: السيستم يلقى الفاتورة بالسعر والوقت.
-  if (pieces.length && pieces.every((p) => p.read === "none") && priceNum == null) problems.push("القطع بلا باركود — اكتب قيمة الفاتورة باش السيستم يلقاها");
+  if (payment === "split") { const sp = splitProblem(splitRows, money?.net ?? null); if (sp) problems.push(sp); }
   // الخصم يتحسب من بطاقته: نستنوه قبل ما نسجّلوا الصافي.
   if (loyalty.loading) problems.push("يشيّك في بطاقة الولاء…");
 
@@ -226,7 +272,7 @@ function NewSale({ code }: { code: string }) {
     setSaving(true);
     try {
       // الصور مع بعض، مش وحدة ورا وحدة.
-      const items: PhoneItem[] = await Promise.all(pieces.map(async (p) => {
+      const items: PhoneItem[] = await Promise.all(pieces.map(async (p, i) => {
         const path = `${code}/${user.id}/${crypto.randomUUID()}.jpg`;
         const up = await sb.storage.from("sale-photos").upload(path, p.file as File, { contentType: p.file?.type || "image/jpeg" });
         if (up.error) throw up.error;
@@ -234,14 +280,20 @@ function NewSale({ code }: { code: string }) {
           tag: p.tag, photo: path, read: p.read,
           type_name: p.info?.type_name ?? null, karat: p.info?.karat ?? null, grams: p.info?.grams ?? null,
           in_stock: p.info?.found ? p.info.in_stock : null, stock_branch: p.info?.stock_branch ?? null,
+          price_dirhams: Math.round((prices[i] as number) * 1000), floor_dirhams: floors[i],
         };
       }));
       const paidDirhams = paidNum == null ? null : Math.round(paidNum * 1000);
+      const payments: PayRow[] | null = payment === "split"
+        ? splitRows.map((r) => ({ account: r.account, dirhams: Math.round((r.ld as number) * 1000) }))
+        : null;
       const { error } = await sb.from("phone_sales").insert({
         branch_code: code,
         customer_name: custName || null,
         customer_phone: digits || null,
         payment,
+        payments,
+        sman: smanPick ?? mineSman ?? null,
         // اللي يدفعه الزبون (بعد خصم الولاء) — يتقارن بصافي فاتورة أمارسوفت.
         agreed_dirhams: money?.net ?? null,
         gross_dirhams: money?.gross ?? null,
@@ -256,7 +308,8 @@ function NewSale({ code }: { code: string }) {
         paid: paidDirhams, note: note.trim() || null, hasCard: phone9 ? !!person?.has_card : null,
       });
       pieces.forEach((p) => p.preview && URL.revokeObjectURL(p.preview));
-      setPieces([]); setName(""); setPhone(""); setPayment("cash"); setPrice(""); setPaid(""); setNote("");
+      setPieces([]); setName(""); setPhone(""); setPayment("cash"); setPaid(""); setNote(""); setSmanPick(null);
+      setSplit([{ account: "CASH", amount: "" }, { account: "BANK", amount: "" }]);
       qc.invalidateQueries({ queryKey: ["phone-sales"] });
     } catch (e) {
       toast.error(`ما تسجّلتش: ${(e as Error).message}`);
@@ -278,8 +331,28 @@ function NewSale({ code }: { code: string }) {
       <BarcodeEntry stock={stock.data ?? []} state={stock.isError ? "error" : stock.isLoading ? "loading" : "ok"} taken={taken} onAdd={addTag} onNoTag={addNoTag} />
 
       {pieces.map((p, i) => (
-        <PieceCard key={p.key} p={p} n={i + 1} code={code} onPhoto={() => takePhoto(p.key)} onRemove={() => remove(p.key)} />
+        <PieceCard key={p.key} p={p} n={i + 1} code={code} floor={floors[i]} rateKnown={goldRate != null}
+          onPrice={(v) => patch(p.key, { price: v })} onPhoto={() => takePhoto(p.key)} onRemove={() => remove(p.key)} />
       ))}
+      {money && (
+        <p className="rounded-lg bg-muted/50 p-2 text-sm" data-testid="totals">
+          المجموع <b className="tabular-nums">{formatLD(money.gross)}</b>
+          {money.discount > 0 && <> · خصم الولاء {pct}% <b className="tabular-nums">{formatLD(money.discount)}</b></>}
+          {" · "}الصافي <b className="tabular-nums">{formatLD(money.net)}</b>
+        </p>
+      )}
+      {salesmen.data && salesmen.data.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-xs text-muted-foreground">البياع (الناقل في أمارسوفت)</p>
+          <div className="flex flex-wrap gap-1.5">
+            {salesmen.data.map((s) => (
+              <Button key={s.code} size="sm" className="h-8" variant={sman === s.code ? "default" : "outline"} onClick={() => setSmanPick(s.code)}>
+                {s.code} · {s.name}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
       <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" data-testid="piece-camera" onChange={(e) => void onPhoto(e.target.files)} />
 
       <div className="grid gap-2 sm:grid-cols-2">
@@ -295,17 +368,33 @@ function NewSale({ code }: { code: string }) {
       {phone9 && <LoyaltyStrip loading={loyalty.loading} person={person} pct={pct} why={disc?.why ?? null} tier={disc?.tier ?? null} money={money} />}
       <div className="space-y-1">
         <p className="text-xs text-muted-foreground">الدفع</p>
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-5 gap-1.5">
           {PAYMENTS.map((x) => (
             <Button key={x.key} size="sm" variant={payment === x.key ? "default" : "outline"} onClick={() => setPayment(x.key)}>{x.label}</Button>
           ))}
         </div>
       </div>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <div>
-          <label className="text-xs text-muted-foreground" htmlFor="ps-price">قيمة الفاتورة بالدينار — قبل الخصم</label>
-          <Input id="ps-price" inputMode="decimal" dir="ltr" value={price} onChange={(e) => setPrice(e.target.value)} />
+      {payment === "split" && (
+        <div className="space-y-1.5" data-testid="split">
+          {split.map((r, i) => (
+            <div key={i} className="flex gap-1.5">
+              <select aria-label={`حساب الدفع ${i + 1}`} className="h-9 rounded-md border bg-background px-2 text-sm" value={r.account}
+                onChange={(e) => setSplit((rs) => rs.map((x, k) => (k === i ? { ...x, account: e.target.value as AmarsoftAccount } : x)))}>
+                {ACCOUNTS.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+              </select>
+              <Input aria-label={`مبلغ الدفع ${i + 1}`} inputMode="decimal" dir="ltr" value={r.amount}
+                onChange={(e) => setSplit((rs) => rs.map((x, k) => (k === i ? { ...x, amount: e.target.value } : x)))} />
+              {split.length > 2 && (
+                <Button size="sm" variant="ghost" aria-label={`شيل سطر الدفع ${i + 1}`} onClick={() => setSplit((rs) => rs.filter((_, k) => k !== i))}><Trash2 className="size-4" /></Button>
+              )}
+            </div>
+          ))}
+          {split.length < 3 && (
+            <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setSplit((rs) => [...rs, { account: "C", amount: "" }])}>زيد سطر دفع</button>
+          )}
         </div>
+      )}
+      <div className="grid gap-2 sm:grid-cols-2">
         {payment === "credit" ? (
           <div>
             <label className="text-xs text-muted-foreground" htmlFor="ps-paid">المقدّم توا (والباقي دين)</label>
@@ -389,7 +478,7 @@ function InvoiceSheet({ s, onNext }: { s: Sheet; onNext: () => void }) {
   return (
     <Card className="space-y-3 border-emerald-500/40 bg-emerald-500/5 p-4" data-testid="invoice-sheet">
       <p className="flex items-center gap-2 text-lg font-bold text-emerald-700 dark:text-emerald-400"><Check className="size-5" /> تسجّلت البيعة</p>
-      <p className="text-sm">توا افتح <b>سطح المكتب البعيد</b> ودخّل الفاتورة في أمارسوفت بالترتيب هذا، واطبعها — الزبون ياخذ ورقته طول:</p>
+      <p className="text-sm">كمبيوتر المحل يكتبها في أمارسوفت ويحفظها ويطبعها وحده — تابعها تحت في «تسجيلات اليوم». لو وقف، الموظف يدخّلها بالترتيب هذا:</p>
       <ol className="rounded-lg bg-background px-3">
         <Row n={++n} label="البياع (الناقل)">اختار اسمك{s.seller ? <> — <b>{s.seller}</b></> : null}</Row>
         <Row n={++n} label="الزبون">
@@ -512,7 +601,12 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
   );
 }
 
-function PieceCard({ p, n, code, onPhoto, onRemove }: { p: Piece; n: number; code: string; onPhoto: () => void; onRemove: () => void }) {
+function PieceCard({ p, n, code, floor, rateKnown, onPrice, onPhoto, onRemove }: {
+  p: Piece; n: number; code: string; floor: number | null; rateKnown: boolean;
+  onPrice: (v: string) => void; onPhoto: () => void; onRemove: () => void;
+}) {
+  const priceLd = p.price.trim() === "" ? null : Number(p.price.replace(/[,\s]/g, ""));
+  const below = floor != null && priceLd != null && Math.round(priceLd * 1000) < floor;
   const warn = p.tag
     ? itemWarning({ tag: p.tag, read: p.read, in_stock: p.info?.found ? p.info.in_stock : null, stock_branch: p.info?.stock_branch ?? null }, code, p.info ? p.info.found : null)
     : null;
@@ -532,6 +626,15 @@ function PieceCard({ p, n, code, onPhoto, onRemove }: { p: Piece; n: number; cod
           {p.info?.found && ` · ${[p.info.type_name, p.info.karat, p.info.grams != null ? `${p.info.grams} جم` : null].filter(Boolean).join(" · ")}`}
         </p>
         {warn && <p className="text-xs text-amber-700 dark:text-amber-400">{warn}</p>}
+        <Input aria-label={`سعر القطعة ${n}`} placeholder="السعر بالدينار" inputMode="decimal" dir="ltr" className="h-9"
+          value={p.price} onChange={(e) => onPrice(e.target.value)} />
+        {p.tag && (floor != null ? (
+          <p className={`text-xs ${below ? "font-bold text-red-600 dark:text-red-400" : "text-muted-foreground"}`}>
+            الحد الأدنى: {formatLD(floor)}{below ? " — السعر تحته، أمارسوفت ما يقبلهوش" : ""}
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">{rateKnown ? "الحد الأدنى ما نعرفوش للقطعة هذي — يتأكد في المحل" : "الحد الأدنى يتأكد في المحل"}</p>
+        ))}
       </div>
     </div>
   );
@@ -637,9 +740,16 @@ function SalesList({ branch, showSeller, canCancelAll }: { branch: string | null
                 </ul>
               )}
               {r.note && <p className="text-xs text-muted-foreground">ملاحظة: {r.note}</p>}
-              {mayCancel && (
-                <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" onClick={() => void cancel(r)}>إلغاء التسجيل</Button>
-              )}
+              <div className="flex flex-wrap gap-1">
+                {r.status !== "cancelled" && (
+                  <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+                    <Link to={`/phone-sale/${r.id}/invoice`}><Printer className="ml-1 size-3.5" /> الفاتورة</Link>
+                  </Button>
+                )}
+                {mayCancel && (
+                  <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" onClick={() => void cancel(r)}>إلغاء التسجيل</Button>
+                )}
+              </div>
             </div>
           );
         })}

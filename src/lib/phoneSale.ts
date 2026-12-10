@@ -3,17 +3,54 @@
 // وتطلّع الفروقات. هنا: الأنواع، وصياغة الحالة والفروقات بالليبي.
 import { BRANCH_NAMES, formatLD } from "@/lib/amarsoft";
 
-export type PhonePayment = "cash" | "transfer" | "card" | "credit";
+export type PhonePayment = "cash" | "transfer" | "card" | "credit" | "split";
 export const PAYMENTS: { key: PhonePayment; label: string }[] = [
   { key: "cash", label: "كاش" },
   { key: "transfer", label: "حوالة" },
   { key: "card", label: "بطاقة" },
   { key: "credit", label: "آجل" },
+  { key: "split", label: "مقسوم" },
 ];
+
+/** حسابات الدفع في أمارسوفت (قائمة «المدفوعات»). */
+export type AmarsoftAccount = "CASH" | "BANK" | "C" | "SELL";
+export const ACCOUNTS: { key: AmarsoftAccount; label: string }[] = [
+  { key: "CASH", label: "نقداً" },
+  { key: "BANK", label: "حوالة مصرفية" },
+  { key: "C", label: "بطاقة مصرفية" },
+  { key: "SELL", label: "بيع بالآجل" },
+];
+export type PayRow = { account: AmarsoftAccount; dirhams: number };
+
+/** الحد الأدنى متاع أمارسوفت للقطعة بالدرهم: الوزن × (سعر الذهب × العيار + أجور الصنع للبيع).
+ *  نفس اللي يطلّع «Rate should be more than …» في شاشة الفاتورة. أي معلومة ناقصة = ما نعرفوش (null). */
+export function floorDirhams(grams: number | null | undefined, purity: number | null | undefined,
+  makingRate: number | null | undefined, goldRate: number | null | undefined): number | null {
+  if (!(Number(grams) > 0) || !(Number(purity) > 0) || !(Number(goldRate) > 0)) return null;
+  const perGram = Number(goldRate) * Number(purity) + Number(makingRate ?? 0);
+  return Math.ceil(Number(grams) * perGram * 1000);
+}
+
+/** فلوس الفاتورة من أسعار القطع: المجموع قبل الخصم، وخصم الولاء، والصافي (بالدرهم). */
+export function piecesMoney(pricesLd: (number | null)[], pct: number) {
+  if (!pricesLd.length || pricesLd.some((p) => p == null || !(p > 0))) return null;
+  return invoiceMoney(pricesLd.reduce<number>((a, p) => a + (p as number), 0), pct);
+}
+
+/** الدفع المقسوم: كل سطر حساب ومبلغ موجب، والمجموع = الصافي بالضبط. يرجع المشكلة ولا null. */
+export function splitProblem(rows: { account: string; ld: number | null }[], netDirhams: number | null): string | null {
+  if (rows.length < 2) return "الدفع المقسوم لازم سطرين على الأقل";
+  if (rows.some((r) => !r.account)) return "اختار الحساب في كل سطر دفع";
+  if (rows.some((r) => r.ld == null || !(r.ld > 0))) return "اكتب مبلغ كل سطر دفع";
+  if (netDirhams == null) return null;
+  const sum = rows.reduce((a, r) => a + Math.round((r.ld as number) * 1000), 0);
+  if (sum !== netDirhams) return `مجموع الدفع ${formatLD(sum)} لازم يساوي الصافي ${formatLD(netDirhams)}`;
+  return null;
+}
 export const paymentLabel = (p: string | null | undefined) => PAYMENTS.find((x) => x.key === p)?.label ?? "—";
 /** اسم طريقة الدفع كيف تبان في شاشة الدفع في أمارسوفت (CASH · BANK · C · SELL). */
 export const AMARSOFT_PAYMENT: Record<PhonePayment, string> = {
-  cash: "نقداً", transfer: "حوالة مصرفية", card: "بطاقة مصرفية", credit: "بيع بالآجل",
+  cash: "نقداً", transfer: "حوالة مصرفية", card: "بطاقة مصرفية", credit: "بيع بالآجل", split: "مقسوم",
 };
 
 /** فلوس الفاتورة بالدرهم (1 د.ل = 1000): القيمة قبل الخصم، خصم الولاء (بالدينار الكامل، زي «خصم الزبون»)، والصافي. */
@@ -30,7 +67,11 @@ export type TagRead = "photo" | "scan" | "typed" | "none";
 export const READ_LABEL: Record<TagRead, string> = { photo: "انقرا من الصورة", scan: "بالقارئ", typed: "مكتوب", none: "بلا باركود" };
 
 /** قطعة من مخزون الفرع في أمارسوفت (للاقتراحات وأنت تكتب الباركود). */
-export type StockTag = { tag: string; type_name: string | null; karat: string | null; grams: number | null };
+export type StockTag = {
+  tag: string; type_name: string | null; karat: string | null; grams: number | null;
+  /** للحد الأدنى: العيار (0.75 للـ18) وأجور الصنع للبيع بالجرام. */
+  purity?: number | null; making_sale_rate?: number | null;
+};
 
 /** زي أمارسوفت: تكتب بداية الرقم وتطلعلك القطع اللي تبدا بيه. لو كتبت وسط الرقم (3 أرقام فما فوق)
  *  تطلع زادة القطع اللي فيها الأرقام هذي — بعد اللي تبدا بيها. القطع اللي في البيعة ما تتعاودش. */
@@ -54,6 +95,8 @@ export function suggestTags<T extends { tag: string }>(stock: T[], q: string, sk
 export type PhoneItem = {
   tag: string | null; photo: string; read: TagRead;
   type_name?: string | null; karat?: string | null; grams?: number | null; in_stock?: boolean | null; stock_branch?: string | null;
+  /** سعر القطعة اللي اتفق عليه البياع، والحد الأدنى متاع أمارسوفت وقتها (بالدرهم). */
+  price_dirhams?: number | null; floor_dirhams?: number | null;
 };
 
 export type PhoneIssue =
@@ -78,6 +121,9 @@ export type PhoneSaleRow = {
   paid_dirhams?: number | null;
   /** كمبيوتر المحل كتبها في شاشة أمارسوفت («كاتب الفواتير») — تستنى الموظف يحفظها. */
   typed_at?: string | null;
+  /** الدفع المقسوم، والبياع المختار، ونتيجة الكمبيوتر (انحفظت ولا وقف ويستنى الموظف). */
+  payments?: PayRow[] | null; sman?: string | null;
+  typer_state?: "saved" | "needs_employee" | null; typer_message?: string | null; typer_invoice_no?: string | null; typer_at?: string | null;
 };
 
 /** تسجيل ما انربطش بعد الوقت هذا = الفاتورة غالباً لسه ما دخلتش أمارسوفت. الفاتورة توصل عادة في دقيقة لـ6 دقايق
@@ -106,10 +152,18 @@ export function issueText(i: PhoneIssue): string {
 }
 
 export type StatusView = { label: string; tone: string };
-export function statusView(r: Pick<PhoneSaleRow, "status" | "created_at" | "invoice_no" | "typed_at">, now = Date.now()): StatusView {
+export function statusView(r: Pick<PhoneSaleRow, "status" | "created_at" | "invoice_no" | "typed_at"> & Partial<Pick<PhoneSaleRow, "typer_state" | "typer_message" | "typer_invoice_no">>, now = Date.now()): StatusView {
   if (r.status === "cancelled") return { label: "ملغي", tone: "bg-muted text-muted-foreground" };
   if (r.status === "matched") return { label: `✅ فاتورة ${r.invoice_no}`, tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" };
   if (r.status === "mismatch") return { label: `⚠️ فاتورة ${r.invoice_no} — فيها فرق`, tone: "bg-amber-500/15 text-amber-700 dark:text-amber-400" };
+  // الكمبيوتر وقف: الموظف لازم يكمّلها بيده.
+  if (r.typer_state === "needs_employee") {
+    return { label: `⚠️ الكمبيوتر وقف: ${r.typer_message ?? "لازم الموظف"}`, tone: "bg-amber-500/15 text-amber-700 dark:text-amber-400" };
+  }
+  // الكمبيوتر حفظها وطبعها: تستنى المزامنة باش تتطابق.
+  if (r.typer_state === "saved") {
+    return { label: `🖨️ انحفظت وانطبعت في أمارسوفت${r.typer_invoice_no ? ` (فاتورة ${r.typer_invoice_no})` : ""}`, tone: "bg-sky-500/15 text-sky-700 dark:text-sky-400" };
+  }
   // كمبيوتر المحل كتبها في أمارسوفت: تستنى الحفظ. لو فاتت 15 دقيقة ولسه ما وصلتش، غالباً ما انحفظتش.
   if (r.typed_at) {
     return now - new Date(r.typed_at).getTime() > LATE_MINUTES * 60_000

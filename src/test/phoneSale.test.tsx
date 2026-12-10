@@ -12,7 +12,7 @@ let listRows: Partial<PhoneSaleRow>[] = [];
 // مخزون الجرابة في أمارسوفت (للاقتراحات).
 const stock = [
   { tag: "03001533", type_name: "دبلة", karat: "18", grams: 1.1 },
-  { tag: "03004403", type_name: "خاتم", karat: "18", grams: 3.2 },
+  { tag: "03004403", type_name: "خاتم", karat: "18", grams: 3.2, purity: 0.75, making_sale_rate: 25 },
   { tag: "03004410", type_name: "حلق", karat: "18", grams: 2 },
   { tag: "03004455", type_name: "سلسلة", karat: "21", grams: 7.5 },
 ];
@@ -47,6 +47,8 @@ vi.mock("@/integrations/supabase/client", () => {
         if (name === "amarsoft_lookup_tag") return Promise.resolve({ data: [lookups[args.p_code] ?? { found: false, in_stock: false }], error: null });
         if (name === "phone_sales_list") return Promise.resolve({ data: listRows, error: null });
         if (name === "loyalty_lookup") return Promise.resolve({ data: people[args.p_q] ? [people[args.p_q]] : [], error: null });
+        if (name === "phone_sale_rate") return Promise.resolve({ data: [{ gold_rate: 650 }], error: null });
+        if (name === "phone_sale_salesmen") return Promise.resolve({ data: [{ code: "01", name: "علي", shared: false, mine: false }, { code: "02", name: "سالم", shared: false, mine: true }], error: null });
         return Promise.resolve({ data: null, error: null });
       },
       storage: {
@@ -86,6 +88,7 @@ function photo(container: HTMLElement, n: number) {
   fireEvent.change(input, { target: { files: [new File(["x"], `p${n}.jpg`, { type: "image/jpeg" })] } });
 }
 const saveBtn = () => screen.getByRole("button", { name: /سجّل البيعة/ });
+const price = (n: number, v: string) => fireEvent.change(screen.getByLabelText(`سعر القطعة ${n}`), { target: { value: v } });
 async function ready() {
   await screen.findByText(/بيعة جديدة — الجرابة/);
   await waitFor(() => expect(rpc).toHaveBeenCalledWith("phone_sale_stock", { p_branch: "03" }));
@@ -123,9 +126,9 @@ describe("PhoneSale", () => {
     expect(await screen.findByAltText("القطعة 1")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "091 234 5679" } });
     fireEvent.click(screen.getByRole("button", { name: "آجل" }));
-    fireEvent.change(screen.getByLabelText(/قيمة الفاتورة/), { target: { value: "4,100" } });
-    // الآجل لازم اسم الزبون.
-    expect(await screen.findByText("البيع بالآجل لازم اسم الزبون")).toBeInTheDocument();
+    price(1, "4,100");
+    // الاسم لازم: الكمبيوتر يفتح بيه حساب الزبون في أمارسوفت.
+    expect(await screen.findByText("اكتب اسم الزبون")).toBeInTheDocument();
     expect(saveBtn()).toBeDisabled();
     fireEvent.change(screen.getByLabelText("اسم الزبون"), { target: { value: "علي" } });
     await waitFor(() => expect(saveBtn()).toBeEnabled());
@@ -138,11 +141,12 @@ describe("PhoneSale", () => {
     expect(table).toBe("phone_sales");
     expect(row).toMatchObject({
       branch_code: "03", customer_name: "علي", customer_phone: "0912345679", payment: "credit", agreed_dirhams: 4100000,
-      gross_dirhams: 4100000, loyalty_pct: null, paid_dirhams: null,
-      items: [{ tag: "03004403", photo: path, read: "typed", type_name: "خاتم", karat: "18", grams: 3.2, in_stock: true, stock_branch: "03" }],
+      gross_dirhams: 4100000, loyalty_pct: null, paid_dirhams: null, sman: "02", payments: null,
+      items: [{ tag: "03004403", photo: path, read: "typed", type_name: "خاتم", karat: "18", grams: 3.2, in_stock: true, stock_branch: "03",
+        price_dirhams: 4100000, floor_dirhams: 1640000 }],
     });
     expect(await screen.findByText(/تسجّلت البيعة/)).toBeInTheDocument();
-    expect(screen.getByText(/ودخّل الفاتورة في أمارسوفت/)).toBeInTheDocument();
+    expect(screen.getByText(/كمبيوتر المحل يكتبها في أمارسوفت ويحفظها ويطبعها وحده/)).toBeInTheDocument();
     expect(screen.getAllByText("03004403").length).toBeGreaterThan(0);
   });
 
@@ -183,13 +187,16 @@ describe("PhoneSale", () => {
     expect(screen.getByText("صوّر القطعة 2")).toBeInTheDocument();
     photo(container, 2);
     await screen.findByAltText("القطعة 2");
+    price(1, "500"); price(2, "900");
+    fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0944440000" } });
     await waitFor(() => expect(saveBtn()).toBeEnabled());
     fireEvent.click(saveBtn());
     await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
     expect(upload).toHaveBeenCalledTimes(2);
     expect((insert.mock.calls[0][1] as { items: unknown[] }).items).toMatchObject([
-      { tag: "03001533", read: "scan", type_name: "دبلة" }, { tag: null, read: "none" },
+      { tag: "03001533", read: "scan", type_name: "دبلة", price_dirhams: 500000 }, { tag: null, read: "none", price_dirhams: 900000, floor_dirhams: null },
     ]);
+    expect(insert.mock.calls[0][1]).toMatchObject({ customer_name: "خالد", agreed_dirhams: 1400000, gross_dirhams: 1400000 });
   });
 
   it("lists today's sales with their Amarsoft invoice, the differences, and what is still missing", async () => {
@@ -245,7 +252,7 @@ describe("PhoneSale — what to type in Amarsoft", () => {
     await waitFor(() => expect(strip).toHaveTextContent("بطاقة ولاء ذهبي — خصم 5%"));
     // الاسم من السيستم لو ما تكتبش.
     expect(screen.getByLabelText("اسم الزبون")).toHaveAttribute("placeholder", "علي الزروق");
-    fireEvent.change(screen.getByLabelText(/قيمة الفاتورة/), { target: { value: "10,000" } });
+    price(1, "10,000");
     expect(strip).toHaveTextContent("خصم 500 د.ل من 10,000 د.ل → الصافي 9,500 د.ل");
     await waitFor(() => expect(saveBtn()).toBeEnabled());
     fireEvent.click(saveBtn());
@@ -256,6 +263,7 @@ describe("PhoneSale — what to type in Amarsoft", () => {
     });
     const sheet = await screen.findByTestId("invoice-sheet");
     expect(sheet).toHaveTextContent("البياع (الناقل)اختار اسمك — سالم");
+    expect(insert.mock.calls[0][1]).toMatchObject({ sman: "02" });
     expect(sheet).toHaveTextContent("علي الزروق");
     expect(sheet).toHaveTextContent("0912345678");
     expect(sheet).toHaveTextContent("03004403");
@@ -274,7 +282,7 @@ describe("PhoneSale — what to type in Amarsoft", () => {
     const strip = await screen.findByTestId("loyalty");
     await waitFor(() => expect(strip).toHaveTextContent("فضي — خصم 3%"));
     expect(strip).toHaveTextContent("هدية بطاقة الأختام");
-    fireEvent.change(screen.getByLabelText(/قيمة الفاتورة/), { target: { value: "6000" } });
+    price(1, "6000");
     expect(strip).toHaveTextContent("الشرية هذي توصّله ذهبي: الخصم 5% من توا.");
     expect(strip).toHaveTextContent("الصافي 5,700 د.ل");
   });
@@ -285,7 +293,7 @@ describe("PhoneSale — what to type in Amarsoft", () => {
     fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0944440000" } });
     expect(await screen.findByText(/ما عندهش بطاقة ولاء، فما فيش خصم/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "آجل" }));
-    fireEvent.change(screen.getByLabelText(/قيمة الفاتورة/), { target: { value: "10000" } });
+    price(1, "10000");
     fireEvent.change(screen.getByLabelText(/المقدّم توا/), { target: { value: "12000" } });
     expect(await screen.findByText("المقدّم أكثر من الصافي")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/المقدّم توا/), { target: { value: "3,000" } });
@@ -314,24 +322,65 @@ describe("PhoneSale — the shop PC that types invoices into Amarsoft", () => {
   });
 });
 
-describe("PhoneSale without barcodes", () => {
+describe("PhoneSale — price per piece like Amarsoft", () => {
   beforeEach(() => { insert.mockReset(); rpc.mockReset(); listRows = []; });
-  it("asks for the price when no piece has a barcode, since the invoice is found by price and time", async () => {
+  it("shows Amarsoft's minimum price under each piece and blocks a price below it", async () => {
+    const { container } = page();
+    await ready();
+    type("03004403");
+    await screen.findByText("03004403");
+    photo(container, 1);
+    await screen.findByAltText("القطعة 1");
+    // 3.2 جم × (650 × 0.75 + 25) = 1,640
+    expect(await screen.findByText(/الحد الأدنى: 1,640 د.ل/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0944440000" } });
+    price(1, "1500");
+    expect(await screen.findByText(/السعر تحته، أمارسوفت ما يقبلهوش/)).toBeInTheDocument();
+    expect(saveBtn()).toBeDisabled();
+    price(1, "1700");
+    await waitFor(() => expect(saveBtn()).toBeEnabled());
+  });
+
+  it("a piece without a barcode needs its price, and has no minimum", async () => {
     const { container } = page();
     await ready();
     fireEvent.click(screen.getByRole("button", { name: "قطعة بلا باركود" }));
     photo(container, 1);
     await screen.findByAltText("القطعة 1");
-    expect(screen.getByText(/القطع بلا باركود — اكتب قيمة الفاتورة/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0944440000" } });
+    expect(await screen.findByText("اكتب سعر القطعة 1")).toBeInTheDocument();
     expect(saveBtn()).toBeDisabled();
-    fireEvent.change(screen.getByLabelText(/قيمة الفاتورة/), { target: { value: "900" } });
-    expect(saveBtn()).toBeEnabled();
+    price(1, "900");
+    await waitFor(() => expect(saveBtn()).toBeEnabled());
     fireEvent.click(saveBtn());
     await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
-    expect(insert.mock.calls[0][1]).toMatchObject({ agreed_dirhams: 900000, items: [{ tag: null, read: "none" }] });
+    expect(insert.mock.calls[0][1]).toMatchObject({ agreed_dirhams: 900000, items: [{ tag: null, read: "none", price_dirhams: 900000 }] });
+  });
+
+  it("split payment: the rows must add up to the net, and go to Amarsoft as they are", async () => {
+    const { container } = page();
+    await ready();
+    type("03004410");
+    await screen.findByText("03004410");
+    photo(container, 1);
+    await screen.findByAltText("القطعة 1");
+    fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0944440000" } });
+    price(1, "5000");
+    fireEvent.click(screen.getByRole("button", { name: "مقسوم" }));
+    fireEvent.change(screen.getByLabelText("حساب الدفع 2"), { target: { value: "SELL" } });
+    fireEvent.change(screen.getByLabelText("مبلغ الدفع 1"), { target: { value: "2000" } });
+    fireEvent.change(screen.getByLabelText("مبلغ الدفع 2"), { target: { value: "2000" } });
+    expect(await screen.findByText(/لازم يساوي الصافي/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("مبلغ الدفع 2"), { target: { value: "3000" } });
+    await waitFor(() => expect(saveBtn()).toBeEnabled());
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
+    expect(insert.mock.calls[0][1]).toMatchObject({
+      payment: "split", agreed_dirhams: 5000000,
+      payments: [{ account: "CASH", dirhams: 2000000 }, { account: "SELL", dirhams: 3000000 }],
+    });
   });
 });
-
 describe("phoneSale texts", () => {
   it("explains each difference in plain words", () => {
     expect(issueText({ kind: "not_in_invoice", tags: ["03004403"] })).toBe("قطعة مصوّرة مش في الفاتورة: 03004403");
