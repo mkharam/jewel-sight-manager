@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Send, Users, X } from "lucide-react";
+import { Send, SmilePlus, Users, X } from "lucide-react";
 import { formatDate } from "@/lib/constants";
 import { useFillHeight } from "@/hooks/useFillHeight";
 import { toast } from "sonner";
@@ -19,7 +19,11 @@ interface StaffMessage {
   content: string;
   created_at: string;
   sender?: { full_name: string } | null;
+  reactions?: { emoji: string; users: { id: string; name: string }[] }[];
 }
+
+// الإيموجيات اللي تطلع في اختيار التفاعل.
+const REACTIONS = ["👍", "❤️", "😂", "😮", "🙏", "✅"];
 
 export default function StaffChat() {
   const { user, profile } = useAuth();
@@ -40,12 +44,33 @@ export default function StaffChat() {
         .order("created_at", { ascending: true })
         .limit(200);
       const rows = (data ?? []) as unknown as StaffMessage[];
-      const ids = Array.from(new Set(rows.map((m) => m.sender_id).filter(Boolean)));
+      const { data: reacts } = rows.length
+        ? await supabase
+            .from("staff_message_reactions")
+            .select("message_id, user_id, emoji, created_at")
+            .in("message_id", rows.map((m) => m.id))
+            .order("created_at", { ascending: true })
+        : { data: [] };
+      const ids = Array.from(new Set([...rows.map((m) => m.sender_id), ...(reacts ?? []).map((r) => r.user_id)].filter(Boolean)));
+      let names = new Map<string, string>();
       if (ids.length) {
         const { data: profs } = await supabase.from("staff_directory").select("id, full_name").in("id", ids);
-        const map = new Map((profs ?? []).map((p: any) => [p.id, p.full_name]));
-        rows.forEach((m) => { m.sender = { full_name: map.get(m.sender_id) ?? "موظف" }; });
+        names = new Map((profs ?? []).map((p) => [p.id as string, p.full_name as string]));
       }
+      rows.forEach((m) => { m.sender = { full_name: names.get(m.sender_id) ?? "موظف" }; });
+      // التفاعلات مجمّعة لكل رسالة بترتيب أول مرة انحط فيها الإيموجي.
+      const byMsg = new Map<string, Map<string, { id: string; name: string }[]>>();
+      for (const r of reacts ?? []) {
+        const m = byMsg.get(r.message_id) ?? new Map();
+        const list = m.get(r.emoji) ?? [];
+        list.push({ id: r.user_id, name: names.get(r.user_id) ?? "موظف" });
+        m.set(r.emoji, list);
+        byMsg.set(r.message_id, m);
+      }
+      rows.forEach((m) => {
+        const g = byMsg.get(m.id);
+        m.reactions = g ? Array.from(g, ([emoji, users]) => ({ emoji, users })) : [];
+      });
       return rows;
     },
   });
@@ -54,6 +79,9 @@ export default function StaffChat() {
     const ch = supabase
       .channel("staff-chat-live")
       .on("postgres_changes", { event: "*", schema: "public", table: "staff_messages" }, () => {
+        qc.invalidateQueries({ queryKey: ["staff-chat"] });
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "staff_message_reactions" }, () => {
         qc.invalidateQueries({ queryKey: ["staff-chat"] });
       })
       .subscribe();
@@ -78,12 +106,26 @@ export default function StaffChat() {
     try {
       const { error } = await supabase.from("staff_messages").insert({ sender_id: user.id, content: msg });
       if (error) throw error;
-    } catch (e: any) {
+    } catch (e) {
       setText(msg);
-      toast.error(e.message ?? "تعذّر إرسال الرسالة");
+      toast.error((e as Error).message ?? "تعذّر إرسال الرسالة");
     } finally {
       setSending(false);
     }
+  };
+
+  const [pickerFor, setPickerFor] = useState<string | null>(null);
+
+  // نفس الإيموجي مرة ثانية يشيله.
+  const toggleReaction = async (m: StaffMessage, emoji: string) => {
+    if (!user) return;
+    setPickerFor(null);
+    const mine = m.reactions?.find((r) => r.emoji === emoji)?.users.some((u) => u.id === user.id);
+    const { error } = mine
+      ? await supabase.from("staff_message_reactions").delete().match({ message_id: m.id, user_id: user.id, emoji })
+      : await supabase.from("staff_message_reactions").insert({ message_id: m.id, user_id: user.id, emoji });
+    if (error) toast.error("تعذّر حفظ التفاعل");
+    qc.invalidateQueries({ queryKey: ["staff-chat"] });
   };
 
   const remove = async (id: string) => {
@@ -130,6 +172,7 @@ export default function StaffChat() {
                   className={`group flex animate-in fade-in slide-in-from-bottom-1 duration-300 ${mine ? "justify-end" : "justify-start"}`}
                 >
                   <div className={`flex items-end gap-1.5 max-w-[85%] sm:max-w-[65%] ${mine ? "flex-row-reverse" : ""}`}>
+                    <div className={`flex flex-col min-w-0 ${mine ? "items-end" : "items-start"}`}>
                     <div
                       className={`rounded-2xl px-3.5 py-2 text-sm whitespace-pre-wrap leading-relaxed shadow-sm ${
                         mine ? "bg-primary text-primary-foreground rounded-bl-sm" : "bg-secondary text-foreground rounded-br-sm"
@@ -139,6 +182,51 @@ export default function StaffChat() {
                       {m.content}
                       <p className={`text-[10px] mt-1 ${mine ? "text-primary-foreground/70" : "text-muted-foreground"}`}>{formatDate(m.created_at)}</p>
                     </div>
+                    {!!m.reactions?.length && (
+                      <div className="flex flex-wrap gap-1 -mt-1.5 px-1.5 relative">
+                        {m.reactions.map((r) => {
+                          const reacted = r.users.some((u) => u.id === user?.id);
+                          return (
+                            <button
+                              key={r.emoji}
+                              type="button"
+                              onClick={() => toggleReaction(m, r.emoji)}
+                              title={r.users.map((u) => u.name).join("، ")}
+                              className={`h-6 rounded-full border px-1.5 text-xs flex items-center gap-1 shadow-sm ${
+                                reacted ? "bg-primary/15 border-primary/50" : "bg-background border-border"
+                              }`}
+                            >
+                              <span>{r.emoji}</span>
+                              {r.users.length > 1 && <span className="tabular-nums">{r.users.length}</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {pickerFor === m.id && (
+                      <div className="mt-1 flex gap-0.5 rounded-full border bg-background px-1.5 py-1 shadow-md animate-in fade-in zoom-in-95 duration-150">
+                        {REACTIONS.map((e) => (
+                          <button
+                            key={e}
+                            type="button"
+                            onClick={() => toggleReaction(m, e)}
+                            className="size-8 rounded-full text-lg hover:bg-secondary active:scale-90 transition"
+                          >
+                            {e}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPickerFor(pickerFor === m.id ? null : m.id)}
+                      className="opacity-60 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-foreground shrink-0 self-center"
+                      title="تفاعل"
+                      aria-label="تفاعل"
+                    >
+                      <SmilePlus className="size-4" />
+                    </button>
                     {mine && (
                       <button
                         onClick={() => remove(m.id)}
