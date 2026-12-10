@@ -26,3 +26,6 @@ verify_jwt = false
 
 [functions.mstrmnd-probe]
 verify_jwt = false
+
+[functions.mstrmnd-webhook]
+verify_jwt = false
