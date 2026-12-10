@@ -7,6 +7,7 @@ param([switch]$NoAuto)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 . (Join-Path $PSScriptRoot 'auth.ps1')
+. (Join-Path $PSScriptRoot 'login.ps1')
 . (Join-Path $PSScriptRoot 'amarsoft.ps1')
 $ErrorActionPreference = 'Continue'
 
@@ -145,7 +146,7 @@ $btnUndo.Add_Click({
   try { [void](Undo-ATTyped $sel.Tag.id); Refresh-Feed } catch { Set-Status $_.Exception.Message 'DarkRed' }
 })
 $btnPause.Add_Click({ $script:paused = -not $script:paused; Update-PauseButton; Refresh-Feed })
-$btnLogin.Add_Click({ Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'login.ps1')`"" })
+$btnLogin.Add_Click({ if ($script:busy) { return }; if (Show-ATLogin $form) { Refresh-Feed } })
 
 # ---------------- auto mode ----------------
 # Starts a sale only when: auto mode, not paused, nothing running, the PC untouched for 45 s (nobody is working in

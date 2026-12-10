@@ -1,21 +1,73 @@
-﻿# login.ps1 - the owner signs in with the app account. The password is typed here only, never saved.
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-. (Join-Path $PSScriptRoot 'auth.ps1')
-Write-Host ''
-Write-Host '  كاتب الفواتير — الدخول بحساب التطبيق' -ForegroundColor Yellow
-Write-Host '  (كلمة السر ما تتحفظش، نحفظ بس جلسة مشفرة على هذا الجهاز)'
-Write-Host ''
-$email = Read-Host '  الإيميل'
-$pw = Read-Host '  كلمة السر' -AsSecureString
-try {
-  $who = Connect-ATPassword $email.Trim() $pw
-  Write-Host ''
-  Write-Host "  ✅ تم الدخول: $who" -ForegroundColor Green
-  $f = Get-ATFeed
-  Write-Host "  الفرع: $($f.branch) — المستخدم: $($f.user) — مبيعات مستنية: $(@($f.sales).Count)" -ForegroundColor Green
-} catch {
-  Write-Host ''
-  Write-Host "  ❌ ما تمش الدخول: $($_.Exception.Message)" -ForegroundColor Red
+﻿# login.ps1 - the owner signs in with the app account, in a normal Arabic window (the console can't show Arabic well).
+# The password is typed here only, never saved: only an encrypted refresh token is kept (auth.ps1, DPAPI).
+# Run it alone, or dot-source it (the typer's «دخول» button calls Show-ATLogin inside its own window).
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+if (-not (Get-Command Connect-ATPassword -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'auth.ps1') }
+
+function Show-ATLogin($owner) {
+  $f = New-Object Windows.Forms.Form
+  $f.Text = 'كاتب الفواتير — الدخول'
+  $f.RightToLeft = 'Yes'; $f.RightToLeftLayout = $true
+  $f.Font = New-Object Drawing.Font('Segoe UI', 12)
+  $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
+  $f.StartPosition = 'CenterScreen'; $f.TopMost = $true
+  $f.ClientSize = New-Object Drawing.Size(470, 290)
+
+  function New-L([string]$t, [int]$x, [int]$y, [int]$w, [int]$h) {
+    $l = New-Object Windows.Forms.Label; $l.Text = $t; $l.Location = "$x,$y"; $l.Size = "$w,$h"; $f.Controls.Add($l); $l
+  }
+  [void](New-L 'ادخل بنفس الإيميل وكلمة السر متاع التطبيق.' 16 14 440 30)
+  [void](New-L 'الإيميل' 16 62 100 30)
+  [void](New-L 'كلمة السر' 16 108 100 30)
+
+  $email = New-Object Windows.Forms.TextBox
+  $email.Location = '125,58'; $email.Size = '325,32'; $email.RightToLeft = 'No'
+  $f.Controls.Add($email)
+  $pw = New-Object Windows.Forms.TextBox
+  $pw.Location = '125,104'; $pw.Size = '325,32'; $pw.RightToLeft = 'No'; $pw.UseSystemPasswordChar = $true
+  $f.Controls.Add($pw)
+
+  $ok = New-Object Windows.Forms.Button; $ok.Text = 'دخول'; $ok.Location = '125,152'; $ok.Size = '140,40'
+  $cancel = New-Object Windows.Forms.Button; $cancel.Text = 'إلغاء'; $cancel.Location = '275,152'; $cancel.Size = '110,40'
+  $cancel.DialogResult = 'Cancel'
+  $f.Controls.AddRange(@($ok, $cancel)); $f.AcceptButton = $ok; $f.CancelButton = $cancel
+
+  $status = New-L '' 16 204 440 76
+  $status.Font = New-Object Drawing.Font('Segoe UI', 12, [Drawing.FontStyle]::Bold)
+
+  $script:ATLoginDone = $false
+  $ok.Add_Click({
+    if ($script:ATLoginDone) { $f.DialogResult = 'OK'; $f.Close(); return }
+    $e = $email.Text.Trim()
+    if (-not $e -or -not $pw.Text) { $status.ForeColor = 'DarkRed'; $status.Text = 'اكتب الإيميل وكلمة السر'; return }
+    $status.ForeColor = 'Black'; $status.Text = 'لحظة…'; $ok.Enabled = $false; $f.Cursor = [Windows.Forms.Cursors]::WaitCursor
+    [Windows.Forms.Application]::DoEvents()
+    $sec = New-Object Security.SecureString
+    foreach ($c in $pw.Text.ToCharArray()) { $sec.AppendChar($c) }
+    $pw.Text = ''
+    try {
+      $who = Connect-ATPassword $e $sec
+      $script:ATLoginDone = $true
+      $status.ForeColor = 'DarkGreen'; $status.Text = "✅ تم الدخول: $who"
+      try {
+        $feed = Get-ATFeed
+        $status.Text += "`nفرع $($feed.branch) · $(@($feed.sales).Count) بيعة تستنى"
+      } catch { $status.ForeColor = 'DarkRed'; $status.Text += "`nلكن ما قدرتش نجيب البيعات: $($_.Exception.Message)" }
+      $ok.Text = 'تمام'; $email.Enabled = $false; $pw.Enabled = $false; $cancel.Visible = $false
+    } catch {
+      $m = $_.Exception.Message
+      $status.ForeColor = 'DarkRed'
+      $status.Text = if ($m -match 'Invalid login credentials') { '❌ الإيميل ولا كلمة السر غلط، جرّب مرة ثانية' }
+                     elseif ($m -match 'Email not confirmed') { '❌ الإيميل هذا مش مأكّد في التطبيق' }
+                     else { "❌ ما تمش الدخول: $m" }
+      $pw.Focus()
+    } finally { $sec.Dispose(); $ok.Enabled = $true; $f.Cursor = [Windows.Forms.Cursors]::Default }
+  })
+
+  $f.Add_Shown({ $f.Activate(); $email.Focus() })
+  if ($owner) { [void]$f.ShowDialog($owner) } else { [void]$f.ShowDialog() }
+  $f.Dispose()
+  return $script:ATLoginDone
 }
-Write-Host ''
-Read-Host '  اضغط Enter باش تسكّر'
+
+if ($MyInvocation.InvocationName -ne '.') { [void](Show-ATLogin $null) }

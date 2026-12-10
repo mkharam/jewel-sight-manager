@@ -13,7 +13,7 @@ Install folder on the shop PC: `%LOCALAPPDATA%\AmarsoftTyper\` (copy these files
 | `amarsoft-typer.ps1` | the small always-on-top window: pending sales every 20 s, «اكتب في أمارسوفت», «رجّعها», «دخول», «وقّف/كمّل» |
 | `amarsoft.ps1` | drives Amarsoft: `AM-TypeSale $sale 'dry' \| 'type' \| 'save'`, `AM-Discard` |
 | `screen.ps1` | screen helpers: OCR (Windows.Media.Ocr, en-US), mouse/keys with safety guards, Arabic clipboard |
-| `auth.ps1`, `login.ps1` | sign-in with the app account (the owner types the password himself; only an encrypted refresh token is kept in `session.dat`, DPAPI, this Windows user) |
+| `auth.ps1`, `login.ps1` | sign-in with the app account, in a normal Arabic window opened by «دخول» (the console can't show Arabic) (the owner types the password himself; only an encrypted refresh token is kept in `session.dat`, DPAPI, this Windows user) |
 | `feed-test.ps1` | prints the pending sales (phones masked) |
 | `dry-run.ps1` | types test sales and DISCARDS them (never saves) — run after any change |
 | `amarsoft-steps.md` | what was learned on the Amarsoft screen |
