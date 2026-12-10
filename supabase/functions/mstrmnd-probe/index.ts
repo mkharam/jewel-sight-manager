@@ -53,7 +53,8 @@ Deno.serve(async (req) => {
   }
 
   const ev = await get(`/api/automation/webhooks`);
-  out.webhook_events = { status: ev.status, body: shape(ev.body) };
+  // أسامي الأحداث نفسها مش بيانات زباين: ترجع كاملة لو صغيرة.
+  out.webhook_events = { status: ev.status, body: JSON.stringify(ev.body ?? null).length < 4000 ? ev.body : shape(ev.body) };
   for (const e of ["CardBalanceUpdatedEvent", "CardIssuedEvent"]) {
     const x = await get(`/api/automation/webhooks/${e}`);
     out[`sample_${e}`] = { status: x.status, body: shape(x.body) };
