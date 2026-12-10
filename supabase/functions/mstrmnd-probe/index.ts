@@ -9,11 +9,12 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body, null, 1), { status, headers: { "Content-Type": "application/json" } });
 
 // شكل القيمة بلا القيمة نفسها: الحقول الشخصية تتخفى، والباقي يرجع نوعه بس (والنصوص القصيرة غير الشخصية كما هي).
-const PERSONAL = /name|phone|email|birth|surname|address|hash|link|token|key|code|serial/i;
+const PERSONAL = /name|phone|email|birth|surname|address|hash|link|token|key|code|serial|value|custom/i;
 function shape(v: unknown, k = "", depth = 0): unknown {
   if (v === null || v === undefined) return null;
   if (Array.isArray(v)) return v.length ? [shape(v[0], k, depth + 1), `…${v.length}`] : [];
   if (typeof v === "object") {
+    if (PERSONAL.test(k) && depth > 0) return "<hidden>";
     if (depth > 4) return "{…}";
     return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([kk, vv]) => [kk, shape(vv, kk, depth + 1)]));
   }
