@@ -43,7 +43,7 @@ function Save-ATRefresh([string]$Refresh) {
 
 function Read-ATRefresh {
   if (-not (Test-Path $script:AT_Session)) { return $null }
-  $sec = Get-Content $script:AT_Session -Raw | ConvertTo-SecureString
+  $sec = (Get-Content $script:AT_Session -Raw).Trim() | ConvertTo-SecureString   # Set-Content adds a line break
   $p = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
   try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($p) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($p) }
 }
