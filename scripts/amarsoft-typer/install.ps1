@@ -38,8 +38,8 @@ try {
     ForEach-Object { Copy-Item $_.FullName $dst -Force }
   Get-ChildItem $dst -File | Unblock-File
 
-  # ---- config (mode autotype: types by itself, the employee checks, saves and prints) ----
-  $cfg = [ordered]@{ branch = $branch; branch_name = $branches[$branch]; mode = 'autotype' }
+  # ---- config (mode auto: types, saves and prints by itself; stops and leaves it to the employee on any doubt) ----
+  $cfg = [ordered]@{ branch = $branch; branch_name = $branches[$branch]; mode = 'auto' }
   [IO.File]::WriteAllText((Join-Path $dst 'config.json'), ($cfg | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
 
   # ---- shortcuts: desktop (to open it by hand) and startup (opens with Windows) ----

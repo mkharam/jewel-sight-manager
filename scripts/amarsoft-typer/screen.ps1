@@ -54,6 +54,31 @@ public static class ATWin {
 }
 '@
 }
+# Bring a window forward even while someone types in another app (Windows refuses SetForegroundWindow then), and
+# ask Remote Desktop to maximize: a maximized mstsc whose remote screen is as big as this screen goes full screen.
+if (-not ('ATWin2' -as [type])) {
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class ATWin2 {
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  public static bool Front(IntPtr h) {
+    IntPtr fg = GetForegroundWindow(); if (fg == h) return true;
+    uint other = GetWindowThreadProcessId(fg, IntPtr.Zero), me = GetCurrentThreadId();
+    bool att = other != 0 && other != me && AttachThreadInput(me, other, true);
+    BringWindowToTop(h); SetForegroundWindow(h);
+    if (att) AttachThreadInput(me, other, false);
+    return GetForegroundWindow() == h;
+  }
+  public static void Maximize(IntPtr h) { PostMessage(h, 0x0112, (IntPtr)0xF030, IntPtr.Zero); }
+}
+'@
+}
 [void][ATWin]::SetProcessDPIAware()
 $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
 $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime]
@@ -117,20 +142,22 @@ function SC-FocusRdp {
   # FULL SCREEN Remote Desktop: then keyboard focus is always inside the remote screen (in a normal window, giving the
   # window focus back can leave the keys on its frame and they get lost). Ctrl+Alt+Break toggles mstsc full screen.
   # Only switches the window that is already open; never connects anything.
-  [ATWin]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 300
+  $h = $p.MainWindowHandle
+  [void][ATWin2]::Front($h); Start-Sleep -Milliseconds 300
   if (-not (SC-IsFullScreen $p)) {
-    [Windows.Forms.SendKeys]::SendWait('^%{BREAK}'); Start-Sleep -Milliseconds 2000
-    if (-not (SC-IsFullScreen $p)) { throw 'AMFAIL|NOT_FULLSCREEN|ما قدرتش نخلي Remote Desktop شاشة كاملة (Ctrl+Alt+Break)' }
+    [ATWin2]::Maximize($h); Start-Sleep -Milliseconds 2000   # maximize = full screen in Remote Desktop
+    if (-not (SC-IsFullScreen $p) -and [ATWin]::GetForegroundWindow() -eq $h) { [Windows.Forms.SendKeys]::SendWait('^%{BREAK}'); Start-Sleep -Milliseconds 2000 }
+    if (-not (SC-IsFullScreen $p)) { throw 'AMFAIL|NOT_FULLSCREEN|ما قدرتش نخلي Remote Desktop شاشة كاملة — اضغط زر التكبير في نافذته' }
   }
-  [ATWin]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 300
-  return ([ATWin]::GetForegroundWindow() -eq $p.MainWindowHandle)
+  [void][ATWin2]::Front($h); Start-Sleep -Milliseconds 300
+  return ([ATWin]::GetForegroundWindow() -eq $h)
 }
 
 # SAFETY: every click/key goes only to Remote Desktop. If another window took focus, try once to bring RDP back; else stop.
 function SC-Guard {
   $p = SC-RdpWindow; if (-not $p) { throw 'AMFAIL|RDP_MISSING|نافذة Remote Desktop مسكرة' }
   if ([ATWin]::GetForegroundWindow() -eq $p.MainWindowHandle) { return }
-  [ATWin]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 400
+  [void][ATWin2]::Front($p.MainWindowHandle); Start-Sleep -Milliseconds 400
   if ([ATWin]::GetForegroundWindow() -ne $p.MainWindowHandle) { throw 'AMFAIL|FOCUS_LOST|نافذة ثانية خذت الكيبورد — وقفت باش ما نكتبش في مكان غلط' }
   if (-not (SC-IsFullScreen $p)) { throw 'AMFAIL|NOT_FULLSCREEN|Remote Desktop طلع من الشاشة الكاملة وأنا نكتب — وقفت' }
 }

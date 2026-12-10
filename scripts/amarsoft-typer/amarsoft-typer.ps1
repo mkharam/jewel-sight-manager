@@ -92,7 +92,7 @@ function Refresh-Feed {
     $n = @($script:feed.sales).Count
     if (-not $script:busy) {
       $m = if ($mode -ne 'review' -and $script:paused) { 'موقوف' }
-           elseif ($mode -eq 'auto') { 'يكتب ويحفظ وحده' }
+           elseif ($mode -eq 'auto') { if ($script:printAuto) { 'يكتب ويحفظ ويطبع وحده' } else { 'يكتب ويحفظ وحده' } }
            elseif ($mode -eq 'autotype') { 'يكتب وحده والموظف يحفظ' }
            else { 'يكتب والموظف يحفظ' }
       Set-Status "$($script:feed.user) · فرع $($script:feed.branch) · $n بيعة تستنى · $m"
@@ -133,7 +133,7 @@ function Select-Sman($sale) {
 
 # Types one sale. $save: true = auto mode. Returns $true when it went all the way.
 function Type-Sale($sale, [bool]$save) {
-  if (-not $save -and -not $sale.sman) {
+  if (-not $sale.sman) {
     $code = Select-Sman $sale
     if (-not $code) { $script:skip += $sale.id; Set-Status 'ما تكتبتش: ما اخترتش البياع' 'DarkRed'; return $false }
     $sale | Add-Member -NotePropertyName sman -NotePropertyValue $code -Force
@@ -150,8 +150,12 @@ function Type-Sale($sale, [bool]$save) {
     if ($save) {
       Report $sale 'saved' $null $r.invoice_no
       AM-Log "SAVED sale $($sale.id) as invoice $($r.invoice_no)"
-      if ($script:printAuto) { try { [void](AM-PrintSaved $r.invoice_no) } catch { AM-Log "print failed: $($_.Exception.Message)" } }
-      $form.WindowState = 'Normal'; Set-Status "✅ انحفظت فاتورة $($r.invoice_no)" 'DarkGreen'
+      $done = "✅ انحفظت فاتورة $($r.invoice_no)"; $color = 'DarkGreen'
+      if ($script:printAuto) {
+        try { if ((AM-PrintSaved $r.invoice_no) -eq 'printed') { $done += ' وانطبعت 🖨️' } }
+        catch { $pm = $_.Exception.Message; AM-Log "print failed: $pm"; $done += ' — ⚠️ ' + $(if ($pm -like 'AMFAIL|*') { ($pm -split '\|', 3)[2] } else { 'ما انطبعتش، اطبعها بيدك (F8)' }); $color = 'DarkOrange' }
+      }
+      $form.WindowState = 'Normal'; Set-Status $done $color
     } else {
       try { [void](Set-ATTyped $sale.id) } catch {}
       AM-Log "TYPED sale $($sale.id) (waiting for the employee to save)"
@@ -231,11 +235,11 @@ $printTick.Add_Tick({
       Start-Sleep -Milliseconds 1200   # let Amarsoft finish saving
       $res = AM-PrintSaved $w.no
       if ($res -eq 'already') { Set-Status "الفاتورة $($w.no) انحفظت — الطباعة مفتوحة" 'DarkGreen' }
-      else { Set-Status "🖨️ الفاتورة $($w.no) انحفظت وضغطت F8 للطباعة — لو طلعت نافذة، كمّلها" 'DarkGreen' }
+      else { Set-Status "✅ الفاتورة $($w.no) انحفظت وانطبعت 🖨️" 'DarkGreen' }
     }
   } catch {
-    AM-Log "print $($w.no): $($_.Exception.Message)"; $script:printWait = $null; $printTick.Stop()
-    Set-Status "الفاتورة $($w.no): ما قدرتش نطبع — اطبعها بيدك (F8)" 'DarkRed'
+    $pm = $_.Exception.Message; AM-Log "print $($w.no): $pm"; $script:printWait = $null; $printTick.Stop()
+    Set-Status ("⚠️ " + $(if ($pm -like 'AMFAIL|*') { ($pm -split '\|', 3)[2] } else { "الفاتورة $($w.no): ما قدرتش نطبع — اطبعها بيدك (F8)" })) 'DarkRed'
   } finally { $script:busy = $false }
 })
 $form.Add_Shown({ Refresh-Feed; $tick.Start() })

@@ -150,21 +150,48 @@ function AM-SavedState([string]$no) {
   return 'unknown'
 }
 
-# Print the saved invoice on screen: F8 (the shops' print key). Keeps 3 pictures of what Amarsoft shows after it
-# (AmarsoftTyper\print, last 9) and answers nothing: a window that asks something stays for the employee.
+# Print the saved invoice on screen, like the shop does (measured 2026-12-10 on Remote Desktop full screen):
+#   F8 -> Amarsoft «مبيعات التجزئة» (from/to = the invoice number, customer copy ticked) -> list «عرض/طباعة»: PDF,
+#   عرض, طباعة -> «طباعة» -> «إنشاء» -> Windows «Print» (shop printer through Remote Desktop) -> OK.
+# Every window is found before it's touched; if one doesn't show up (e.g. «عرض» opened a preview) it stops and
+# leaves the screen to the employee. Pictures of each print in AmarsoftTyper\print (last 9).
+function AM-PrintPair([string]$no) {
+  # Amarsoft's print window: its «من» and «إلى» boxes both show the invoice number on one line. Returns «من».
+  $ws = @(foreach ($l in (SC-Ocr 0 0 1920 1080 2.0)) { foreach ($w in $l.Words) { if ($w.Text -eq $no) { $w } } })
+  foreach ($a in $ws) { foreach ($b in $ws) { if ($a.X - $b.X -gt 60 -and $a.X - $b.X -lt 250 -and [Math]::Abs($a.Y - $b.Y) -lt 4) { return $a } } }
+  return $null
+}
+function AM-WinPrintDialog {
+  # Windows «Print» window: «Number of copies» + the «Properties» button (OCR doesn't read OK/Cancel).
+  $prop = $null; $copies = $false
+  foreach ($l in (SC-Ocr 0 0 1920 1080 2.0)) { if ($l.Text -match 'Number of copies') { $copies = $true }; foreach ($w in $l.Words) { if ($w.Text -eq 'Properties') { $prop = $w } } }
+  if ($copies) { return $prop }
+  return $null
+}
 function AM-PrintSaved([string]$no) {
-  $txt0 = ((SC-Ocr 0 0 1920 1080 1.5) | ForEach-Object { $_.Text }) -join ' | '
-  if ($txt0 -match 'Print|Printer|Preview|طباعة|معاينة') { AM-Log "print ${no}: a print window is already open, F8 not pressed"; return 'already' }
-  SC-Keys '{F8}' 800
-  AM-Log "print ${no}: F8 pressed"
   $dir = Join-Path $env:LOCALAPPDATA 'AmarsoftTyper\print'; New-Item -ItemType Directory -Force $dir | Out-Null
-  foreach ($ms in 700, 2500, 5000) {
-    Start-Sleep -Milliseconds $ms
-    $b = SC-Grab 0 0 1920 1080; $b.Save((Join-Path $dir ("{0:yyyyMMdd-HHmmss}-{1}.png" -f (Get-Date), $no))); $b.Dispose()
-    AM-Log ("print ${no}: screen says: " + ((((SC-Ocr 0 0 1920 1080 1.5) | ForEach-Object { $_.Text }) -join ' | ') -replace '\d{9,}', '***'))
-  }
+  $shot = { param($tag) $b = SC-Grab 0 0 1920 1080; $b.Save((Join-Path $dir ("{0:yyyyMMdd-HHmmss}-{1}-{2}.png" -f (Get-Date), $no, $tag))); $b.Dispose() }
+  if ((AM-PrintPair $no) -or (AM-WinPrintDialog)) { AM-Log "print ${no}: a print window is already open, not touched"; return 'already' }
+  SC-Keys '{F8}' 1500
+  $from = $null
+  for ($k = 0; $k -lt 6 -and -not $from; $k++) { $from = AM-PrintPair $no; if (-not $from) { Start-Sleep -Milliseconds 700 } }
+  if (-not $from) { & $shot 'no-window'; AM-Fail 'PRINT_WINDOW' "ضغطت F8 وما لقيتش نافذة طباعة الفاتورة $no — اطبعها بيدك" }
+  $fx = $from.X + $from.W / 2; $fy = $from.Y + $from.H / 2
+  Start-Sleep -Milliseconds 500
+  SC-Click ($fx - 39) ($fy + 206); Start-Sleep -Milliseconds 800    # list «عرض/طباعة»
+  SC-Click ($fx + 30) ($fy + 263); Start-Sleep -Milliseconds 800    # «طباعة» (3rd)
+  SC-Click ($fx - 297) ($fy + 209)                                  # «إنشاء»
+  AM-Log "print ${no}: F8, «طباعة», «إنشاء»"
+  $prop = $null
+  for ($k = 0; $k -lt 8 -and -not $prop; $k++) { Start-Sleep -Milliseconds 800; $prop = AM-WinPrintDialog }
+  if (-not $prop) { & $shot 'no-printer'; AM-Fail 'PRINT_DIALOG' "الفاتورة ${no}: ما طلعتش نافذة الطابعة (يمكن فتحت «عرض») — كمّلها بيدك" }
+  SC-Click ($prop.X + $prop.W / 2 - 57) ($prop.Y + $prop.H / 2 + 238)   # OK
+  Start-Sleep -Milliseconds 2500
+  & $shot 'after'
   Get-ChildItem $dir -Filter *.png | Sort-Object LastWriteTime -Descending | Select-Object -Skip 9 | Remove-Item -Force
-  return 'pressed'
+  if ((AM-WinPrintDialog) -or (AM-PrintPair $no)) { AM-Fail 'PRINT_LEFT_OPEN' "الفاتورة ${no}: نافذة الطباعة مازالت مفتوحة — كمّلها بيدك" }
+  AM-Log "print ${no}: OK pressed, print windows closed"
+  return 'printed'
 }
 
 # --- the invoice --------------------------------------------------------------------------------
@@ -195,7 +222,9 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
   AM-Click -150 -40; SC-Keys '{F5}' 1500
   $qayd = (AM-Read 470 -86 552 -64) -replace '\D', ''
   AM-Log "new invoice: before=$before now=$qayd"
-  if (-not $qayd -or ($before -and [decimal]$qayd -ne $before + 1)) { AM-Fail 'NO_NEW_INVOICE' "ما انفتحتش فاتورة جديدة (الرقم '$qayd')" }
+  # New = editing AND a number above the one shown before (the screen may show an older invoice, not the last one:
+  # 1287 shown, new = 1302). Same number = still browsing / editing an old invoice.
+  if (-not $qayd -or -not (AM-IsEditing) -or ($before -and [decimal]$qayd -le $before)) { AM-Fail 'NO_NEW_INVOICE' "ما انفتحتش فاتورة جديدة (الرقم '$qayd')" }
   $gold = SC-Num (AM-Read -15 -86 78 -64)
 
   # 2. by keyboard only (clicking customer fields after the lines are in does not move the focus reliably):
@@ -385,7 +414,7 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
   for ($k = 0; $k -lt 15 -and -not $done; $k++) {
     Start-Sleep -Milliseconds 1000
     $txt = ((SC-Ocr 0 0 1920 1080 1.5) | ForEach-Object { $_.Text }) -join ' | '
-    if ($txt -match 'Alert|Print|Printer|Error|Yes|OK') {
+    if ($txt -match 'Alert|Error|Number of copies|\bYes\b|\bOK\b') {   # (not «Print»: the printer's toast says it)
       AM-Log "after save, something is on screen: $txt"
       AM-Fail 'AFTER_SAVE' 'ضغطت حفظ وطلعت نافذة (تنبيه ولا طباعة) — الموظف يشوفها ويكمّل، وأنا ما جاوبتش عليها'
     }
