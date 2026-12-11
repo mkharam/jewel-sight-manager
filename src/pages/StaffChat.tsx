@@ -9,6 +9,7 @@ import { formatDate } from "@/lib/constants";
 import { useFillHeight } from "@/hooks/useFillHeight";
 import { toast } from "sonner";
 import { CHAT_SEEN_KEY, markSeen } from "@/lib/appBadge";
+import { firstEmoji } from "@/lib/emoji";
 
 // محادثة داخلية حيّة بين كل موظفي المحل — قناة واحدة مشتركة، بث فوري عبر Realtime.
 // المساعد الذكي انتقل إلى صفحة البحث (زر "اسأل المساعد") لأنه أداة بحث بالدرجة الأولى.
@@ -24,6 +25,7 @@ interface StaffMessage {
 
 // الإيموجيات اللي تطلع في اختيار التفاعل.
 const REACTIONS = ["👍", "❤️", "😂", "😮", "🙏", "✅"];
+
 
 export default function StaffChat() {
   const { user, profile } = useAuth();
@@ -115,11 +117,13 @@ export default function StaffChat() {
   };
 
   const [pickerFor, setPickerFor] = useState<string | null>(null);
+  const [custom, setCustom] = useState("");
 
   // نفس الإيموجي مرة ثانية يشيله.
   const toggleReaction = async (m: StaffMessage, emoji: string) => {
     if (!user) return;
     setPickerFor(null);
+    setCustom("");
     const mine = m.reactions?.find((r) => r.emoji === emoji)?.users.some((u) => u.id === user.id);
     const { error } = mine
       ? await supabase.from("staff_message_reactions").delete().match({ message_id: m.id, user_id: user.id, emoji })
@@ -215,6 +219,26 @@ export default function StaffChat() {
                             {e}
                           </button>
                         ))}
+                        <input
+                          value={custom}
+                          onChange={(e) => {
+                            const em = firstEmoji(e.target.value);
+                            if (em) toggleReaction(m, em);
+                            else setCustom(e.target.value);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              const em = firstEmoji(custom);
+                              if (em) toggleReaction(m, em);
+                              else toast.error("اختار إيموجي من الكيبورد");
+                            }
+                          }}
+                          placeholder="+"
+                          aria-label="أي إيموجي"
+                          title="أي إيموجي من الكيبورد"
+                          className="w-9 h-8 rounded-full bg-secondary text-center text-lg outline-none focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
+                        />
                       </div>
                     )}
                     </div>
