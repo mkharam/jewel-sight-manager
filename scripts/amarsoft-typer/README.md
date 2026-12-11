@@ -67,7 +67,9 @@ completed with Enter, OCR re-reads before «screen gone». Not done yet: automat
 Printing (config `print`, on unless `false`), steps seen on 2026-12-10: F8 → Amarsoft «مبيعات التجزئة» (من/إلى = the
 invoice, customer copy ticked) → list «عرض/طباعة» = PDF, عرض, طباعة → «طباعة» → «إنشاء» → Windows «Print» (HP M282
 through Remote Desktop Easy Print) → OK → both close. Each window is found first (OCR: the من/إلى pair; «Number of
-copies» + «Properties»; OCR is English-only and misses OK/Cancel); if one is missing it stops for the employee.
+copies», OK = its «Number» word + (34, 95) — OCR is English-only, misses OK/Cancel and sometimes «Properties»; the
+Windows window can take 10 s+, so it looks for ~25 s); if one is missing it stops for the employee.
+First full auto run: 2026-12-11, invoice 1302 typed + saved by itself; print finished by hand-script (window was late).
 `auto` (owner's choice since 2026-12-10): types, saves, prints. `autotype`: the employee saves, then it prints.
 Remote Desktop full screen: the typer sends mstsc «maximize» (= full screen), then Ctrl+Alt+Break as a fallback.
 Started from a Claude session, the typer closes when that session restarts: start it from the shortcut.

@@ -162,10 +162,13 @@ function AM-PrintPair([string]$no) {
   return $null
 }
 function AM-WinPrintDialog {
-  # Windows «Print» window: «Number of copies» + the «Properties» button (OCR doesn't read OK/Cancel).
-  $prop = $null; $copies = $false
-  foreach ($l in (SC-Ocr 0 0 1920 1080 2.0)) { if ($l.Text -match 'Number of copies') { $copies = $true }; foreach ($w in $l.Words) { if ($w.Text -eq 'Properties') { $prop = $w } } }
-  if ($copies) { return $prop }
+  # Windows «Print» window, found by its «Number of copies» line. Returns where its OK button is
+  # (OCR is English-only and doesn't read OK/Cancel; «Properties» is sometimes missed, «Number» isn't).
+  foreach ($l in (SC-Ocr 0 0 1920 1080 2.0)) {
+    if ($l.Text -notmatch 'Number of copies') { continue }
+    $w = @($l.Words | Where-Object { $_.Text -eq 'Number' })[0]; if (-not $w) { $w = $l.Words[0] }
+    return [pscustomobject]@{ X = $w.X + $w.W / 2 + 34; Y = $w.Y + $w.H / 2 + 95 }   # OK, seen at (356, 398)
+  }
   return $null
 }
 function AM-PrintSaved([string]$no) {
@@ -182,10 +185,11 @@ function AM-PrintSaved([string]$no) {
   SC-Click ($fx + 30) ($fy + 263); Start-Sleep -Milliseconds 800    # «طباعة» (3rd)
   SC-Click ($fx - 297) ($fy + 209)                                  # «إنشاء»
   AM-Log "print ${no}: F8, «طباعة», «إنشاء»"
-  $prop = $null
-  for ($k = 0; $k -lt 8 -and -not $prop; $k++) { Start-Sleep -Milliseconds 800; $prop = AM-WinPrintDialog }
-  if (-not $prop) { & $shot 'no-printer'; AM-Fail 'PRINT_DIALOG' "الفاتورة ${no}: ما طلعتش نافذة الطابعة (يمكن فتحت «عرض») — كمّلها بيدك" }
-  SC-Click ($prop.X + $prop.W / 2 - 57) ($prop.Y + $prop.H / 2 + 238)   # OK
+  # the printer window can take 10 s and more (Remote Desktop Easy Print); one look ≈ 0.7 s
+  $okAt = $null
+  for ($k = 0; $k -lt 16 -and -not $okAt; $k++) { Start-Sleep -Milliseconds 800; $okAt = AM-WinPrintDialog }
+  if (-not $okAt) { & $shot 'no-printer'; AM-Fail 'PRINT_DIALOG' "الفاتورة ${no}: ما طلعتش نافذة الطابعة (يمكن فتحت «عرض») — كمّلها بيدك" }
+  SC-Click $okAt.X $okAt.Y   # OK
   Start-Sleep -Milliseconds 2500
   & $shot 'after'
   Get-ChildItem $dir -Filter *.png | Sort-Object LastWriteTime -Descending | Select-Object -Skip 9 | Remove-Item -Force
