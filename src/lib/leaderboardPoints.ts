@@ -6,12 +6,15 @@
 import {
   MIN_INV, computeAwards, employeeRaces, employeeScorer, everyone, improvements, oldTxt, thanksList,
   type Award, type AwardBranch, type AwardPerson, type EmpPart, type EmpPartKey, type RaceKey, type RiseMap,
+  recTxt,
 } from "@/lib/awards";
 
 export type QualityRow = {
   branch_code: string; sman: string; salesman_name: string | null; is_manager: boolean;
   invoices: number; rec: number; cards: number; customers: number; returners: number; on_time: number; entry_known: number;
   grams: number; old_pieces: number;
+  /** فواتير فيها اسم الزبون بس / رقمه بس (rec = اسم ورقم) — تنحسب بنسبة. */
+  rec_name?: number; rec_phone?: number;
   /** كم قطعة باع، ونسبة القديم (أكثر من سنة) في مخزون فرعه أول الشهر (0–1) — القديم «على قد المخزون». */
   pieces: number; stock_old_share: number | null;
 };
@@ -34,7 +37,7 @@ export function toQualityRow(x: Record<string, unknown>): QualityRow {
   const n = (k: string) => Number(x[k] ?? 0);
   return {
     branch_code: String(x.branch_code), sman: String(x.sman), salesman_name: (x.salesman_name as string | null) ?? null,
-    is_manager: x.is_manager === true, invoices: n("invoices"), rec: n("rec"), cards: n("cards"), customers: n("customers"),
+    is_manager: x.is_manager === true, invoices: n("invoices"), rec: n("rec"), rec_name: n("rec_name"), rec_phone: n("rec_phone"), cards: n("cards"), customers: n("customers"),
     returners: n("returners"), on_time: n("on_time"), entry_known: n("entry_known"), grams: n("grams"), old_pieces: n("old_pieces"),
     pieces: n("pieces"), stock_old_share: x.stock_old_share == null ? null : Number(x.stock_old_share),
   };
@@ -42,7 +45,7 @@ export function toQualityRow(x: Record<string, unknown>): QualityRow {
 
 const personOf = (r: QualityRow): AwardPerson => ({
   id: idOf(r), name: r.salesman_name ?? r.sman, code: r.branch_code, manager: r.is_manager,
-  invoices: r.invoices, grams: r.grams, rec: r.rec, cards: r.cards, customers: r.customers, returners: r.returners,
+  invoices: r.invoices, grams: r.grams, rec: r.rec, recName: r.rec_name ?? 0, recPhone: r.rec_phone ?? 0, cards: r.cards, customers: r.customers, returners: r.returners,
   // «في وقتها» نسبة مقرّبة — نفس اللي يوصل للجوايز من «أرقام البائعين».
   onTime: r.entry_known > 0 ? Math.round((r.on_time / r.entry_known) * 100) : null,
   evalFinal: null, old: r.old_pieces, pieces: r.pieces || undefined, oldShare: r.stock_old_share,
@@ -70,7 +73,7 @@ function weightWords(rs: QualityRow[], nameOf: (r: QualityRow) => string): Map<s
 function textOf(key: EmpPartKey, r: QualityRow, sc: ReturnType<typeof employeeScorer>, weight: string): string {
   const newC = Math.max(0, r.customers - r.returners);
   switch (key) {
-    case "rec": return `${r.rec} من ${r.invoices} فاتورة`;
+    case "rec": return `${recTxt({ ...r, recName: r.rec_name, recPhone: r.rec_phone })} فاتورة`;
     case "cards": return `${r.cards} من ${r.invoices} فاتورة`;
     case "onTime": return `${r.on_time} من ${r.entry_known} فاتورة`;
     case "invoices": return `${r.invoices} فاتورة — الأكثر ${sc.maxI}`;
@@ -94,7 +97,16 @@ function tipOf(key: EmpPartKey, r: QualityRow, sc: ReturnType<typeof employeeSco
   const newC = Math.max(0, r.customers - r.returners);
   const miss = (a: number, b: number) => Math.max(0, b - a);
   switch (key) {
-    case "rec": return `${miss(r.rec, r.invoices)} فاتورة بلا اسم ورقم الزبون — سجّل الاسم والرقم في كل فاتورة`;
+    case "rec": {
+      // الفرق بين «اسم بس» (ربع) و«ولا حاجة» (صفر): كل واحد يعرف شن ناقصه بالضبط.
+      const nm = r.rec_name ?? 0, ph = r.rec_phone ?? 0, none = miss(r.rec + nm + ph, r.invoices);
+      const bits = [
+        nm ? `${nm} فيها الاسم بس (تنحسب ربع) — جيب الرقم` : "",
+        ph ? `${ph} فيها الرقم بس (تنحسب ثلاث أرباع) — زيد الاسم` : "",
+        none ? `${none} بلا اسم ولا رقم (صفر)` : "",
+      ].filter(Boolean);
+      return `${bits.join("، و")} — الاسم والرقم مع بعض = الفاتورة كاملة`;
+    }
     case "cards": return `${miss(r.cards, r.invoices)} فاتورة لزبون ما عندهش بطاقة الولاء — اعرض البطاقة على كل زبون`;
     case "onTime": return `${miss(r.on_time, r.entry_known)} فاتورة ما دخلتش في المنظومة وقت البيع — دخّل الفاتورة على طول`;
     case "invoices": return `${r.invoices} فاتورة والأكثر ${sc.maxI} — كل بيعة زيادة تقرّب`;

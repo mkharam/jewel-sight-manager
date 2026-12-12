@@ -1,6 +1,6 @@
 // جوايز نوفمبر 2026 بالأرقام الحقيقية — القواعد تطلّع نفس اللي يطلع بالعقل.
 import { describe, expect, it } from "vitest";
-import { awardMoney, computeAwards, everyone, extraSellerIds, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
+import { recPts, recTxt, awardMoney, computeAwards, everyone, extraSellerIds, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
 
 const B = (code: string, name: string, grams: number, prevGrams: number, invoices: number, rec: number, onTime: number, waPct: number, team: string[], cards: number,
   customers: number, returners: number, old?: number): AwardBranch => ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team, cards, customers, returners, old });
@@ -285,5 +285,18 @@ describe("القديم «على قد مخزون الفرع» في الفروع �
     const by = Object.fromEntries(ev.map((x) => [x.name, x]));
     expect(by["ب"].medals.join(" ")).toContain("القديم على قد المخزون");
     expect(by["أ"].medals.join(" ")).not.toContain("القديم على قد المخزون");
+  });
+  it("تسجيل الزبون بنسبة: اسم ورقم كاملة، رقم بس 3/4، اسم بس 1/4 — ويبان كم فاتورة فيها الاسم بس", () => {
+    expect(recPts({ rec: 10, recName: 4, recPhone: 2 })).toBe(10 + 1 + 1.5);
+    expect(recTxt({ rec: 10, invoices: 20, recName: 4 })).toBe("10 من 20 (و4 اسم بس)");
+    // نفس الموظف: الاسم بس يرفعه شوية، لكن أقل من اللي جاب الرقم.
+    const base = people.find((p) => !p.manager && p.invoices >= 10)!;
+    const none = { ...base, id: "x|none", rec: 0, recName: 0 };
+    const name = { ...base, id: "x|name", rec: 0, recName: base.invoices };
+    const full = { ...base, id: "x|full", rec: base.invoices, recName: 0 };
+    const ev = (p: AwardPerson) => everyone(branches, [...people, p], computeAwards(branches, [...people, p])).find((x) => x.name === p.name && x.score)!;
+    const sc = (p: AwardPerson) => Number(ev({ ...p, name: p.id }).score.split(" ")[0]);
+    expect(sc(name)).toBeGreaterThan(sc(none));
+    expect(sc(full)).toBeGreaterThan(sc(name));
   });
 });

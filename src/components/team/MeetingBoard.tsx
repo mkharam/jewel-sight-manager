@@ -20,7 +20,7 @@ import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
-  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CRIT_POINTS, MGR_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
+  AWARD_KEYS, AWARD_SHARES, recPts, REC_NAME_SHARE, REC_PHONE_SHARE, CLOSE_RATIO, CRIT_POINTS, MGR_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
   awardMoney, computeAwards, everyone, ratesOf, extraSellerIds, extrasPay, improvements, jointShares, lentShares, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson, type RiseMap,
 } from "@/lib/awards";
@@ -47,6 +47,8 @@ type Row = {
 };
 type Stamps = { branch_code: string; holders: number; in_progress: number; rewards_unused: number; rewards_received: number };
 type Tier = { gold: number; silver: number; bronze: number; goldCard: number; silverCard: number; bronzeCard: number };
+/** اسم ورقم / اسم بس / رقم بس — تسجيل الزبون بنسبة (recPts). */
+const recOf = (r: Row) => ({ rec: N(r.with_both), recName: Math.max(0, N(r.with_name) - N(r.with_both)), recPhone: Math.max(0, N(r.with_phone) - N(r.with_both)) });
 type Person = Row & { id: string; entry: number | null; score: number | null; cards: number };
 
 const N = (v: unknown) => Number(v ?? 0);
@@ -54,7 +56,7 @@ const ratio = (a: number, b: number) => (b > 0 ? a / b : null);
 /** النقاط من 100: متوسط 3 حاجات تبيّن شغل الموظف نفسه (التسجيل، الولاء، في وقتها) — مش وزن ولا فلوس. */
 function scoreOf(r: Row, cards: number, entry: number | null) {
   // نفس الحسبة اللي في ورق الاجتماع («كيف تنحسب») — من مكان واحد.
-  return quality({ invoices: r.invoices, rec: r.with_both, cards, customers: r.customers, returners: r.returners, onTime: entry }).score;
+  return quality({ invoices: r.invoices, rec: recPts(recOf(r)), cards, customers: r.customers, returners: r.returners, onTime: entry }).score;
 }
 /** «15 من 27» — العدد كبير، والمجموع صغير تحته. */
 const of = (a: number, b: number, good?: boolean) => (
@@ -83,12 +85,13 @@ export default function MeetingBoard() {
         return ((data ?? []) as Record<string, unknown>[]).map(toQualityRow);
       }));
       // بالفرع (الفواتير قبل نوفمبر 2026 بلا بائع): نفس القواعد للشهر هذا وللثلاث شهور اللي قبل.
-      type TR = { branch_code: string; invoices: number; rec: number; cards: number; on_time: number; entry_known: number };
+      type TR = { branch_code: string; invoices: number; rec: number; cards: number; on_time: number; entry_known: number; rec_name?: number; rec_phone?: number };
       const [teamNow, teamBase] = await Promise.all([daysToRange(from, to), daysToRange(pm3.from, pm.to)].map(async (r) => {
         const { data, error } = await sb.rpc("manager_team_rates", { p_start: r.start, p_end: r.end });
         if (error) throw error;
         return new Map(((data ?? []) as TR[]).map((x) => [x.branch_code, ratesOf({
-          invoices: N(x.invoices), rec: N(x.rec), cards: N(x.cards), on_time: N(x.on_time), entry_known: N(x.entry_known) })]));
+          invoices: N(x.invoices), rec: N(x.rec), cards: N(x.cards), on_time: N(x.on_time), entry_known: N(x.entry_known),
+          rec_name: N(x.rec_name), rec_phone: N(x.rec_phone) })]));
       }));
       // نسبة القديم في مخزون كل فرع أول الشهر — القديم «على قد المخزون».
       const oldShare = new Map(cur.filter((r) => r.stock_old_share != null).map((r) => [r.branch_code, r.stock_old_share]));
@@ -235,6 +238,8 @@ export default function MeetingBoard() {
     // أرقام الفرع: كل بيعه حتى المشترك (المشترك يطلع من الموظفين بس، مش من الفرع).
     invoices: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.invoices, 0),
     rec: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.with_both, 0),
+    recName: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + recOf(p).recName, 0),
+    recPhone: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + recOf(p).recPhone, 0),
     onTime: br.who.find((x) => x.id === b.code)?.m.entryPct ?? null,
     waPct: wa?.branches.find((x) => x.code === b.code)?.pct ?? null,
     team: people.filter((p) => p.branch_code === b.code && !isShared(p) && !outIds.has(p.id)).map((p) => p.salesman_name),
@@ -260,7 +265,7 @@ export default function MeetingBoard() {
     return {
       id: p.id, name: p.salesman_name, code: p.branch_code, manager: managers.has(p.id), invoices: p.invoices,
       grams: gramsOf(p.id) - (l?.lentOut ?? 0) + (l?.lentIn ?? 0), joint: j || undefined,
-      lentOut: l?.lentOut || undefined, lentIn: l?.lentIn || undefined, rec: p.with_both, cards: p.cards, customers: p.customers, returners: p.returners,
+      lentOut: l?.lentOut || undefined, lentIn: l?.lentIn || undefined, ...recOf(p), cards: p.cards, customers: p.customers, returners: p.returners,
       onTime: p.entry, evalFinal: evalOf.get(p.id) ?? null, old: q.data?.oldAward.get(p.id) ?? 0, pieces: p.pieces,
       oldShare: riseQ.data?.oldShare.get(p.branch_code) ?? null,
       // «أحسن مشرف»: فريقه (بلا المشترك واللي برا الجوايز) الشهر هذا قدام الثلاث شهور اللي قبل، وأضعف موظف عنده.
@@ -467,6 +472,10 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
             تقييم موظفينه ليه {MGR_POINTS.eval}؛ وبيعه هو {MGR_POINTS.ownGrams + MGR_POINTS.ownInv + MGR_POINTS.ownRec + MGR_POINTS.ownCards}
             (الوزن {MGR_POINTS.ownGrams}، الفواتير {MGR_POINTS.ownInv}، تسجيل الزبون {MGR_POINTS.ownRec}، الولاء {MGR_POINTS.ownCards}) — المشرف اللي ما يبيعش ياخذ صفر فيها.
             البند اللي ما عندهش رقم (موظفينه ما قيّموهش لين توا، ولا ما فيش أرقام قبل) ما ينحسبش عليه. البيعة المشتركة واللي برا الجوايز ما يدخلوش في فريقه.
+          </p>
+          <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
+            📝 <b>تسجيل الزبون بنسبة</b> (في كل الجوايز): الاسم والرقم مع بعض = الفاتورة كاملة، الرقم بس = {REC_PHONE_SHARE * 100}%، الاسم بس = {REC_NAME_SHARE * 100}%، ولا حاجة = صفر —
+            باش ما يتظلمش اللي الزبون رفض يعطيه رقمه، لكن الرقم يقعد هو المهم (بيه بطاقة الولاء والواتساب ونعرفوا الزبون لو رجع). جنب كل واحد مكتوب كم فاتورة فيها الاسم بس — جيب رقمها.
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             ⚖️ <b>الوزن وعدد الفواتير داخلين في «أحسن فرع»</b>: {VOLUME_POINTS} نقاط لكل واحد زي باقي البنود
