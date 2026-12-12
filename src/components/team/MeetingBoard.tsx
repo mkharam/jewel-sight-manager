@@ -20,7 +20,7 @@ import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
-  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CRIT_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
+  AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CRIT_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
   awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, lentShares, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson, type RiseMap,
 } from "@/lib/awards";
@@ -422,7 +422,7 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
             (الفرق الصغير ياخذ نقاط قليلة)، والموظفين من 100 — واللي يتعادلوا القاعدة مكتوبة جنبهم؛ وكل موظف جايزة وحدة بس، والتوزيع من الأكبر للأصغر (أحسن موظف، بعدها المبيعات، بعدها أكثر واحد تحسّن) باش الأعلى نتيجة ياخذ الأكبر.
             عدد الفواتير {Math.round(EMP_INV_SHARE * 100)}% من «أحسن موظف» (قدام الأكثر فواتير بين الموظفين).
             الوزن: {Math.round(EMP_WEIGHT_SHARE * 100)}% بس في «أحسن موظف» (الجودة هي الأساس، والبيعات الكبيرة غالباً ياخذها المشرف)،
-            و{Math.round(SALES_WEIGHT_SHARE * 100)}% في «أحسن موظف مبيعات» (الوزن والفواتير هم الأهم فيها).
+            و{Math.round(SALES_WEIGHT_SHARE * 100)}% في «أحسن موظف مبيعات» (والباقي عدد الفواتير — بيع بس).
             تقييم المشرف {Math.round(EMP_EVAL_SHARE * 100)}% بس في «أحسن موظف» — واللي ما اتقيّمش يبان في «قبل الاجتماع».
             📈 «أكثر واحد تحسّن»: أكثر واحد زادت نقاطه في «أحسن موظف» على الشهر اللي فات (بلا تقييم المشرف) — كل واحد ينقارن بروحه.
           </p>
@@ -433,12 +433,12 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             💳 <b>بطاقة الولاء داخلة في كل الجوايز</b> (فاتورة لزبون عنده بطاقة المستويات ولا الخمس شريات): نقطة من نقاط «أحسن فرع» و«أحسن مشرف»،
-            جزء من «أحسن موظف»، و{Math.round(SALES_LOYALTY_SHARE * 100)}% من «أحسن موظف مبيعات»
-            ({Math.round(SALES_INV_SHARE * 100)}% عدد الفواتير و{Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن). اللي ما يبيعش ببطاقة الولاء يخسر نقاط في كل جايزة.
+            وجزء من «أحسن موظف». «أحسن موظف مبيعات» بالبيع بس ({Math.round(SALES_INV_SHARE * 100)}% عدد الفواتير و{Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن)
+            باش اللي ما يسجّلش ما ينظلمش فيها. اللي ما يبيعش ببطاقة الولاء يخسر نقاط في باقي الجوايز.
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             👥 <b>كم زبون رجع وكم زبون جديد</b> داخلين بنسبة صغيرة: {CUSTOMER_POINTS} نقاط لكل واحد (بدل {CRIT_POINTS}) في «أحسن فرع» و«أحسن مشرف»،
-            و{Math.round(CUSTOMER_SHARE * 100)}% لكل واحد في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكثر بين الموظفين). الزبون يتحسب لو رقمه مسجّل في الفاتورة.
+            و{Math.round(CUSTOMER_SHARE * 100)}% لكل واحد في «أحسن موظف» (قدام الأكثر بين الموظفين). الزبون يتحسب لو رقمه مسجّل في الفاتورة.
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             📦 <b>البضاعة القديمة داخلة في الجوايز «على قد مخزون كل فرع»</b>: «قديمة» = أكثر من سنة في المحل (دايماً، مهما كان الزر فوق)،
