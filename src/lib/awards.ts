@@ -1,7 +1,6 @@
 // جوايز الشهر — قواعد عادلة، تتحسب وحدها من الأرقام (بلا واجهة، تنجرّب لوحدها):
 //  * الفرع ينقارن بنفسه (الشهر قدام متوسط الثلاث شهور اللي قبله). وزن الفرع وفواتيره = كل بيعه حتى المشترك (بلا المسبوك والكسر).
-//  * بطاقة الولاء (المستويات ولا الخمس شريات) داخلة في كل الجوايز — إلا «أحسن موظف مبيعات» (ديسمبر 2026: بالوزن
-//    والفواتير بس، باش اللي ما يسجّلش ما ينظلمش فيها؛ التسجيل والولاء في الجوايز الثانية).
+//  * بطاقة الولاء (المستويات ولا الخمس شريات) داخلة في كل الجوايز — باش الكل يشوف إنها مهمة للجايزة.
 //  * الزباين اللي رجعوا والزباين الجدد (أعداد) داخلين بنسبة صغيرة: 5 نقاط (بدل 10) لكل واحد في الفرع والمشرف، و5% لكل واحد
 //    في «أحسن موظف» و«أحسن موظف مبيعات» (قدام الأكبر بين الموظفين).
 //  * البضاعة القديمة (قعدت في المحل أكثر من سنة) «على قد مخزون الفرع» (ديسمبر 2026): نسبة القديم في بيعه ÷ نسبة
@@ -25,8 +24,9 @@
 //    أحسن موظف (كل شي) = 60% متوسط (سجّل الزبون، بطاقة الولاء، في وقتها) + 5% تقييم مشرفه (اللي ما اتقيّمش: نصيبه
 //      يرجع للمتوسط، والاجتماع ينبّه عليه) + 10% عدد الفواتير + 10% الوزن + 5% كم زبون رجعله + 5% كم زبون جديد
 //      + 5% قطع قديمة (قدام الأكبر بين الموظفين) — الجودة هي الأساس، والبيعات الكبيرة غالباً ياخذها المشرف.
-//    أحسن موظف مبيعات = 50% عدد الفواتير + 50% الوزن (قدام الأحسن بين الموظفين) — بيع بس، بلا تسجيل ولا ولاء
-//      ولا زباين (ديسمبر 2026: كانت 40/40 و10% بطاقة و5+5 زباين).
+//    أحسن موظف مبيعات = 40% عدد الفواتير + 40% الوزن + 10% بطاقة الولاء + 5% زباين رجعوا + 5% زباين جدد
+//      (كلهم قدام الأحسن بين الموظفين) — الوزن والفواتير هم الأهم.
+//      البطاقة والزباين يقعدوا فيها (قرار المالك، ديسمبر 2026): باش يحس إنهم ضروريات حتى في جايزة المبيعات.
 //    أكثر واحد تحسّن = أكثر واحد زادت نقاطه في «أحسن موظف» على الشهر اللي فات (بلا تقييم المشرف في الشهرين،
 //      من نفس المصدر) — كل واحد ينقارن بروحه، وتدخل لو عنده 5 فواتير وفوق في الشهرين والزيادة فوق الصفر.
 //      «أحسن فواتير» طلعت (ديسمبر 2026): كانت جزء من «أحسن موظف»، ودايماً تمشي لنفس الفرع.
@@ -123,12 +123,10 @@ export const EMP_WEIGHT_SHARE = 0.1;
 export const EMP_INV_SHARE = 0.1;
 /** نصيب تقييم المشرف في «أحسن موظف» — صغير. اللي ما اتقيّمش: نصيبه يرجع لمتوسط الجودة (ما يخسرش بسبب غيره). */
 export const EMP_EVAL_SHARE = 0.05;
-/** «أحسن موظف مبيعات»: الوزن والفواتير بس (50% كل واحد). */
-export const SALES_WEIGHT_SHARE = 0.5;
-/** نصيب بطاقة الولاء في «أحسن موظف مبيعات»: 0 (ديسمبر 2026 — بالوزن والفواتير بس). */
-export const SALES_LOYALTY_SHARE = 0;
-/** نصيب الزباين (رجعوا + جدد) في «أحسن موظف مبيعات»: 0. */
-export const SALES_CUSTOMER_SHARE = 0;
+/** «أحسن موظف مبيعات»: الوزن وعدد الفواتير هم الأهم (40% كل واحد). */
+export const SALES_WEIGHT_SHARE = 0.4;
+/** نصيب بطاقة الولاء في «أحسن موظف مبيعات». */
+export const SALES_LOYALTY_SHARE = 0.1;
 /** نقاط «تقييم موظفينه ليه» في «أحسن مشرف»: نص البند (5) — التقييم بنسبة صغيرة. */
 export const EVAL_POINTS = 5;
 /** نصيب الزباين اللي رجعوا، ونصيب الزباين الجدد (كل واحد لحاله) في «أحسن موظف» و«أحسن موظف مبيعات» — صغير. */
@@ -147,8 +145,8 @@ export const OLD_POINTS = 5;
 export const VOLUME_POINTS = 10;
 /** بنود الكمية في «أحسن فرع» (الوزن وعدد الفواتير) — تبان في «أكثر وزن»/«أكثر فواتير»، فما تتعاودش في الميداليات. */
 const VOLUME_LABELS = ["الوزن", "عدد الفواتير"];
-/** نصيب عدد الفواتير في «أحسن موظف مبيعات» (الباقي: الوزن) = 50%. */
-export const SALES_INV_SHARE = 1 - SALES_WEIGHT_SHARE - SALES_LOYALTY_SHARE - SALES_CUSTOMER_SHARE;
+/** نصيب عدد الفواتير في «أحسن موظف مبيعات» (الباقي: الوزن، بطاقة الولاء، الزباين) = 40%. */
+export const SALES_INV_SHARE = 1 - SALES_WEIGHT_SHARE - SALES_LOYALTY_SHARE - 2 * CUSTOMER_SHARE;
 /** أقل نسبة تسجيل للزبون باش الفرع يدخل «أكثر فرع تطوّر». */
 export const MIN_REC = 0.2;
 
@@ -373,8 +371,7 @@ function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseM
   const maxCR = Math.max(0, ...pool.map((p) => rate(p.cards, p.invoices) ?? 0)) || 1;
   const salesScoreWith = (x: AwardPerson, inv: number, cards: number, mi: number, mc: number) =>
     SALES_INV_SHARE * (inv / mi) + SALES_WEIGHT_SHARE * (x.grams / maxG)
-    + SALES_LOYALTY_SHARE * Math.min(1, (inv > 0 ? cards / inv : 0) / mc)
-    + (SALES_CUSTOMER_SHARE ? (SALES_CUSTOMER_SHARE / (2 * CUSTOMER_SHARE)) * custPart(x.returners, newOf(x)) : 0);
+    + SALES_LOYALTY_SHARE * Math.min(1, (inv > 0 ? cards / inv : 0) / mc) + custPart(x.returners, newOf(x));
   const salesScore = (p: AwardPerson) => salesScoreWith(p, p.invoices, p.cards, maxI, maxCR);
   /**
    * كم فاتورة زيادة يحتاج باش يعدّي الفايز في المبيعات (بنفس وزنه): plain = بنفس بطاقاته، loyal = لو يبيع لزباين
@@ -519,19 +516,19 @@ export function computeAwards(branches: AwardBranch[], people: AwardPerson[], op
 
   const [bs, bs2] = best(emps(), salesScore, (p) => p.grams);
   if (bs) used.add(bs.id);
-  // البطاقة تبان في المبيعات بس لو ليها نصيب فيها.
-  const cTxt = (p: AwardPerson) => (!SALES_LOYALTY_SHARE ? "" : p.cards ? `، ${p.cards} منها ببطاقة الولاء` : "، ولا وحدة ببطاقة الولاء");
+  const cTxt = (p: AwardPerson) => (p.cards ? `${p.cards} منها ببطاقة الولاء` : "ولا وحدة ببطاقة الولاء");
   const invShare = Math.round(SALES_INV_SHARE * 100);
   out.push({
     key: "sales", title: "أحسن موظف مبيعات", icon: "💰", winner: bs?.name ?? null, branch: bs ? bName(bs.code) : null, members: bs ? [bs.name] : [],
-    runnerUp: bs2 ? `${bs2.name} (${invTxt(bs2.invoices)}، ${gTxt(bs2)}${cTxt(bs2)})` : null,
+    runnerUp: bs2 ? `${bs2.name} (${invTxt(bs2.invoices)}، ${gTxt(bs2)}، ${cTxt(bs2)})` : null,
     close: nearOf(emps(), salesScore, bs, (p) => p.grams).map((p) => {
       const need = bs ? S.salesNeedTxt(p, bs) : null;
       return { name: p.name, branch: bName(p.code), award: "أحسن موظف مبيعات",
-        note: `${invTxt(p.invoices)} و${gTxt(p)}${cTxt(p)} — الفايز ${invTxt(bs?.invoices ?? 0)} و${bs ? `${gTxt(bs)}${cTxt(bs)}` : "—"}${tieTxt(salesScore(p), bs && salesScore(bs), "الفايز باع وزن أكثر")}${need ? ` — ناقصه ${need} باش يفوز` : ""}` };
+        note: `${invTxt(p.invoices)} و${gTxt(p)}، ${cTxt(p)} — الفايز ${invTxt(bs?.invoices ?? 0)} و${bs ? `${gTxt(bs)}، ${cTxt(bs)}` : "—"}${tieTxt(salesScore(p), bs && salesScore(bs), "الفايز باع وزن أكثر")}${need ? ` — ناقصه ${need} باش يفوز` : ""}` };
     }),
-    why: bs ? `${invTxt(bs.invoices)} و${gTxt(bs)}. الحسبة ${invShare}% عدد الفواتير و${Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن بس`
-      + ` (بلا تسجيل ولا بطاقة ولا زباين — هذوما في الجوايز الثانية).` : "—",
+    why: bs ? `${invTxt(bs.invoices)} و${gTxt(bs)}، و${cTxt(bs)}، وزباين رجعوله ${bs.returners} وجدد ${newOf(bs)}. `
+      + `الحسبة ${invShare}% عدد الفواتير و${Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن و${Math.round(SALES_LOYALTY_SHARE * 100)}% بطاقة الولاء `
+      + `و${Math.round(CUSTOMER_SHARE * 100)}% الزباين اللي رجعوا و${Math.round(CUSTOMER_SHARE * 100)}% الجدد — الوزن والفواتير هم الأهم.` : "—",
   });
 
   // 📈 أكثر واحد تحسّن: أكثر واحد زادت نقاطه في «أحسن موظف» على الشهر اللي فات — كل واحد ينقارن بروحه.
