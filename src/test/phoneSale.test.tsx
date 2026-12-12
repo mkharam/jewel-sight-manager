@@ -314,7 +314,9 @@ describe("PhoneSale — what to type in Amarsoft", () => {
     const { container } = page();
     await onePiece(container);
     fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0944440000" } });
-    expect(await screen.findByText(/ما عندهش بطاقة ولاء، فما فيش خصم/)).toBeInTheDocument();
+    expect(await screen.findByText(/الزبون هذا ما عندهش بطاقة ولاء/)).toBeInTheDocument();
+    // الزر يفتح «بطاقة جديدة» بالرقم (والاسم لو مكتوب).
+    expect(screen.getByRole("link", { name: /اصنعله بطاقة ولاء/ }).getAttribute("href")).toMatch(/^\/loyalty\?tab=newcard&phone=0944440000/);
     fireEvent.click(screen.getByRole("button", { name: "آجل" }));
     price(1, "10000");
     fireEvent.change(screen.getByLabelText(/المقدّم توا/), { target: { value: "12000" } });

@@ -414,7 +414,7 @@ function NewSale({ code }: { code: string }) {
         <CustomerSuggest term={typing === "phone" ? phone : name}
           onPick={(c) => { setPhone(`0${c.phone9}`); setName(c.name ?? ""); setTyping(null); }} />
       )}
-      {phone9 && <LoyaltyStrip loading={loyalty.loading} person={person} pct={pct} why={disc?.why ?? null} tier={disc?.tier ?? null} money={money} />}
+      {phone9 && <LoyaltyStrip loading={loyalty.loading} person={person} pct={pct} why={disc?.why ?? null} tier={disc?.tier ?? null} money={money} phone9={phone9} name={custName} />}
       <div className="space-y-1">
         <p className="text-xs text-muted-foreground">الدفع</p>
         <div className="grid grid-cols-5 gap-1.5">
@@ -473,16 +473,26 @@ function NewSale({ code }: { code: string }) {
 }
 
 /** بطاقة الولاء تحت رقم الزبون: الخصم اللي ينكتب في أمارسوفت (نفس «خصم الزبون»). */
-function LoyaltyStrip({ loading, person, pct, why, tier, money }: {
+function LoyaltyStrip({ loading, person, pct, why, tier, money, phone9, name }: {
   loading: boolean; person: Person | null; pct: number; why: "this" | "history" | null; tier: TierKey | null;
+  phone9: string | null; name: string;
   money: ReturnType<typeof invoiceMoney>;
 }) {
   if (loading) return <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> يشيّك في بطاقة الولاء…</p>;
   if (!person?.has_card) {
+    // تنبيه واضح: الزبون بلا بطاقة = نقاط ضايعة عليه وعلى البياع. الزر يفتح «بطاقة جديدة» بالاسم والرقم.
     return (
-      <p className="rounded-lg border border-sky-300 bg-sky-50 p-2 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950/30 dark:text-sky-100" data-testid="loyalty">
-        ما عندهش بطاقة ولاء، فما فيش خصم. بعد ما تسجّل تقدر تطلّعله البطاقة.
-      </p>
+      <div className="space-y-2 rounded-lg border-2 border-amber-400 bg-amber-50 p-2.5 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100" data-testid="loyalty">
+        <p className="font-bold">⚠️ الزبون هذا ما عندهش بطاقة ولاء</p>
+        <p className="text-xs">اعرضها عليه وطلّعهاله توا — يكسب نقاط على الشرية هذي واللي بعدها. (بلا بطاقة ما فيش خصم.)</p>
+        {phone9 && (
+          <Button asChild size="sm" className="w-full">
+            <Link to={`/loyalty?tab=newcard&phone=0${phone9}${name ? `&name=${encodeURIComponent(name)}` : ""}`}>
+              <Award className="ml-2 size-4" /> اصنعله بطاقة ولاء
+            </Link>
+          </Button>
+        )}
+      </div>
     );
   }
   return (

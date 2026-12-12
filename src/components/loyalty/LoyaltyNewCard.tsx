@@ -2,6 +2,7 @@
 // كل QR فيه الفرع (utm_source=b05)، فالبطاقة تتسجّل على الفرع اللي ركّبها فيه بلا ما حد يكتب حاجة.
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { Copy, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -143,9 +144,11 @@ function RecentCards({ recent, loaded, branches }: { recent: Recent[]; loaded: b
 }
 
 // الموظف يكتب اسم الزبون ورقمه، والبطاقة تطلع في MSTRMND بحساب مدير الفرع (تتسجّل بفرعه)، ويطلع QR خاص بيها.
+// من «بيع من التلفون» (زبون بلا بطاقة) يجي بـ ?name=&phone= معبّيين.
 function IssueCard({ branch, recent, onIssued }: { branch: string; recent: Recent[]; onIssued: () => void }) {
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [params] = useSearchParams();
+  const [name, setName] = useState(() => params.get("name") ?? "");
+  const [phone, setPhone] = useState(() => params.get("phone") ?? "");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Issued | null>(null);
 
