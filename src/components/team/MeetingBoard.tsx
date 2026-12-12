@@ -133,11 +133,26 @@ export default function MeetingBoard() {
     for (const b of staff.team.blocks) for (const l of b.lines) if (l.role === "manager" && l.seller) s.add(l.seller);
     return s;
   }, [staff.team.blocks]);
+  // المشرف اللي ما عندهش ولا فاتورة الشهر هذا (عبدالله في ديسمبر) يقعد في «المشرفين» بفريقه — نقاط «أحسن مشرف»
+  // على فريقه كامل، فيتقارن بالباقين عادي. صف بأصفار (ما يأثّرش على أرقام فرعه).
+  const idleManagers = useMemo(() => {
+    const out: Row[] = [];
+    for (const b of staff.team.blocks) for (const l of b.lines) {
+      if (l.role !== "manager" || !l.seller || out.some((r) => `${r.branch_code}|${r.sman}` === l.seller)) continue;
+      const i = l.seller.indexOf("|");
+      out.push({
+        branch_code: l.seller.slice(0, i), sman: l.seller.slice(i + 1), salesman_name: l.name, invoices: 0, with_name: 0, with_phone: 0, with_both: 0,
+        level_card: 0, stamp_card: 0, any_card: 0, customers: 0, returners: 0, pieces: 0, old_pieces: 0, new_pieces: 0, aged_pieces: 0, light: 0, mid: 0, heavy: 0,
+      });
+    }
+    return out;
+  }, [staff.team.blocks]);
   const nameOf = useMemo(() => new Map(staff.who.map((w) => [w.id, w.name])), [staff.who]);
   const entryOf = useMemo(() => new Map(staff.who.map((w) => [w.id, w.m.entryPct])), [staff.who]);
   const branchName = (c: string) => br.who.find((b) => b.id === c)?.name ?? c;
 
-  const people0: Person[] = (q.data?.rows ?? []).map((r) => {
+  const rows0 = q.data?.rows ?? [];
+  const people0: Person[] = [...rows0, ...(q.data ? idleManagers.filter((m) => !rows0.some((r) => r.branch_code === m.branch_code && r.sman === m.sman)) : [])].map((r) => {
     const id = `${r.branch_code}|${r.sman}`;
     const entry = entryOf.get(id) ?? null;
     // الزبون اللي عنده البطاقتين: فاتورته تنحسب مرة وحدة (any_card). لين يتطبّق التحديث: الأكبر منهم (أقل تقدير، ما يحسبش مرتين).
