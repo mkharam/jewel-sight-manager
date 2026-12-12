@@ -14,9 +14,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/useAuth";
 import { businessToday } from "@/lib/dates";
 import { addDaysYmd, db, dayLabel } from "@/lib/evaluation";
-import { BRANCH_NAMES } from "@/lib/amarsoft";
+import { BRANCH_NAMES, formatTripoli } from "@/lib/amarsoft";
 
 type Outage = { branch_code: string; day: string; note: string | null; status: "pending" | "approved" | "rejected"; source: string };
+type Suspect = { branch_code: string; day: string; trn_no: string; invoice_time: string | null; added_at: string; salesman: string; late: boolean; status: Outage["status"] | null };
 type Day = { branch_code: string; day: string; invoices: number; late: number; batched: number; status: Outage["status"] | null; source: string | null; note: string | null };
 
 const STATUS: Record<Outage["status"], { label: string; cls: string }> = {
@@ -76,6 +77,7 @@ function ReportCard({ isAdmin }: { isAdmin: boolean }) {
   return (
     <div className="space-y-3">
       {!isAdmin && <MyBranchName />}
+      {!isAdmin && <Suspects day={day} onPick={setDay} />}
       {isAdmin && (
         <div className="flex flex-wrap gap-2">
           {["01", "02", "03", "05"].map((c) => (
@@ -95,6 +97,46 @@ function ReportCard({ isAdmin }: { isAdmin: boolean }) {
         {send.isPending ? <Loader2 className="size-4 animate-spin" /> : <WifiOff className="size-4" />}
         المنظومة طاحت — {dayLabel(day, today)}
       </Button>
+    </div>
+  );
+}
+
+/** المشرف: فواتير فرعه آخر 7 أيام اللي فيها شك إن المنظومة طاحت (دخلت بعد يومها ولا دفعة)، باش يختار اليوم. */
+function Suspects({ day, onPick }: { day: string; onPick: (d: string) => void }) {
+  const today = businessToday();
+  const q = useQuery({
+    queryKey: ["entry-outages", "suspects", today],
+    queryFn: async () => {
+      const { data, error } = await db.rpc("entry_outage_suspects", { p_from: addDaysYmd(today, -7), p_to: today });
+      if (error) throw error;
+      return (data ?? []) as Suspect[];
+    },
+  });
+  if (q.isLoading) return <Loader2 className="size-5 animate-spin mx-auto text-primary" />;
+  if (q.error) return <p className="text-sm text-destructive">{errText(q.error)}</p>;
+  const byDay = new Map<string, Suspect[]>();
+  for (const r of q.data ?? []) byDay.set(r.day, [...(byDay.get(r.day) ?? []), r]);
+  if (!byDay.size) return <p className="text-sm text-muted-foreground">ما فيش فواتير فيها شك آخر أسبوع — كلها دخلت في وقتها.</p>;
+  return (
+    <div className="rounded-lg border border-amber-500/40 p-3 space-y-2">
+      <h2 className="font-semibold">فواتير فيها شك ({q.data!.length})</h2>
+      <p className="text-xs text-muted-foreground">دخلت في أمارسوفت بعد يومها، ولا برشا مع بعض دفعة وحدة. لو المنظومة طاحت فعلاً اختار اليوم وبلّغ.</p>
+      {[...byDay].map(([d, list]) => (
+        <div key={d} className={`rounded-md border p-2 space-y-1 ${d === day ? "border-primary bg-primary/5" : ""}`}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium">{dayLabel(d, today)} — {list.length} فاتورة</span>
+            {list[0].status
+              ? <span className={`rounded-full px-2 py-0.5 text-xs whitespace-nowrap ${STATUS[list[0].status].cls}`}>{STATUS[list[0].status].label}</span>
+              : <Button size="sm" variant={d === day ? "default" : "outline"} onClick={() => onPick(d)}>{d === day ? "مختار ✓" : "اختار اليوم"}</Button>}
+          </div>
+          {list.map((r) => (
+            <p key={r.trn_no} className="text-xs text-muted-foreground">
+              فاتورة {r.trn_no}{r.invoice_time ? ` (${r.invoice_time.slice(0, 5)})` : ""} · {r.salesman} · دخلت {formatTripoli(r.added_at)} ·{" "}
+              <span className="text-amber-700 dark:text-amber-400">{r.late ? "بعد يومها" : "دفعة"}</span>
+            </p>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
