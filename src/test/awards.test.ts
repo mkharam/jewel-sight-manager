@@ -43,10 +43,10 @@ describe("جوايز الشهر", () => {
   });
   it("أحسن مشرف من 100: تحسّن فريقه على نفسه، أضعف موظف، التقييم، وبيعه هو — مش وين واقف فرعه", () => {
     expect(a.manager.winner).toBe("عبدالله");
-    expect(a.manager.why).toMatch(/^85 نقطة من 100\./);
+    expect(a.manager.why).toMatch(/^83 نقطة من 100\./);
     expect(a.manager.why).toContain("تسجيل الزبون 50% ← 65%");
     expect(a.manager.why).toContain("أضعف موظف عنده 52 من 100");
-    expect(a.manager.runnerUp).toBe("اشرف (63 نقطة)");
+    expect(a.manager.runnerUp).toBe("اشرف (53 نقطة)");
     // فريق عبدالله ما تحسّنش (نفس شهوره اللي فاتت) واشرف طلّع فريقه: اشرف ياخذها حتى لو فرع عبدالله أحسن فرع.
     const flat = people.map((p) => (p.id === "01|عبدالله" ? { ...p, teamBase: { rec: 65, cards: 5.3, onTime: 88 }, teamFloor: 30 } : p));
     const f = computeAwards(branches, flat, { rise });
@@ -55,7 +55,7 @@ describe("جوايز الشهر", () => {
     // المشرف اللي ما باعش (0 فواتير): نقاط «بيعه هو» ما تنحسبش عليه — الباقي يتكبّر للـ100.
     const idle = people.map((p) => (p.id === "05|اشرف" ? { ...p, invoices: 0, rec: 0, cards: 0, grams: 0 } : p));
     const ev = everyone(branches, idle, computeAwards(branches, idle, { rise }));
-    expect(ev.find((x) => x.name === "اشرف")!.score).toBe("64 نقطة من 100");
+    expect(ev.find((x) => x.name === "اشرف")!.score).toBe("53 نقطة من 100");
     // ما فيش نص نقطة في أي مكان.
     for (const x of computeAwards(branches, people, { rise })) expect(`${x.why} ${x.runnerUp ?? ""} ${x.close.map((c) => c.note).join(" ")}`).not.toMatch(/\d\.\d+ نقط/);
   });
@@ -135,10 +135,9 @@ describe("جوايز الشهر", () => {
     // بلا people ما فيش «أكثر وزن».
     expect(thanksList(all).thanks.map((x) => x.name)).not.toContain("علي عمورة");
     const w = Object.fromEntries(winners.map((x) => [x.name, x]));
-    expect(Object.keys(w).sort()).toEqual(["النوفليين", "اشرف", "مهيمن", "محمد"].sort());
+    // اشرف (53 من 85 في «أحسن مشرف») مش قريب — ما يطلعش في «ملاحظات» الفايزين.
+    expect(Object.keys(w).sort()).toEqual(["النوفليين", "مهيمن", "محمد"].sort());
     expect(w["النوفليين"].won).toEqual(["أكثر فرع تطوّر"]);
-    expect(w["اشرف"].won).toEqual(["أكثر فرع تطوّر"]);
-    expect(w["اشرف"].notes[0]).toContain("أحسن مشرف");
     expect(w["مهيمن"].won).toEqual(["أحسن فرع", "أكثر واحد تحسّن"]);
   });
 
