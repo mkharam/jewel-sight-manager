@@ -16,6 +16,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import TagScanDialog from "@/components/TagScanDialog";
+import SystemDownPanel from "@/components/SystemDownPanel";
 import { useAuth, isLead } from "@/hooks/useAuth";
 import { sb, addDays, branchLabel, formatLD, formatTripoli, tripoliToday } from "@/lib/amarsoft";
 import { compressImage } from "@/lib/image-compress";
@@ -103,6 +104,7 @@ export default function PhoneSale() {
           دخّلها من التلفون (سطح المكتب البعيد) واطبعها — السيستم يربطها بالتسجيل وحده ويطلّع أي فرق.
         </p>
       </div>
+      <SystemDownPanel />
       {lead && branches.data && (
         <div className="flex flex-wrap gap-1.5">
           {branches.data.map((b) => (
