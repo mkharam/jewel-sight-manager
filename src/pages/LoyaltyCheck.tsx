@@ -34,6 +34,8 @@ type Inv = {
   tier_if_joined: Tier | null; pct_if_joined: number | null; has_stamp_card: boolean; stamp_installed: boolean | null;
   /** اسم البايع من أمارسوفت (ولا رمزه) — باش نعرفو كل زبون وبطاقته مين باعله. */
   salesman: string | null;
+  /** الموظف اللي طلّع بطاقة الزبون من «بطاقة جديدة» (null: طلّعها بروحه بالـQR)، وهل هو بايع الفاتورة (null: حسابه مش مربوط ببايع). */
+  card_issuer: string | null; issuer_sold: boolean | null;
 };
 type Person = {
   name: string | null; phone9: string; has_card: boolean; card_level: string | null; card_pct: number | null;
@@ -612,6 +614,13 @@ function LiveFeed({ invoices, loading, noBranch, allBranches, pickedId, onPick }
                     {i.stamps_now != null && <span className="text-[11px] rounded-full px-2 py-0.5 bg-emerald-100 text-emerald-900">{i.stamps_now}/5</span>}
                     {st && <span className={`text-[11px] inline-flex items-center gap-0.5 ${st.cls}`}><st.icon className="size-3" />{st.short}</span>}
                   </div>
+                  {i.card_issuer && (
+                    <p className="text-[11px] text-muted-foreground">
+                      البطاقة طلّعها <span className="font-semibold text-foreground">{i.card_issuer}</span>
+                      {i.issuer_sold === true && <span className="text-emerald-700"> · هو البايع</span>}
+                      {i.issuer_sold === false && <span className="text-amber-700"> · مش هو البايع</span>}
+                    </p>
+                  )}
                 </button>
               );
             })}
