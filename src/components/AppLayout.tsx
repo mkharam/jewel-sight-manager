@@ -26,15 +26,15 @@ import { CHAT_SEEN_KEY, NOTIFS_SEEN_KEY, SEEN_EVENT, readSeen, setIconBadge } fr
 // القائمة كلها من كتالوج واحد (src/lib/nav.ts): الأقسام والصلاحيات.
 // الشريط السفلي على الهاتف: الصفحات اليومية + «المزيد» (كل الباقي في شبكة وحدة). المالك (12 ديسمبر): الولاء
 // والبيع من التلفون قدام الفروع، والاستفسارات ورفع القطع وإعادة الطلب في «المزيد». الخانة الأخيرة شغل كل واحد اليومي:
-// الموظف «شيّك قطعة»، مشرف الفرع «إقفال اليوم»، المشرف العام المخزون. المدير العام: المحلات والموظفين والفلوس.
-const MOBILE_BAR_ADMIN = ["/", "/shops", "/team", "/money", "/chat"];
+// الموظف «شيّك قطعة»، مشرف الفرع «إقفال اليوم»، المشرف العام المخزون. المدير العام: المحلات والموظفين والذهب والسوق (12 ديسمبر: بدل الفلوس، اللي في «المزيد»).
+const MOBILE_BAR_ADMIN = ["/", "/shops", "/team", "/gold-price", "/chat"];
 const MOBILE_BAR_MANAGER = ["/", "/chat", "/loyalty", "/phone-sale", "/closing"];
 const MOBILE_BAR_SUPERVISOR = ["/", "/chat", "/loyalty", "/phone-sale", "/stock"];
 const MOBILE_BAR_STAFF = ["/", "/chat", "/loyalty", "/phone-sale", "/check"];
 // أسماء قصيرة للشريط السفلي (الاسم الكامل في القائمة).
 const BAR_LABEL: Record<string, string> = {
   "/": "البحث", "/chat": "المحادثة", "/loyalty": "الولاء", "/stock": "المخزون",
-  "/shops": "المحلات", "/team": "الموظفين", "/money": "الفلوس",
+  "/shops": "المحلات", "/team": "الموظفين", "/money": "الفلوس", "/gold-price": "الذهب",
   "/phone-sale": "بيع تلفون", "/check": "شيّك قطعة", "/closing": "الإقفال",
 };
 
