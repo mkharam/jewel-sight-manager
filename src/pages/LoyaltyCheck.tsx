@@ -34,7 +34,7 @@ type Inv = {
   tier_if_joined: Tier | null; pct_if_joined: number | null; has_stamp_card: boolean; stamp_installed: boolean | null;
   /** اسم البايع من أمارسوفت (ولا رمزه) — باش نعرفو كل زبون وبطاقته مين باعله. */
   salesman: string | null;
-  /** الموظف اللي طلّع بطاقة الزبون من «بطاقة جديدة» (null: طلّعها بروحه بالـQR)، وهل هو بايع الفاتورة (null: حسابه مش مربوط ببايع). */
+  /** بايع الفاتورة اللي طلعت معاها بطاقة الزبون («بيعة مشتركة» للحساب المشترك؛ null: طلّعها بروحه بالـQR)، وهل الفاتورة هذي لنفس البايع. */
   card_issuer: string | null; issuer_sold: boolean | null;
 };
 type Person = {
@@ -616,9 +616,9 @@ function LiveFeed({ invoices, loading, noBranch, allBranches, pickedId, onPick }
                   </div>
                   {i.card_issuer && (
                     <p className="text-[11px] text-muted-foreground">
-                      البطاقة طلّعها <span className="font-semibold text-foreground">{i.card_issuer}</span>
-                      {i.issuer_sold === true && <span className="text-emerald-700"> · هو البايع</span>}
-                      {i.issuer_sold === false && <span className="text-amber-700"> · مش هو البايع</span>}
+                      {i.card_issuer === "بيعة مشتركة" ? "البطاقة طلعت في بيعة مشتركة"
+                        : <>البطاقة طلّعها <span className="font-semibold text-foreground">{i.card_issuer}</span></>}
+                      {i.issuer_sold === false && <span> · الشرية هذي لبايع ثاني</span>}
                     </p>
                   )}
                 </button>
