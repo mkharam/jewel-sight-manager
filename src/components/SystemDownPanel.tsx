@@ -1,7 +1,7 @@
 // «المنظومة طاحت»: أمارسوفت يفصل في بعض الفروع، فيكتبوا الفواتير في الورق ويدخّلوها بعدين.
-// المشرف (مشرف فرع ولا مشرف عام) يبلّغ بفرع حسابه (profiles.branch_id) عن اليوم (لين 7 أيام لورا) والإدارة توافق ولا ترفض.
+// المشرف (مشرف فرع ولا مشرف عام) يختار من فواتير فرعه اللي فيها شك (آخر 7 أيام) والإدارة توافق ولا ترفض.
 // الموظف ما يشوفش التبليغ حالياً (المالك: «خليها للمشرف بس»).
-// اليوم الموافق عليه: فواتيره ما تنحسبش في «في وقتها» لا ليهم ولا عليهم (بالتاريخ، لأن وقت أمارسوفت وقت الإدخال).
+// الموافق عليه: الفواتير المختارة بس (entry_outages.invoices؛ فاضية = اليوم كامل، تبليغ الإدارة) ما تنحسبش في «في وقتها» لا ليهم ولا عليهم (بالتاريخ، لأن وقت أمارسوفت وقت الإدخال).
 // مكانه: صفحة «بيع من التلفون» (نفس المشكلة — البيع لما أمارسوفت مش متاح). الإدارة تشوف برضو أيام مقترحة وحدها: فواتير دخلت بعد يومها ولا مع بعض دفعة. القاعدة: entry_outage_* و _amarsoft_entry.
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,14 +11,15 @@ import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useAuth } from "@/hooks/useAuth";
 import { businessToday } from "@/lib/dates";
 import { addDaysYmd, db, dayLabel } from "@/lib/evaluation";
 import { BRANCH_NAMES, formatTripoli } from "@/lib/amarsoft";
 
-type Outage = { branch_code: string; day: string; note: string | null; status: "pending" | "approved" | "rejected"; source: string };
-type Suspect = { branch_code: string; day: string; trn_no: string; invoice_time: string | null; added_at: string; salesman: string; late: boolean; status: Outage["status"] | null };
-type Day = { branch_code: string; day: string; invoices: number; late: number; batched: number; status: Outage["status"] | null; source: string | null; note: string | null };
+type Outage = { branch_code: string; day: string; note: string | null; status: "pending" | "approved" | "rejected"; source: string; invoices: string[] | null };
+type Suspect = { branch_code: string; day: string; trn_no: string; invoice_time: string | null; added_at: string; salesman: string; late: boolean; status: Outage["status"] | null; picked: boolean };
+type Day = { branch_code: string; day: string; invoices: number; late: number; batched: number; status: Outage["status"] | null; source: string | null; note: string | null; picked: number | null };
 
 const STATUS: Record<Outage["status"], { label: string; cls: string }> = {
   pending: { label: "تستنى الإدارة", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-400" },
@@ -44,7 +45,7 @@ export default function SystemDownPanel() {
       {open && (
         <>
           <p className="text-sm text-muted-foreground">
-            لو أمارسوفت فصل وكتبتوا الفواتير في الورق، بلّغ عن اليوم. لما الإدارة توافق، فواتير اليوم هذا ما تنحسبش في «في وقتها» — لا ليكم ولا عليكم.
+            لو أمارسوفت فصل وكتبتوا فواتير في الورق، علّمهم تحت. لما الإدارة توافق، الفواتير هذي بس ما تنحسبش في «في وقتها» — لا ليكم ولا عليكم.
           </p>
           <ReportCard isAdmin={isAdmin} />
           {isAdmin ? <AdminReview /> : <MyBranch />}
@@ -55,20 +56,24 @@ export default function SystemDownPanel() {
 }
 
 function ReportCard({ isAdmin }: { isAdmin: boolean }) {
+  return isAdmin ? <AdminReport /> : <SupervisorReport />;
+}
+
+/** الإدارة: تبلّغ على يوم كامل لأي فرع (يتسجّل موافق عليه). */
+function AdminReport() {
   const qc = useQueryClient();
   const today = businessToday();
-  const days = Array.from({ length: isAdmin ? 14 : 8 }, (_, i) => addDaysYmd(today, -i));
+  const days = Array.from({ length: 14 }, (_, i) => addDaysYmd(today, -i));
   const [day, setDay] = useState(today);
   const [note, setNote] = useState("");
   const [branch, setBranch] = useState("03");
   const send = useMutation({
     mutationFn: async () => {
-      const { data, error } = await db.rpc("entry_outage_report", { p_day: day, p_note: note || null, p_branch: isAdmin ? branch : null });
+      const { error } = await db.rpc("entry_outage_report", { p_day: day, p_note: note || null, p_branch: branch });
       if (error) throw error;
-      return data as string;
     },
-    onSuccess: (st) => {
-      toast.success(st === "approved" ? "تسجّل وموافق عليه" : "وصل التبليغ — يستنى موافقة الإدارة");
+    onSuccess: () => {
+      toast.success("تسجّل وموافق عليه");
       setNote("");
       qc.invalidateQueries({ queryKey: ["entry-outages"] });
     },
@@ -76,15 +81,11 @@ function ReportCard({ isAdmin }: { isAdmin: boolean }) {
   });
   return (
     <div className="space-y-3">
-      {!isAdmin && <MyBranchName />}
-      {!isAdmin && <Suspects day={day} onPick={setDay} />}
-      {isAdmin && (
-        <div className="flex flex-wrap gap-2">
-          {["01", "02", "03", "05"].map((c) => (
-            <Button key={c} size="sm" variant={branch === c ? "default" : "outline"} onClick={() => setBranch(c)}>{BRANCH_NAMES[c]}</Button>
-          ))}
-        </div>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {["01", "02", "03", "05"].map((c) => (
+          <Button key={c} size="sm" variant={branch === c ? "default" : "outline"} onClick={() => setBranch(c)}>{BRANCH_NAMES[c]}</Button>
+        ))}
+      </div>
       <div className="flex flex-wrap gap-2">
         {days.map((d) => (
           <Button key={d} size="sm" variant={day === d ? "default" : "outline"} onClick={() => setDay(d)}>
@@ -92,18 +93,25 @@ function ReportCard({ isAdmin }: { isAdmin: boolean }) {
           </Button>
         ))}
       </div>
-      <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة (اختياري): من الساعة كم لكم، شن صار…" rows={2} maxLength={300} />
+      <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة (اختياري)" rows={2} maxLength={300} />
       <Button className="w-full" disabled={send.isPending} onClick={() => send.mutate()}>
         {send.isPending ? <Loader2 className="size-4 animate-spin" /> : <WifiOff className="size-4" />}
-        المنظومة طاحت — {dayLabel(day, today)}
+        المنظومة طاحت — {dayLabel(day, today)} (اليوم كامل)
       </Button>
     </div>
   );
 }
 
-/** المشرف: فواتير فرعه آخر 7 أيام اللي فيها شك إن المنظومة طاحت (دخلت بعد يومها ولا دفعة)، باش يختار اليوم. */
-function Suspects({ day, onPick }: { day: string; onPick: (d: string) => void }) {
+/**
+ * المشرف: فواتير فرعه آخر 7 أيام اللي فيها شك (دخلت بعد يومها ولا دفعة)، يختار منها اللي فعلاً تسجّلت في
+ * الورق — بس هذي ما تنحسبش في «في وقتها»، والباقي يقعد ينحسب عادي (المالك: اليوم كامل ظلم).
+ */
+function SupervisorReport() {
+  const qc = useQueryClient();
   const today = businessToday();
+  const [note, setNote] = useState("");
+  // المختارة: من التبليغ اللي يستنى (picked) لين يبدّلها.
+  const [sel, setSel] = useState<Set<string> | null>(null);
   const q = useQuery({
     queryKey: ["entry-outages", "suspects", today],
     queryFn: async () => {
@@ -112,31 +120,84 @@ function Suspects({ day, onPick }: { day: string; onPick: (d: string) => void })
       return (data ?? []) as Suspect[];
     },
   });
+  const rows = q.data ?? [];
+  const key = (r: Suspect) => `${r.day}|${r.trn_no}`;
+  const open = (r: Suspect) => r.status == null || r.status === "pending";
+  const picked = sel ?? new Set(rows.filter((r) => r.picked && open(r)).map(key));
+  const toggle = (ks: string[], on: boolean) => {
+    const next = new Set(picked);
+    ks.forEach((k) => (on ? next.add(k) : next.delete(k)));
+    setSel(next);
+  };
+  const send = useMutation({
+    mutationFn: async () => {
+      const byDay = new Map<string, string[]>();
+      for (const k of picked) {
+        const [d, n] = k.split("|");
+        byDay.set(d, [...(byDay.get(d) ?? []), n]);
+      }
+      for (const [d, inv] of byDay) {
+        const { error } = await db.rpc("entry_outage_report", { p_day: d, p_note: note || null, p_invoices: inv });
+        if (error) throw error;
+      }
+      return picked.size;
+    },
+    onSuccess: (n) => {
+      toast.success(`وصل التبليغ على ${n} فاتورة — يستنى موافقة الإدارة`);
+      setNote("");
+      setSel(null);
+      qc.invalidateQueries({ queryKey: ["entry-outages"] });
+    },
+    onError: (e) => toast.error(errText(e)),
+  });
+
   if (q.isLoading) return <Loader2 className="size-5 animate-spin mx-auto text-primary" />;
   if (q.error) return <p className="text-sm text-destructive">{errText(q.error)}</p>;
   const byDay = new Map<string, Suspect[]>();
-  for (const r of q.data ?? []) byDay.set(r.day, [...(byDay.get(r.day) ?? []), r]);
-  if (!byDay.size) return <p className="text-sm text-muted-foreground">ما فيش فواتير فيها شك آخر أسبوع — كلها دخلت في وقتها.</p>;
+  for (const r of rows) byDay.set(r.day, [...(byDay.get(r.day) ?? []), r]);
   return (
-    <div className="rounded-lg border border-amber-500/40 p-3 space-y-2">
-      <h2 className="font-semibold">فواتير فيها شك ({q.data!.length})</h2>
-      <p className="text-xs text-muted-foreground">دخلت في أمارسوفت بعد يومها، ولا برشا مع بعض دفعة وحدة. لو المنظومة طاحت فعلاً اختار اليوم وبلّغ.</p>
-      {[...byDay].map(([d, list]) => (
-        <div key={d} className={`rounded-md border p-2 space-y-1 ${d === day ? "border-primary bg-primary/5" : ""}`}>
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-medium">{dayLabel(d, today)} — {list.length} فاتورة</span>
-            {list[0].status
-              ? <span className={`rounded-full px-2 py-0.5 text-xs whitespace-nowrap ${STATUS[list[0].status].cls}`}>{STATUS[list[0].status].label}</span>
-              : <Button size="sm" variant={d === day ? "default" : "outline"} onClick={() => onPick(d)}>{d === day ? "مختار ✓" : "اختار اليوم"}</Button>}
-          </div>
-          {list.map((r) => (
-            <p key={r.trn_no} className="text-xs text-muted-foreground">
-              فاتورة {r.trn_no}{r.invoice_time ? ` (${r.invoice_time.slice(0, 5)})` : ""} · {r.salesman} · دخلت {formatTripoli(r.added_at)} ·{" "}
-              <span className="text-amber-700 dark:text-amber-400">{r.late ? "بعد يومها" : "دفعة"}</span>
-            </p>
-          ))}
+    <div className="space-y-3">
+      <MyBranchName />
+      {!byDay.size ? (
+        <p className="text-sm text-muted-foreground">ما فيش فواتير فيها شك آخر أسبوع — كلها دخلت في وقتها.</p>
+      ) : (
+        <div className="rounded-lg border border-amber-500/40 p-3 space-y-2">
+          <h2 className="font-semibold">فواتير فيها شك ({rows.length})</h2>
+          <p className="text-xs text-muted-foreground">
+            دخلت في أمارسوفت بعد يومها، ولا برشا مع بعض دفعة وحدة. علّم بس اللي فعلاً تكتبت في الورق لما المنظومة طاحت — هذي بس ما تنحسبش، والباقي ينحسب عادي.
+          </p>
+          {[...byDay].map(([d, list]) => {
+            const editable = list.filter(open);
+            const allOn = editable.length > 0 && editable.every((r) => picked.has(key(r)));
+            return (
+              <div key={d} className="rounded-md border p-2 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium">{dayLabel(d, today)} — {list.length} فاتورة</span>
+                  {list[0].status && list[0].status !== "pending"
+                    ? <span className={`rounded-full px-2 py-0.5 text-xs whitespace-nowrap ${STATUS[list[0].status].cls}`}>{STATUS[list[0].status].label}</span>
+                    : <Button size="sm" variant="ghost" onClick={() => toggle(editable.map(key), !allOn)}>{allOn ? "شيل الكل" : "اختار الكل"}</Button>}
+                </div>
+                {list.map((r) => (
+                  <label key={r.trn_no} className={`flex items-start gap-2 text-xs ${open(r) ? "cursor-pointer" : "opacity-70"}`}>
+                    <Checkbox className="mt-0.5" disabled={!open(r)} checked={open(r) ? picked.has(key(r)) : r.picked}
+                      onCheckedChange={(v) => toggle([key(r)], v === true)} />
+                    <span>
+                      <span className="font-medium text-foreground">فاتورة {r.trn_no}</span>
+                      {r.invoice_time ? ` (${r.invoice_time.slice(0, 5)})` : ""} · {r.salesman} · دخلت {formatTripoli(r.added_at)} ·{" "}
+                      <span className="text-amber-700 dark:text-amber-400">{r.late ? "بعد يومها" : "دفعة"}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            );
+          })}
+          <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة (اختياري): من الساعة كم لكم، شن صار…" rows={2} maxLength={300} />
+          <Button className="w-full" disabled={send.isPending || picked.size === 0} onClick={() => send.mutate()}>
+            {send.isPending ? <Loader2 className="size-4 animate-spin" /> : <WifiOff className="size-4" />}
+            {picked.size ? `المنظومة طاحت — بلّغ على ${picked.size} فاتورة` : "علّم الفواتير الأول"}
+          </Button>
         </div>
-      ))}
+      )}
     </div>
   );
 }
@@ -165,7 +226,7 @@ function MyBranch() {
   const q = useQuery({
     queryKey: ["entry-outages", "mine", from],
     queryFn: async () => {
-      const { data, error } = await db.from("entry_outages").select("branch_code, day, note, status, source").gte("day", from).order("day", { ascending: false });
+      const { data, error } = await db.from("entry_outages").select("branch_code, day, note, status, source, invoices").gte("day", from).order("day", { ascending: false });
       if (error) throw error;
       return (data ?? []) as Outage[];
     },
@@ -177,7 +238,7 @@ function MyBranch() {
       <h2 className="font-semibold">تبليغات فرعك</h2>
       {q.data.map((o) => (
         <div key={o.branch_code + o.day} className="flex items-center justify-between gap-2 text-sm border-b last:border-0 py-1.5">
-          <span>{dayLabel(o.day, businessToday())}{o.note ? <span className="text-muted-foreground"> — {o.note}</span> : null}</span>
+          <span>{dayLabel(o.day, businessToday())} — {o.invoices ? `${o.invoices.length} فاتورة` : "اليوم كامل"}{o.note ? <span className="text-muted-foreground"> — {o.note}</span> : null}</span>
           <span className={`rounded-full px-2 py-0.5 text-xs whitespace-nowrap ${STATUS[o.status].cls}`}>{STATUS[o.status].label}</span>
         </div>
       ))}
@@ -220,11 +281,12 @@ function AdminReview() {
       <p className="text-xs text-muted-foreground">
         {r.invoices} فاتورة: {r.late > 0 && `${r.late} دخلت بعد يومها`}{r.late > 0 && r.batched > 0 && " · "}{r.batched > 0 && `${r.batched} دخلت مع بعض دفعة`}
         {r.late === 0 && r.batched === 0 && "كلها دخلت في وقتها"}
+        {r.status && <> · {r.picked != null ? `ما تنحسبش: ${r.picked} فاتورة بس` : "ما ينحسبش: اليوم كامل"}</>}
         {r.note && <> — «{r.note}»</>}
       </p>
       <div className="flex gap-2">
         <Button size="sm" variant={r.status === "approved" ? "default" : "outline"} disabled={decide.isPending} onClick={() => decide.mutate({ branch: r.branch_code, day: r.day, ok: true })}>
-          <Check className="size-4" />طاحت فعلاً — ما تنحسبش
+          <Check className="size-4" />طاحت فعلاً — {r.picked != null || !r.status ? "المختارة ما تنحسبش" : "ما تنحسبش"}
         </Button>
         <Button size="sm" variant={r.status === "rejected" ? "destructive" : "outline"} disabled={decide.isPending} onClick={() => decide.mutate({ branch: r.branch_code, day: r.day, ok: false })}>
           <X className="size-4" />لا، تنحسب
