@@ -103,15 +103,11 @@ function AdminReport() {
 }
 
 /**
- * المشرف: فواتير فرعه آخر 7 أيام اللي فيها شك (دخلت بعد يومها ولا دفعة)، يختار منها اللي فعلاً تسجّلت في
- * الورق — بس هذي ما تنحسبش في «في وقتها»، والباقي يقعد ينحسب عادي (المالك: اليوم كامل ظلم).
+ * المشرف: فواتير فرعه آخر 7 أيام اللي فيها شك (دخلت بعد يومها ولا دفعة). كل يوم لحاله: يعلّم فاتورة بفاتورة
+ * (ما فيش «اختار الكل» — المالك: للمصداقية) ويبلّغ على اليوم هذا بس. المختارة بس ما تنحسبش، والباقي ينحسب عادي.
  */
 function SupervisorReport() {
-  const qc = useQueryClient();
   const today = businessToday();
-  const [note, setNote] = useState("");
-  // المختارة: من التبليغ اللي يستنى (picked) لين يبدّلها.
-  const [sel, setSel] = useState<Set<string> | null>(null);
   const q = useQuery({
     queryKey: ["entry-outages", "suspects", today],
     queryFn: async () => {
@@ -120,83 +116,76 @@ function SupervisorReport() {
       return (data ?? []) as Suspect[];
     },
   });
-  const rows = q.data ?? [];
-  const key = (r: Suspect) => `${r.day}|${r.trn_no}`;
-  const open = (r: Suspect) => r.status == null || r.status === "pending";
-  const picked = sel ?? new Set(rows.filter((r) => r.picked && open(r)).map(key));
-  const toggle = (ks: string[], on: boolean) => {
-    const next = new Set(picked);
-    ks.forEach((k) => (on ? next.add(k) : next.delete(k)));
-    setSel(next);
-  };
-  const send = useMutation({
-    mutationFn: async () => {
-      const byDay = new Map<string, string[]>();
-      for (const k of picked) {
-        const [d, n] = k.split("|");
-        byDay.set(d, [...(byDay.get(d) ?? []), n]);
-      }
-      for (const [d, inv] of byDay) {
-        const { error } = await db.rpc("entry_outage_report", { p_day: d, p_note: note || null, p_invoices: inv });
-        if (error) throw error;
-      }
-      return picked.size;
-    },
-    onSuccess: (n) => {
-      toast.success(`وصل التبليغ على ${n} فاتورة — يستنى موافقة الإدارة`);
-      setNote("");
-      setSel(null);
-      qc.invalidateQueries({ queryKey: ["entry-outages"] });
-    },
-    onError: (e) => toast.error(errText(e)),
-  });
-
   if (q.isLoading) return <Loader2 className="size-5 animate-spin mx-auto text-primary" />;
   if (q.error) return <p className="text-sm text-destructive">{errText(q.error)}</p>;
   const byDay = new Map<string, Suspect[]>();
-  for (const r of rows) byDay.set(r.day, [...(byDay.get(r.day) ?? []), r]);
+  for (const r of q.data ?? []) byDay.set(r.day, [...(byDay.get(r.day) ?? []), r]);
   return (
     <div className="space-y-3">
       <MyBranchName />
       {!byDay.size ? (
         <p className="text-sm text-muted-foreground">ما فيش فواتير فيها شك آخر أسبوع — كلها دخلت في وقتها.</p>
       ) : (
-        <div className="rounded-lg border border-amber-500/40 p-3 space-y-2">
-          <h2 className="font-semibold">فواتير فيها شك ({rows.length})</h2>
+        <>
           <p className="text-xs text-muted-foreground">
-            دخلت في أمارسوفت بعد يومها، ولا برشا مع بعض دفعة وحدة. علّم بس اللي فعلاً تكتبت في الورق لما المنظومة طاحت — هذي بس ما تنحسبش، والباقي ينحسب عادي.
+            فواتير دخلت في أمارسوفت بعد يومها، ولا برشا مع بعض دفعة وحدة. كل يوم لحاله: علّم بس اللي فعلاً تكتبت في الورق.
           </p>
-          {[...byDay].map(([d, list]) => {
-            const editable = list.filter(open);
-            const allOn = editable.length > 0 && editable.every((r) => picked.has(key(r)));
-            return (
-              <div key={d} className="rounded-md border p-2 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium">{dayLabel(d, today)} — {list.length} فاتورة</span>
-                  {list[0].status && list[0].status !== "pending"
-                    ? <span className={`rounded-full px-2 py-0.5 text-xs whitespace-nowrap ${STATUS[list[0].status].cls}`}>{STATUS[list[0].status].label}</span>
-                    : <Button size="sm" variant="ghost" onClick={() => toggle(editable.map(key), !allOn)}>{allOn ? "شيل الكل" : "اختار الكل"}</Button>}
-                </div>
-                {list.map((r) => (
-                  <label key={r.trn_no} className={`flex items-start gap-2 text-xs ${open(r) ? "cursor-pointer" : "opacity-70"}`}>
-                    <Checkbox className="mt-0.5" disabled={!open(r)} checked={open(r) ? picked.has(key(r)) : r.picked}
-                      onCheckedChange={(v) => toggle([key(r)], v === true)} />
-                    <span>
-                      <span className="font-medium text-foreground">فاتورة {r.trn_no}</span>
-                      {r.invoice_time ? ` (${r.invoice_time.slice(0, 5)})` : ""} · {r.salesman} · دخلت {formatTripoli(r.added_at)} ·{" "}
-                      <span className="text-amber-700 dark:text-amber-400">{r.late ? "بعد يومها" : "دفعة"}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            );
-          })}
+          {[...byDay].map(([d, list]) => <SuspectDay key={d} day={d} list={list} />)}
+        </>
+      )}
+    </div>
+  );
+}
+
+function SuspectDay({ day, list }: { day: string; list: Suspect[] }) {
+  const qc = useQueryClient();
+  const today = businessToday();
+  const status = list[0].status;
+  const editable = status == null || status === "pending";
+  const [sel, setSel] = useState<Set<string>>(() => new Set(editable ? list.filter((r) => r.picked).map((r) => r.trn_no) : []));
+  const [note, setNote] = useState("");
+  const toggle = (n: string, on: boolean) => setSel((cur) => {
+    const next = new Set(cur);
+    if (on) next.add(n); else next.delete(n);
+    return next;
+  });
+  const send = useMutation({
+    mutationFn: async () => {
+      const { error } = await db.rpc("entry_outage_report", { p_day: day, p_note: note || null, p_invoices: [...sel] });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success(`وصل التبليغ على ${sel.size} فاتورة (${dayLabel(day, today)}) — يستنى موافقة الإدارة`);
+      setNote("");
+      qc.invalidateQueries({ queryKey: ["entry-outages"] });
+    },
+    onError: (e) => toast.error(errText(e)),
+  });
+  return (
+    <div className="rounded-lg border border-amber-500/40 p-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-semibold">{dayLabel(day, today)} — {list.length} فاتورة فيها شك</span>
+        {status && <span className={`rounded-full px-2 py-0.5 text-xs whitespace-nowrap ${STATUS[status].cls}`}>{STATUS[status].label}</span>}
+      </div>
+      {list.map((r) => (
+        <label key={r.trn_no} className={`flex items-start gap-2 text-xs ${editable ? "cursor-pointer" : "opacity-70"}`}>
+          <Checkbox className="mt-0.5" disabled={!editable} checked={editable ? sel.has(r.trn_no) : r.picked}
+            onCheckedChange={(v) => toggle(r.trn_no, v === true)} />
+          <span>
+            <span className="font-medium text-foreground">فاتورة {r.trn_no}</span>
+            {r.invoice_time ? ` (${r.invoice_time.slice(0, 5)})` : ""} · {r.salesman} · دخلت {formatTripoli(r.added_at)} ·{" "}
+            <span className="text-amber-700 dark:text-amber-400">{r.late ? "بعد يومها" : "دفعة"}</span>
+          </span>
+        </label>
+      ))}
+      {editable && (
+        <>
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة (اختياري): من الساعة كم لكم، شن صار…" rows={2} maxLength={300} />
-          <Button className="w-full" disabled={send.isPending || picked.size === 0} onClick={() => send.mutate()}>
+          <Button className="w-full" disabled={send.isPending || sel.size === 0} onClick={() => send.mutate()}>
             {send.isPending ? <Loader2 className="size-4 animate-spin" /> : <WifiOff className="size-4" />}
-            {picked.size ? `المنظومة طاحت — بلّغ على ${picked.size} فاتورة` : "علّم الفواتير الأول"}
+            {sel.size ? `المنظومة طاحت ${dayLabel(day, today)} — بلّغ على ${sel.size} فاتورة` : "علّم الفواتير الأول"}
           </Button>
-        </div>
+        </>
       )}
     </div>
   );
