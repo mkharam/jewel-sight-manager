@@ -1,6 +1,6 @@
 // جوايز نوفمبر 2026 بالأرقام الحقيقية — القواعد تطلّع نفس اللي يطلع بالعقل.
 import { describe, expect, it } from "vitest";
-import { awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
+import { awardMoney, computeAwards, everyone, extraSellerIds, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
 
 const B = (code: string, name: string, grams: number, prevGrams: number, invoices: number, rec: number, onTime: number, waPct: number, team: string[], cards: number,
   customers: number, returners: number, old?: number): AwardBranch => ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team, cards, customers, returners, old });
@@ -203,6 +203,11 @@ describe("برا الجوايز (المحاسب والعمال)", () => {
     X("عبدو", "01", "branch_win", null), X("عامل 1", "01", "fixed", 250), X("محاسب النوفليين", "05", "branch_win", 500), X("محاسب الجرابة", "03", "branch_win", null),
   ], money);
   const by = Object.fromEntries(extras.map((x) => [x.name, x]));
+  it("مشرف مريض بحساب بيع (غازي، ديسمبر 2026): يطلع من الفريق والجوايز الشخصية، وياخذ نصيب بياع لو فرعه ربح", () => {
+    const ids = extraSellerIds([{ ...X("غازي", "02", "branch_win", null), sman: "01" }, X("عبدو", "01", "branch_win", null)]);
+    expect([...ids]).toEqual(["02|01"]);
+    expect(extraSellerIds(undefined).size).toBe(0);
+  });
   it("ما يدخلوش في تقسيم الفرع: بياعين الحي 3 والنصيب 1,000 كما هو", () => {
     const br = money.find((a) => a.key === "branch")!;
     expect(br.code).toBe("01");

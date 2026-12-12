@@ -10,18 +10,18 @@ import { sb } from "@/lib/amarsoft";
 import type { AwardExtra } from "@/lib/awards";
 
 const KEY = ["award_extras"];
-type DbRow = { id: string; name: string; branch_code: string; mode: AwardExtra["mode"]; amount: number | string | null };
+type DbRow = { id: string; name: string; branch_code: string; mode: AwardExtra["mode"]; amount: number | string | null; sman: string | null };
 const fmt = (v: number) => Math.round(v).toLocaleString("en-US");
 
 export function useAwardExtras() {
   return useQuery({
     queryKey: KEY,
     queryFn: async (): Promise<AwardExtra[]> => {
-      const { data, error } = await sb.from("award_extras").select("id, name, branch_code, mode, amount")
+      const { data, error } = await sb.from("award_extras").select("id, name, branch_code, mode, amount, sman")
         .eq("active", true).order("mode").order("name");
       if (error) throw error;
       return ((data ?? []) as DbRow[]).map((r) => ({
-        id: r.id, name: r.name, code: r.branch_code, mode: r.mode, amount: r.amount == null ? null : Number(r.amount),
+        id: r.id, name: r.name, code: r.branch_code, mode: r.mode, amount: r.amount == null ? null : Number(r.amount), sman: r.sman,
       }));
     },
     staleTime: 60_000,

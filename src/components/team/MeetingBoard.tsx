@@ -21,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
   AWARD_KEYS, AWARD_SHARES, CLOSE_RATIO, CRIT_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
-  awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, lentShares, thanksList,
+  awardMoney, computeAwards, everyone, extraSellerIds, extrasPay, improvements, jointShares, lentShares, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson, type RiseMap,
 } from "@/lib/awards";
 import { AwardExtrasEditor, useAwardExtras } from "@/components/team/AwardExtras";
@@ -148,6 +148,8 @@ export default function MeetingBoard() {
   const people: Person[] = people0.map((p) => (people0.some((o) => o.id !== p.id && o.salesman_name === p.salesman_name)
     ? { ...p, salesman_name: `${p.salesman_name} (${branchName(p.branch_code).replace(/^\d+\s*-\s*/, "")})` } : p));
   const isShared = (p: Person) => q.data?.shared.has(p.id) ?? false;
+  // «برا الجوايز» بحساب بيع (غازي وهو مريض): بيعه للفرع، لكن برا تقسيم الفرع وبرا الجوايز الشخصية والجداول.
+  const outIds = extraSellerIds(useAwardExtras().data);
   // علامة «مشرف» للمتصدرين (amarsoft_salesmen.is_manager): نفس مشرفين الاجتماع — تتحدّث وحدها لما المدير يفتح الصفحة
   // (البائعين اللي باعوا الشهر هذا بس، ومرة وحدة لكل تغيير).
   const managerSync = staff.q.isLoading || !q.data || !managers.size ? ""
@@ -166,8 +168,8 @@ export default function MeetingBoard() {
       }
     })();
   }, [managerSync]);
-  const emps = people.filter((p) => !isShared(p) && !managers.has(p.id));
-  const mgrs = people.filter((p) => !isShared(p) && managers.has(p.id));
+  const emps = people.filter((p) => !isShared(p) && !outIds.has(p.id) && !managers.has(p.id));
+  const mgrs = people.filter((p) => !isShared(p) && !outIds.has(p.id) && managers.has(p.id));
   const codes = [...new Set(people.map((p) => p.branch_code))].sort();
   const branches = codes.map((code) => {
     const ps = people.filter((p) => p.branch_code === code);
@@ -210,7 +212,7 @@ export default function MeetingBoard() {
     rec: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.with_both, 0),
     onTime: br.who.find((x) => x.id === b.code)?.m.entryPct ?? null,
     waPct: wa?.branches.find((x) => x.code === b.code)?.pct ?? null,
-    team: people.filter((p) => p.branch_code === b.code && !isShared(p)).map((p) => p.salesman_name),
+    team: people.filter((p) => p.branch_code === b.code && !isShared(p) && !outIds.has(p.id)).map((p) => p.salesman_name),
     cards: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.cards, 0),
     customers: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.customers, 0),
     returners: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.returners, 0),
@@ -226,7 +228,7 @@ export default function MeetingBoard() {
     people0.filter((p) => !isShared(p)).map((p) => ({ id: p.id, code: p.branch_code, name: p.salesman_name })),
   );
   const lent = lentShares(q.data?.lent ?? [], people.filter((p) => !isShared(p)).map((p) => ({ id: p.id, code: p.branch_code })));
-  const awardPeople: AwardPerson[] = people.filter((p) => !isShared(p)).map((p) => {
+  const awardPeople: AwardPerson[] = people.filter((p) => !isShared(p) && !outIds.has(p.id)).map((p) => {
     const j = joint.get(p.id)?.grams ?? 0;
     const l = lent.get(p.id);
     return {
