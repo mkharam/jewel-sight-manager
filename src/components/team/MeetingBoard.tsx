@@ -463,8 +463,10 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             🧭 <b>«أحسن مشرف» من 100، ومش نسخة من «أحسن فرع»</b>: فريقه يتقاس قدام نفسه في الثلاث شهور اللي قبل — تسجيل الزبون {MGR_POINTS.rec}،
             بطاقة الولاء {MGR_POINTS.cards}، الفاتورة في وقتها {MGR_POINTS.onTime} (كم سكّر من الفرق اللي كان ناقصه، فالفرع الضعيف اللي تحسّن ياخذ زي القوي اللي تحسّن)؛
-            أضعف موظف عنده {MGR_POINTS.floor} (ما يخليش حد يطيح)؛ تقييم موظفينه ليه {MGR_POINTS.eval}؛ وبيعه هو {MGR_POINTS.ownRec + MGR_POINTS.ownCards}
-            (تسجيل وولاء). البند اللي ما عندهش رقم (ما باعش، ولا موظفينه ما قيّموهش لين توا) ما ينحسبش عليه — يتحسب من الباقي. البيعة المشتركة واللي برا الجوايز ما يدخلوش في فريقه.
+            موظفينه تحسّنوا على الشهر اللي فات {MGR_POINTS.rise}؛ أضعف موظف عنده {MGR_POINTS.floor} (ما يخليش حد يطيح)؛ القديم على قد مخزون فرعه {MGR_POINTS.old}؛
+            تقييم موظفينه ليه {MGR_POINTS.eval}؛ وبيعه هو {MGR_POINTS.ownGrams + MGR_POINTS.ownInv + MGR_POINTS.ownRec + MGR_POINTS.ownCards}
+            (الوزن {MGR_POINTS.ownGrams}، الفواتير {MGR_POINTS.ownInv}، تسجيل الزبون {MGR_POINTS.ownRec}، الولاء {MGR_POINTS.ownCards}) — المشرف اللي ما يبيعش ياخذ صفر فيها.
+            البند اللي ما عندهش رقم (موظفينه ما قيّموهش لين توا، ولا ما فيش أرقام قبل) ما ينحسبش عليه. البيعة المشتركة واللي برا الجوايز ما يدخلوش في فريقه.
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             ⚖️ <b>الوزن وعدد الفواتير داخلين في «أحسن فرع»</b>: {VOLUME_POINTS} نقاط لكل واحد زي باقي البنود
@@ -674,10 +676,10 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
 
 /** «كل واحد وشن دار»: كل فرع ومشرف وموظف — حتى اللي ما ربحوش ولا فواتيرهم قليلة — بترتيبه وأحسن حاجة دارها. */
 function EveryoneCard({ branches, people, rise }: { branches: AwardBranch[]; people: AwardPerson[]; rise?: RiseMap }) {
-  const list = everyone(branches, people, computeAwards(branches, people, { rise }));
+  const list = everyone(branches, people, computeAwards(branches, people, { rise }), { rise });
   const groups = [
     { kind: "branch", title: "الفروع", how: "بنقاط «أحسن فرع»." },
-    { kind: "manager", title: "المشرفين", how: "بنقاط «أحسن مشرف»: تطوّر فريقهم قدام عادته، أضعف موظف، وتقييم موظفينهم — وميدالياتهم على شغلهم هم وعلى فريقهم." },
+    { kind: "manager", title: "المشرفين", how: "بنقاط «أحسن مشرف»: تطوّر فريقهم قدام عادته وتحسّن موظفينهم، أضعف موظف، القديم، بيعهم هم، وتقييم موظفينهم — وميدالياتهم على شغلهم هم وعلى فريقهم." },
     { kind: "employee", title: "الموظفين",
       how: "الترتيب العام = متوسط «أحسن موظف» و«أحسن موظف مبيعات»، كل وحدة قدام الأحسن فيها — الجودة والكمية مع بعض." },
   ] as const;

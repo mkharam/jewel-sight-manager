@@ -43,19 +43,23 @@ describe("جوايز الشهر", () => {
   });
   it("أحسن مشرف من 100: تحسّن فريقه على نفسه، أضعف موظف، التقييم، وبيعه هو — مش وين واقف فرعه", () => {
     expect(a.manager.winner).toBe("عبدالله");
-    expect(a.manager.why).toMatch(/^83 نقطة من 100\./);
+    expect(a.manager.why).toMatch(/^79 نقطة من 100\./);
     expect(a.manager.why).toContain("تسجيل الزبون 50% ← 65%");
     expect(a.manager.why).toContain("أضعف موظف عنده 52 من 100");
-    expect(a.manager.runnerUp).toBe("اشرف (53 نقطة)");
+    expect(a.manager.runnerUp).toBe("اشرف (48 نقطة)");
     // فريق عبدالله ما تحسّنش (نفس شهوره اللي فاتت) واشرف طلّع فريقه: اشرف ياخذها حتى لو فرع عبدالله أحسن فرع.
     const flat = people.map((p) => (p.id === "01|عبدالله" ? { ...p, teamBase: { rec: 65, cards: 5.3, onTime: 88 }, teamFloor: 30 } : p));
     const f = computeAwards(branches, flat, { rise });
     expect(f.find((x) => x.key === "branch")!.winner).toBe("حي الأندلس");
     expect(f.find((x) => x.key === "manager")!.winner).toBe("اشرف");
-    // المشرف اللي ما باعش (0 فواتير): نقاط «بيعه هو» ما تنحسبش عليه — الباقي يتكبّر للـ100.
+    // المشرف اللي ما باعش (0 فواتير): ياخذ صفر في «بيعه هو» (المالك: يفرّق بين المشرف القاعد واللي يبيع) — كان 46 (وزنه المشترك بس يقعدله).
     const idle = people.map((p) => (p.id === "05|اشرف" ? { ...p, invoices: 0, rec: 0, cards: 0, grams: 0 } : p));
     const ev = everyone(branches, idle, computeAwards(branches, idle, { rise }));
-    expect(ev.find((x) => x.name === "اشرف")!.score).toBe("53 نقطة من 100");
+    expect(ev.find((x) => x.name === "اشرف")!.score).toBe("42 نقطة من 100");
+    // بيعه هو: نصيبه من البيعة المشتركة («اشرف و محمد» 679 جم) يتحسب في وزنه، وتحسّن موظفينه داخل (متوسط الزيادة).
+    const w = computeAwards(branches, flat, { rise }).find((x) => x.key === "manager")!.why;
+    expect(w).toContain("وباع هو 7 فواتير و800 جم");
+    expect(w).toMatch(/موظفينه (زادوا|ما فيش مقارنة)/);
     // ما فيش نص نقطة في أي مكان.
     for (const x of computeAwards(branches, people, { rise })) expect(`${x.why} ${x.runnerUp ?? ""} ${x.close.map((c) => c.note).join(" ")}`).not.toMatch(/\d\.\d+ نقط/);
   });
@@ -185,7 +189,7 @@ describe("جوايز الشهر", () => {
     expect(ev.length).toBe(branches.length + people.length);
     // الفروع والمشرفين بنفس ترتيب الجوايز.
     expect(ev.filter((x) => x.kind === "branch").map((x) => x.name)).toEqual(["حي الأندلس", "النوفليين", "الجرابة", "القادسية"]);
-    expect(ev.filter((x) => x.kind === "manager").map((x) => x.name)).toEqual(["عبدالله", "اشرف", "غازي", "علي عمورة"]);
+    expect(ev.filter((x) => x.kind === "manager").map((x) => x.name)).toEqual(["عبدالله", "اشرف", "علي عمورة", "غازي"]);
     // الموظفين: متوسط «أحسن موظف» و«أحسن موظف مبيعات» — الجودة والكمية مع بعض (محمد الأول في المبيعات و84% من احمد في الموظف).
     expect(ev.filter((x) => x.kind === "employee").map((x) => x.name)).toEqual(["محمد", "احمد", "مهيمن", "امحمد الهمالي", "امحمد", "مالك", "القمودي", "معاد", "سراج"]);
     expect(by["احمد"].score).toBe("79 من 100 (موظف 100 · مبيعات 58)");

@@ -18,10 +18,12 @@
 //  * أكثر فرع تطوّر: أكبر زيادة على متوسطه (غير اللي خذا أحسن فرع) — بشرط يسجّل الزبون في 20% من فواتيره على الأقل
 //    (البيع بلا تسجيل الزباين ما يتكافأش).
 //  * أحسن مشرف (من 100، ديسمبر 2026 — المالك: ما يمشيش ديما مع «أحسن فرع»): يقيس شن زاد المشرف، مش وين واقف فرعه.
-//    60 تحسّن فريقه على نفسه (الشهر قدام الثلاث شهور اللي قبل: كم سكّر من اللي كان ناقصه في تسجيل الزبون 20،
-//    بطاقة الولاء 20، الفواتير في وقتها 20)، 25 أضعف موظف عنده (نقاطه في «أحسن موظف» — يرفع الكل)،
-//    5 بس تقييم موظفينه ليه (المالك: ما يأثرش لكن مهم)، 10 بيعه هو قدوة (يسجّل الزبون 5 والبطاقة 5).
-//    البند اللي ما عندهش رقم (ما باعش 5 فواتير، ما اتقيّمش، ما فيش أرقام قبل) ما ينحسبش عليه: نقاطه تتكبّر للـ100.
+//    45 تحسّن فريقه على نفسه (الشهر قدام الثلاث شهور اللي قبل: كم سكّر من اللي كان ناقصه في تسجيل الزبون 15،
+//    بطاقة الولاء 15، الفواتير في وقتها 15)، 10 موظفينه تحسّنوا (متوسط زيادة نقاطهم في «أحسن موظف» على الشهر اللي فات)،
+//    15 أضعف موظف عنده (نقاطه في «أحسن موظف» — يرفع الكل)، 5 القديم على قد مخزون فرعه، 5 بس تقييم موظفينه ليه
+//    (المالك: ما يأثرش لكن مهم)، و20 بيعه هو (المالك: يفرّق بين المشرف القاعد واللي يبيع): وزنه 5 وفواتيره 5 (قدام أحسن
+//    مشرف)، يسجّل الزبون 5 والبطاقة 5 (أقل من 5 فواتير تنحسب على 5 — فاتورتين مسجّلين = 40%). اللي ما باعش ياخذ صفر فيها.
+//    البند اللي ما عندهش رقم (ما اتقيّمش، ما فيش أرقام قبل، ما عندهش موظفين يتقارنوا) ما ينحسبش عليه: الباقي يتكبّر للـ100.
 //    التطوّر والزباين والقديم في «أحسن فرع» بس.
 //  * الموظفين (بلا المشرفين، 5 فواتير على الأقل)، وكل واحد جايزة وحدة بس — والتوزيع من الجايزة الأكبر للأصغر
 //    (أحسن موظف، بعدها المبيعات، بعدها أكثر واحد تحسّن)، باش الأعلى نتيجة ياخذ الأكبر (ديسمبر 2026):
@@ -156,7 +158,7 @@ export const CUSTOMER_POINTS = 5;
 /** نقاط الرد في قروب الواتساب في «أحسن فرع»: 4 من 79 = 5% (بالفرع — يكفي حد من الفرع يرد). */
 export const WA_POINTS = 4;
 /** «أحسن مشرف» من 100: تحسّن فريقه (التسجيل، البطاقة، في وقتها)، أضعف موظف، التقييم، وبيعه هو (التسجيل، البطاقة). */
-export const MGR_POINTS = { rec: 20, cards: 20, onTime: 20, floor: 25, eval: 5, ownRec: 5, ownCards: 5 } as const;
+export const MGR_POINTS = { rec: 15, cards: 15, onTime: 15, rise: 10, floor: 15, old: 5, eval: 5, ownGrams: 5, ownInv: 5, ownRec: 5, ownCards: 5 } as const;
 /**
  * كم سكّر من اللي كان ناقصه (0–1، والسالب = نزل): (الشهر − قبل) ÷ (100 − قبل). باش الفريق اللي كان 90% ويطلع 95%
  * (سكّر النص) يتحاسب زي اللي كان 40% وطلع 70% — مش اللي تحت ديما يربح لأن عنده وين يطلع. أقل مساحة 5 نقاط.
@@ -193,6 +195,8 @@ export const pcsTxt = (n: number) => (n === 1 ? "قطعة وحدة" : n === 2 ? 
 export const custTxt = (n: number) => (n === 1 ? "زبون واحد" : n === 2 ? "زبونين" : n >= 3 && n <= 10 ? `${n} زباين` : `${n} زبون`);
 const newOf = (x: { customers: number; returners: number }) => Math.max(0, x.customers - x.returners);
 /** «+19%» / «−53%» للتطوّر. */
+/** «+12» / «−3» نقاط. */
+const sgN = (v: number | null) => (v == null ? "—" : `${v >= 0 ? "+" : "−"}${Math.abs(Math.round(v))}`);
 const sg = (v: number | null) => (v == null ? "—" : `${v >= 0 ? "+" : "−"}${Math.abs(Math.round(v))}%`);
 /** «45%» ولا «—» لو الرقم مش موجود. */
 const pc = (v: number | null) => (v == null ? "—" : `${Math.round(v)}%`);
@@ -370,18 +374,33 @@ function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseM
     label, w, val: (p) => (teamInv(p) >= MIN_INV ? gapClosed(now(p), p.teamBase?.[key] ?? null) : null), fmt: closedTxt,
     goal: (p, top) => `فريقه ${what} ${reach(p.teamBase?.[key], top)} (كان ${pc(p.teamBase?.[key] ?? null)} قبل، وتوا ${pc(now(p))})`,
   });
-  const ownOk = (p: AwardPerson) => p.invoices >= MIN_INV;
+  // بيعه هو: أقل من 5 فواتير تنحسب على 5 (فاتورة وحدة مسجّلة = 20% مش 100%)، واللي ما باعش صفر.
+  // وزنه هو مع نصيبه من البيعة المشتركة («اشرف و محمد») — المشرف يبيع فيها، وهي برا جوايز الموظفين بس.
+  const ownG = (p: AwardPerson) => p.grams + (p.joint ?? 0);
+  const ownPct = (n: number, p: AwardPerson) => (n / Math.max(p.invoices, MIN_INV)) * 100;
+  // 📈 كم زادت نقاط موظف في «أحسن موظف» على الشهر اللي فات (null = ما عندهش نقاط في واحد منهم).
+  const rise = (p: AwardPerson) => { const r = riseMap?.get(p.id); return r ? r.now - r.before : null; };
+  const teamRise = (p: AwardPerson) => avg(team(p).filter((x) => !x.manager).map(rise));
+  const teamOldMgr = (p: AwardPerson) => oldIndex(teamOldN(p), teamPcs(p), p.oldShare ?? brOf(p)?.oldShare ?? null);
   const managerCrits: Crit<AwardPerson>[] = [
     improveCrit("فريقه تحسّن في تسجيل الزبون", MGR_POINTS.rec, (p) => (p.teamNow ? p.teamNow.rec : teamRecPct(p)), "rec", "يسجّل الزبون في"),
     improveCrit("فريقه تحسّن في بطاقة الولاء", MGR_POINTS.cards, (p) => (p.teamNow ? p.teamNow.cards : teamCardPct(p)), "cards", "يبيع ببطاقة الولاء في"),
     improveCrit("فريقه تحسّن في الفواتير في وقتها", MGR_POINTS.onTime, (p) => (p.teamNow ? p.teamNow.onTime : teamOn(p)), "onTime", "يسجّل فواتيره في وقتها في"),
+    { label: "موظفينه تحسّنوا", val: teamRise, w: MGR_POINTS.rise, fmt: (v) => (v == null ? "—" : `${v >= 0 ? "+" : "−"}${Math.abs(Math.round(v))} نقطة`),
+      goal: (p, top) => `موظفينه يزيدوا ${Math.floor(top) + 1} نقطة على الشهر اللي فات في المتوسط (توا ${r0(teamRise(p))})` },
+    { label: "القديم على قد مخزون فرعه", val: teamOldMgr, w: MGR_POINTS.old, fmt: (v) => (v == null ? "—" : `${Math.round(v * 100)}%`),
+      goal: (p, top) => `فريقه يبيع القديم أكثر: ${Math.min(100, Math.floor(top * (p.oldShare ?? brOf(p)?.oldShare ?? 0) * 100) + 1)}% من بيعه على الأقل (توا ${oldTxt(teamOldN(p), teamPcs(p), p.oldShare ?? brOf(p)?.oldShare)})` },
     { label: "أضعف موظف في فريقه", val: (p) => p.teamFloor ?? null, w: MGR_POINTS.floor, max: 100, fmt: (v) => (v == null ? "—" : `${Math.round(v)} من 100`),
       goal: (p, top) => `أضعف موظف عنده يوصل ${Math.min(100, Math.floor(top) + 1)} نقطة في «أحسن موظف» (توا ${p.teamFloor == null ? "—" : Math.round(p.teamFloor)})` },
     { label: "تقييم موظفينه ليه", val: (p) => p.evalFinal, max: 5, w: MGR_POINTS.eval, fmt: (v) => (v == null ? "ما اتقيّمش" : v.toFixed(1)),
       goal: (p, top) => `موظفينه يقيّموه ${moreThan(top, 5, (v) => v.toFixed(1))} من 5 (${p.evalFinal == null ? "ما قيّموهش لين توا" : `بدل ${p.evalFinal.toFixed(1)}`})` },
-    { label: "يسجّل الزبون في فواتيره هو", val: (p) => (ownOk(p) ? pctOf(p.rec, p.invoices) : null), max: 100, w: MGR_POINTS.ownRec, fmt: pc,
+    { label: "وزن بيعه هو", val: ownG, w: MGR_POINTS.ownGrams, fmt: (v) => (v == null ? "—" : `${fmtG(v)} جم`),
+      goal: (p, top) => `يبيع هو أكثر من ${fmtG(top)} جم (بدل ${fmtG(ownG(p))})` },
+    { label: "فواتيره هو", val: (p) => p.invoices, w: MGR_POINTS.ownInv, fmt: (v) => String(v ?? "—"),
+      goal: (p, top) => `يبيع هو ${invTxt(Math.floor(top) + 1)} على الأقل (بدل ${p.invoices})` },
+    { label: "يسجّل الزبون في فواتيره هو", val: (p) => ownPct(p.rec, p), max: 100, w: MGR_POINTS.ownRec, fmt: pc,
       goal: (p, top) => `يسجّل الزبون في ${Math.min(p.invoices, Math.floor((top / 100) * p.invoices) + 1)} من فواتيره (${p.invoices})` },
-    { label: "يبيع ببطاقة الولاء هو", val: (p) => (ownOk(p) ? pctOf(p.cards, p.invoices) : null), max: 100, w: MGR_POINTS.ownCards, fmt: pc,
+    { label: "يبيع ببطاقة الولاء هو", val: (p) => ownPct(p.cards, p), max: 100, w: MGR_POINTS.ownCards, fmt: pc,
       goal: (p, top) => `يبيع لزباين عندهم البطاقة في ${Math.min(p.invoices, Math.floor((top / 100) * p.invoices) + 1)} من فواتيره (${p.invoices})` },
   ];
   const mRaw = totalOf(mgrs, managerCrits);
@@ -402,8 +421,6 @@ function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseM
   const custPart = (ret: number, nw: number) => CUSTOMER_SHARE * Math.min(1, ret / maxRet) + CUSTOMER_SHARE * Math.min(1, nw / maxNew);
   // «أحسن موظف»: من مكان واحد (employeeScorer) — المتصدرون يستعملوه زادة.
   const empScore = employeeScorer(pool).score;
-  // 📈 «أكثر واحد تحسّن»: كم زادت نقاطه في «أحسن موظف» على الشهر اللي فات (null = ما عندهش نقاط في واحد منهم).
-  const rise = (p: AwardPerson) => { const r = riseMap?.get(p.id); return r ? r.now - r.before : null; };
   // بطاقة الولاء في المبيعات: نسبة فواتيره لزباين عندهم بطاقة، قدام أحسن نسبة بين الموظفين.
   const maxCR = Math.max(0, ...pool.map((p) => rate(p.cards, p.invoices) ?? 0)) || 1;
   const salesScoreWith = (x: AwardPerson, inv: number, cards: number, mi: number, mc: number) =>
@@ -442,7 +459,7 @@ function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseM
   const [topE, topS] = [topOf(empScore), topOf(salesScore)];
   const overall = (p: AwardPerson) => (p.manager || p.invoices < MIN_INV ? null
     : avg([(empScore(p) ?? 0) / topE, salesScore(p) / topS]));
-  return { branchCrits, branchTotal, mgrs, team, teamRec, teamCardsN, teamRetN, teamNewN, teamOldN, teamInv, teamOn, brGrowth, managerCrits, managerTotal, managerScale, pool, maxG, maxI,
+  return { branchCrits, branchTotal, mgrs, team, teamRec, teamCardsN, teamRetN, teamNewN, teamOldN, teamInv, teamOn, brGrowth, managerCrits, managerTotal, managerScale, teamRise, ownG, pool, maxG, maxI,
     empScore, salesScore, salesNeedTxt, overall, topE, topS, rise };
 }
 
@@ -528,7 +545,8 @@ export function computeAwards(branches: AwardBranch[], people: AwardPerson[], op
       note: `${ptsTxt(mtotal(p))} والفايز ${ptsTxt(bm ? mtotal(bm) : 0)}${bm && mtotal(p) === mtotal(bm) ? " (تعادل — فريق الفايز يسجّل الزباين أكثر)" : ""}` })),
     why: bm ? `${ptsTxt(mtotal(bm))} من 100. فريقه قدام الثلاث شهور اللي قبل: تسجيل الزبون ${pc(bm.teamBase?.rec ?? null)} ← ${pc(bm.teamNow ? bm.teamNow.rec : (teamRec(bm) ?? 0) * 100)}، `
       + `بطاقة الولاء ${pc(bm.teamBase?.cards ?? null)} ← ${pc(bm.teamNow ? bm.teamNow.cards : pctOf(S.teamCardsN(bm), S.teamInv(bm)))}، في وقتها ${pc(bm.teamBase?.onTime ?? null)} ← ${pc(bm.teamNow ? bm.teamNow.onTime : teamOn(bm))}؛ `
-      + `أضعف موظف عنده ${bm.teamFloor == null ? "—" : Math.round(bm.teamFloor)} من 100، وموظفينه قيّموه ${bm.evalFinal == null ? "—" : bm.evalFinal.toFixed(1)} من 5.` : "ما فيش مشرفين مربوطين.",
+      + `موظفينه ${S.teamRise(bm) == null ? "ما فيش مقارنة بالشهر اللي فات" : `زادوا ${sgN(S.teamRise(bm))} نقطة في المتوسط`}، أضعف موظف عنده ${bm.teamFloor == null ? "—" : Math.round(bm.teamFloor)} من 100، `
+      + `${bm.invoices ? `وباع هو ${invTxt(bm.invoices)} و${fmtG(S.ownG(bm))} جم` : `وما باعش هو${bm.joint ? ` (غير ${fmtG(bm.joint)} جم مشتركة)` : ""}`}، وموظفينه قيّموه ${bm.evalFinal == null ? "—" : bm.evalFinal.toFixed(1)} من 5.` : "ما فيش مشرفين مربوطين.",
   });
 
   // الموظفين: جايزة وحدة لكل واحد — من الأكبر (أحسن موظف) للأصغر (المبيعات).
@@ -854,8 +872,8 @@ const medalTop = (n: number) => (n >= 6 ? 3 : 1);
  * كل فرع ومشرف وموظف — حتى اللي فواتيره قليلة — بترتيبه وشن دار بالأرقام. الترتيب بنفس حسبة الجوايز:
  * الفروع بنقاط «أحسن فرع»، المشرفين بنقاط «أحسن مشرف»، والموظفين بمتوسط الجوايز الثلاثة (كل وحدة قدام الأحسن فيها).
  */
-export function everyone(branches: AwardBranch[], people: AwardPerson[], awards: Award[]): Everyone[] {
-  const S = scoring(branches, people);
+export function everyone(branches: AwardBranch[], people: AwardPerson[], awards: Award[], opts: { rise?: RiseMap } = {}): Everyone[] {
+  const S = scoring(branches, people, opts.rise);
   const bName = (code: string) => branches.find((b) => b.code === code)?.name ?? code;
   const wonOf = (name: string) => awards.flatMap((a) => (a.winner === name ? [a.title] : a.members.includes(name) ? [`${a.title} (فرعه)`] : []));
   const out: Everyone[] = [];
