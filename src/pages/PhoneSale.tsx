@@ -152,6 +152,45 @@ function useLoyalty(phone9: string | null) {
   return { person: phone9 ? person.data ?? null : null, settings: settings.data ?? null, loading: !!phone9 && person.isLoading };
 }
 
+/**
+ * زبون موجود: يكتب 4 أرقام من الرقم (بعد 09…) ولا حرفين من الاسم ويطلعوله الزباين اللي يشبهوا (loyalty_lookup — زباين
+ * الولاء والبرنامج، 6 بالكثير، للحسابات اللي داخلة بس). الضغط يعبّي الرقم والاسم.
+ */
+function CustomerSuggest({ term, onPick }: { term: string; onPick: (p: Person) => void }) {
+  const [q, setQ] = useState(term.trim());
+  useEffect(() => {
+    const t = setTimeout(() => setQ(term.trim()), 300);
+    return () => clearTimeout(t);
+  }, [term]);
+  // نفس قاعدة loyalty_lookup: 4 أرقام بعد 0/218. الرقم الكامل يجيبه شريط الولاء تحت.
+  const d = q.replace(/\D/g, "").replace(/^(00218|218|0)/, "");
+  const ok = /\d/.test(q) ? d.length >= 4 && d.length < 9 : q.length >= 2;
+  const r = useQuery({
+    queryKey: ["phone-sale-customers", q],
+    enabled: ok,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await sb.rpc("loyalty_lookup", { p_q: q });
+      if (error) throw error;
+      return (data ?? []) as Person[];
+    },
+  });
+  const list = ok ? r.data ?? [] : [];
+  if (!list.length) return null;
+  return (
+    <div className="rounded-lg border bg-card p-1" data-testid="customer-suggest">
+      <p className="px-2 pt-1 text-[11px] text-muted-foreground">زباين موجودين — اضغط على الزبون:</p>
+      {list.map((c) => (
+        <button key={c.phone9} type="button" onClick={() => onPick(c)}
+          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-start text-sm active:bg-muted/60 hover:bg-muted/40">
+          <span className="truncate">{c.name ?? "—"}{c.has_card && <Award className="mr-1 inline size-3.5 text-primary" />}</span>
+          <span className="font-mono text-xs text-muted-foreground" dir="ltr">0{c.phone9}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** كل اللي يلزم البياع باش يدخّل الفاتورة في أمارسوفت، بنفس ترتيب شاشة أمارسوفت. */
 type Sheet = {
   seller: string | null; name: string | null; phone: string;
@@ -170,6 +209,8 @@ function NewSale({ code }: { code: string }) {
   const piecesRef = useRef<Piece[]>([]);
   piecesRef.current = pieces;
   const [name, setName] = useState("");
+  // الخانة اللي يكتب فيها (رقم ولا اسم) — تحتها الزباين الموجودين اللي يشبهوا.
+  const [typing, setTyping] = useState<"phone" | "name" | null>(null);
   const [phone, setPhone] = useState("");
   const [payment, setPayment] = useState<PhonePayment>("cash");
   const [split, setSplit] = useState<{ account: AmarsoftAccount; amount: string }[]>([
@@ -360,13 +401,19 @@ function NewSale({ code }: { code: string }) {
       <div className="grid gap-2 sm:grid-cols-2">
         <div>
           <label className="text-xs text-muted-foreground" htmlFor="ps-phone">رقم الزبون</label>
-          <Input id="ps-phone" inputMode="tel" dir="ltr" placeholder="09xxxxxxxx" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <Input id="ps-phone" inputMode="tel" dir="ltr" placeholder="09xxxxxxxx" value={phone} autoComplete="off"
+            onFocus={() => setTyping("phone")} onChange={(e) => { setPhone(e.target.value); setTyping("phone"); }} />
         </div>
         <div>
           <label className="text-xs text-muted-foreground" htmlFor="ps-name">اسم الزبون</label>
-          <Input id="ps-name" value={name} placeholder={person?.name ?? ""} onChange={(e) => setName(e.target.value)} />
+          <Input id="ps-name" value={name} placeholder={person?.name ?? ""} autoComplete="off"
+            onFocus={() => setTyping("name")} onChange={(e) => { setName(e.target.value); setTyping("name"); }} />
         </div>
       </div>
+      {typing && (
+        <CustomerSuggest term={typing === "phone" ? phone : name}
+          onPick={(c) => { setPhone(`0${c.phone9}`); setName(c.name ?? ""); setTyping(null); }} />
+      )}
       {phone9 && <LoyaltyStrip loading={loyalty.loading} person={person} pct={pct} why={disc?.why ?? null} tier={disc?.tier ?? null} money={money} />}
       <div className="space-y-1">
         <p className="text-xs text-muted-foreground">الدفع</p>

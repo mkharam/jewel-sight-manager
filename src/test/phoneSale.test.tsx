@@ -46,7 +46,15 @@ vi.mock("@/integrations/supabase/client", () => {
         if (name === "phone_sale_stock") return Promise.resolve({ data: args.p_branch === "03" ? stock : [], error: null });
         if (name === "amarsoft_lookup_tag") return Promise.resolve({ data: [lookups[args.p_code] ?? { found: false, in_stock: false }], error: null });
         if (name === "phone_sales_list") return Promise.resolve({ data: listRows, error: null });
-        if (name === "loyalty_lookup") return Promise.resolve({ data: people[args.p_q] ? [people[args.p_q]] : [], error: null });
+        if (name === "loyalty_lookup") {
+          const q = args.p_q;
+          const d = q.replace(/\D/g, "").replace(/^0/, "");
+          const hits = Object.values(people).filter((p) => {
+            const x = p as { name: string; phone9: string };
+            return /\d/.test(q) ? x.phone9.includes(d) : x.name.includes(q);
+          });
+          return Promise.resolve({ data: hits, error: null });
+        }
         if (name === "phone_sale_rate") return Promise.resolve({ data: [{ gold_rate: 650 }], error: null });
         if (name === "phone_sale_salesmen") return Promise.resolve({ data: [{ code: "01", name: "علي", shared: false, mine: false }, { code: "02", name: "سالم", shared: false, mine: true }], error: null });
         return Promise.resolve({ data: null, error: null });
@@ -243,6 +251,21 @@ describe("PhoneSale — what to type in Amarsoft", () => {
     photo(container, 1);
     await screen.findByAltText("القطعة 1");
   }
+
+  it("suggests existing customers by name or part of the number and fills both on tap", async () => {
+    page();
+    await ready();
+    fireEvent.change(screen.getByLabelText("اسم الزبون"), { target: { value: "سعا" } });
+    const box = await screen.findByTestId("customer-suggest");
+    fireEvent.click(within(box).getByText("سعاد"));
+    expect(screen.getByLabelText("رقم الزبون")).toHaveValue("0925550000");
+    expect(screen.getByLabelText("اسم الزبون")).toHaveValue("سعاد");
+    expect(screen.queryByTestId("customer-suggest")).toBeNull();
+    fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "09444" } });
+    const box2 = await screen.findByTestId("customer-suggest");
+    expect(box2).toHaveTextContent("خالد");
+    expect(box2).not.toHaveTextContent("سعاد");
+  });
 
   it("takes the loyalty discount from the customer's card and shows the whole Amarsoft invoice after saving", async () => {
     const { container } = page();
