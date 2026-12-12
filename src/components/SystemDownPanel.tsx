@@ -1,5 +1,6 @@
 // «المنظومة طاحت»: أمارسوفت يفصل في بعض الفروع، فيكتبوا الفواتير في الورق ويدخّلوها بعدين.
-// أي واحد عنده حساب في فرع يبلّغ عن اليوم (لين 7 أيام لورا) والإدارة توافق ولا ترفض.
+// المشرف (مشرف فرع ولا مشرف عام) يبلّغ بفرع حسابه (profiles.branch_id) عن اليوم (لين 7 أيام لورا) والإدارة توافق ولا ترفض.
+// الموظف ما يشوفش التبليغ حالياً (المالك: «خليها للمشرف بس»).
 // اليوم الموافق عليه: فواتيره ما تنحسبش في «في وقتها» لا ليهم ولا عليهم (بالتاريخ، لأن وقت أمارسوفت وقت الإدخال).
 // مكانه: صفحة «بيع من التلفون» (نفس المشكلة — البيع لما أمارسوفت مش متاح). الإدارة تشوف برضو أيام مقترحة وحدها: فواتير دخلت بعد يومها ولا مع بعض دفعة. القاعدة: entry_outage_* و _amarsoft_entry.
 import { useState } from "react";
@@ -29,8 +30,10 @@ const errText = (e: unknown) => (e as { message?: string })?.message ?? "صار 
 export default function SystemDownPanel() {
   const { roles } = useAuth();
   const isAdmin = roles.includes("admin");
+  const canReport = isAdmin || roles.includes("manager") || roles.includes("supervisor");
   const [params] = useSearchParams();
   const [open, setOpen] = useState(params.has("down"));
+  if (!canReport) return null;
   return (
     <Card className="p-3 space-y-3 border-amber-500/40">
       <button type="button" className="flex w-full items-center justify-between gap-2 text-start" onClick={() => setOpen((v) => !v)}>
@@ -72,6 +75,7 @@ function ReportCard({ isAdmin }: { isAdmin: boolean }) {
   });
   return (
     <div className="space-y-3">
+      {!isAdmin && <MyBranchName />}
       {isAdmin && (
         <div className="flex flex-wrap gap-2">
           {["01", "02", "03", "05"].map((c) => (
@@ -95,7 +99,25 @@ function ReportCard({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
-/** الموظف/المشرف: تبليغات فرعه آخر 30 يوم. */
+/** المشرف: فرع حسابه — التبليغ يمشي عليه وحده. */
+function MyBranchName() {
+  const { profile } = useAuth();
+  const branchId = profile?.branch_id ?? null;
+  const { data: name } = useQuery({
+    queryKey: ["branch-name", branchId],
+    enabled: !!branchId,
+    staleTime: Infinity,
+    queryFn: async () => {
+      const { data, error } = await db.from("branches").select("name").eq("id", branchId).maybeSingle();
+      if (error) throw error;
+      return (data?.name as string | undefined) ?? null;
+    },
+  });
+  if (!branchId) return <p className="text-sm text-destructive">حسابك مش مربوط بفرع — اسأل الإدارة.</p>;
+  return <p className="text-sm">فرعك: <span className="font-semibold">{name ?? "…"}</span></p>;
+}
+
+/** المشرف: تبليغات فرعه آخر 30 يوم. */
 function MyBranch() {
   const from = addDaysYmd(businessToday(), -30);
   const q = useQuery({

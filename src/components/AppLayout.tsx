@@ -24,18 +24,18 @@ import { usePendingReorders, usePendingTransfers } from "@/hooks/usePendingCount
 import { CHAT_SEEN_KEY, NOTIFS_SEEN_KEY, SEEN_EVENT, readSeen, setIconBadge } from "@/lib/appBadge";
 
 // القائمة كلها من كتالوج واحد (src/lib/nav.ts): الأقسام والصلاحيات.
-// الشريط السفلي على الهاتف: الصفحات اليومية + «المزيد» (كل الباقي في شبكة وحدة). الموظف عمله اليومي تسجيل استفسار
-// وطلب إعادة قطعة؛ المدير العام أهم حاجة عنده المحلات والموظفين والفلوس — قدامه في الشريط من أول ضغطة.
-const MOBILE_BAR = ["/", "/chat", "/inquiries", "/upload"];
+// الشريط السفلي على الهاتف: الصفحات اليومية + «المزيد» (كل الباقي في شبكة وحدة). المالك (12 ديسمبر): الولاء
+// وإعادة الطلب قدام الفروع، والاستفسارات ورفع القطع وبيع التلفون في «المزيد». الخانة الأخيرة شغل كل واحد اليومي:
+// الموظف «شيّك قطعة»، مشرف الفرع «إقفال اليوم»، المشرف العام المخزون. المدير العام: المحلات والموظفين والفلوس.
 const MOBILE_BAR_ADMIN = ["/", "/shops", "/team", "/money", "/chat"];
-// المشرف: أمارسوفت عنده هو المخزون.
-const MOBILE_BAR_SUPERVISOR = ["/", "/chat", "/inquiries", "/stock"];
-const MOBILE_BAR_STAFF = ["/", "/chat", "/inquiries", "/transfers?tab=reorders", "/upload"];
+const MOBILE_BAR_MANAGER = ["/", "/chat", "/loyalty", "/transfers?tab=reorders", "/closing"];
+const MOBILE_BAR_SUPERVISOR = ["/", "/chat", "/loyalty", "/transfers?tab=reorders", "/stock"];
+const MOBILE_BAR_STAFF = ["/", "/chat", "/loyalty", "/transfers?tab=reorders", "/check"];
 // أسماء قصيرة للشريط السفلي (الاسم الكامل في القائمة).
 const BAR_LABEL: Record<string, string> = {
-  "/": "البحث", "/chat": "المحادثة", "/inquiries": "الاستفسارات", "/stock": "المخزون",
+  "/": "البحث", "/chat": "المحادثة", "/loyalty": "الولاء", "/stock": "المخزون",
   "/shops": "المحلات", "/team": "الموظفين", "/money": "الفلوس",
-  "/upload": "رفع قطع", "/transfers?tab=reorders": "إعادة الطلب",
+  "/transfers?tab=reorders": "إعادة الطلب", "/check": "شيّك قطعة", "/closing": "الإقفال",
 };
 
 function CountBadge({ count, className }: { count: number; className?: string }) {
@@ -210,7 +210,7 @@ export default function AppLayout() {
   ];
   const sections = navFor(navRoles);
   const allItems = sections.flatMap((sec) => sec.items);
-  const barPaths = isAdmin ? MOBILE_BAR_ADMIN : isSupervisor ? MOBILE_BAR_SUPERVISOR : isStaff ? MOBILE_BAR_STAFF : MOBILE_BAR;
+  const barPaths = isAdmin ? MOBILE_BAR_ADMIN : isSupervisor ? MOBILE_BAR_SUPERVISOR : isManager ? MOBILE_BAR_MANAGER : MOBILE_BAR_STAFF;
   const mobileBar = barPaths.map((to) => allItems.find((i) => i.to === to)!).filter(Boolean);
   const countOf = (i: NavItem) => (i.badgeKey ? badges[i.badgeKey] ?? 0 : 0);
   // تنبيه مجمّع على زر «المزيد» للي مش في الشريط، حتى ما تختفيش التحويلات المعلّقة داخله.
