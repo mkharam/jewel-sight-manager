@@ -243,3 +243,9 @@ export function raceBoard(rows: QualityRow[], name: (r: QualityRow) => string, b
   });
   return { awards: summary, employees, managers: base.managers, hasPrev: rise.size > 0 };
 }
+
+/** «أحسن مشرف»: نقاط أضعف موظف في فريقه في «أحسن موظف» (5 فواتير وفوق، بلا المشرفين). */
+export function teamFloor(rows: QualityRow[], code: string, skip: (id: string) => boolean): number | null {
+  const scores = buildBoard(rows).employees.filter((x) => x.branch_code === code && !skip(x.id) && x.score != null).map((x) => x.score!);
+  return scores.length ? Math.min(...scores) : null;
+}
