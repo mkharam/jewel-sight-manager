@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { sb } from "@/lib/amarsoft";
 import { WALLET_CARDS, cardInstallUrl, cardPhone } from "@/lib/loyalty";
+import { issueLoyaltyCard } from "@/lib/loyaltyIssue";
 
 type Branch = { code: string; name: string; mine: boolean };
 type Issued = { serial: string | null; existed: boolean; via_manager: boolean; office?: boolean; url: string | null; phone9: string };
@@ -156,15 +157,11 @@ function IssueCard({ branch, recent, onIssued }: { branch: string; recent: Recen
   const submit = async () => {
     if (!checked || "error" in checked) return;
     setBusy(true);
-    const { data, error } = await sb.functions.invoke("mstrmnd-link?action=issue", { body: { branch, name, phone } });
+    const r = await issueLoyaltyCard(branch, name, phone);
     setBusy(false);
-    if (error || !data?.ok) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const msg = (await (error as any)?.context?.json?.().catch(() => null))?.error ?? data?.error ?? "ما قدرتش نطلّع البطاقة";
-      toast.error(msg);
-      return;
-    }
-    setDone({ ...(data as Issued), phone9: checked.phone9 });
+    if ("error" in r) { toast.error(r.error); return; }
+    const data = r;
+    setDone({ ...data, phone9: checked.phone9 });
     onIssued();
     if (!data.via_manager && !data.office) toast.warning("طلعت بالحساب الرئيسي (حساب مدير الفرع مش مربوط)، فما تنحسبش على الفرع في MSTRMND");
   };

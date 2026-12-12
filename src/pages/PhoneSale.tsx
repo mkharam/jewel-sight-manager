@@ -28,6 +28,8 @@ import {
 } from "@/lib/phoneSale";
 import { discountNow, type TierKey, type TierSettings } from "@/lib/loyaltyDiscount";
 import { TIERS } from "@/lib/loyalty";
+import { issueLoyaltyCard } from "@/lib/loyaltyIssue";
+import { QRCodeSVG } from "qrcode.react";
 
 type Branch = { code: string; branch_id: string | null; name: string };
 type Info = {
@@ -211,6 +213,8 @@ function NewSale({ code }: { code: string }) {
   const [name, setName] = useState("");
   // الخانة اللي يكتب فيها (رقم ولا اسم) — تحتها الزباين الموجودين اللي يشبهوا.
   const [typing, setTyping] = useState<"phone" | "name" | null>(null);
+  // بطاقة ولاء طلعت من هنا: الـ QR متاعها للزبون.
+  const [issued, setIssued] = useState<{ phone9: string; url: string | null } | null>(null);
   const [phone, setPhone] = useState("");
   const [payment, setPayment] = useState<PhonePayment>("cash");
   const [split, setSplit] = useState<{ account: AmarsoftAccount; amount: string }[]>([
@@ -414,7 +418,14 @@ function NewSale({ code }: { code: string }) {
         <CustomerSuggest term={typing === "phone" ? phone : name}
           onPick={(c) => { setPhone(`0${c.phone9}`); setName(c.name ?? ""); setTyping(null); }} />
       )}
-      {phone9 && <LoyaltyStrip loading={loyalty.loading} person={person} pct={pct} why={disc?.why ?? null} tier={disc?.tier ?? null} money={money} phone9={phone9} name={custName} />}
+      {phone9 && <LoyaltyStrip loading={loyalty.loading} person={person} pct={pct} why={disc?.why ?? null} tier={disc?.tier ?? null} money={money} phone9={phone9} name={custName} code={code}
+        onIssued={(url) => { setIssued({ phone9: phone9!, url }); void qc.invalidateQueries({ queryKey: ["phone-sale-loyalty", phone9] }); }} />}
+      {issued && issued.phone9 === phone9 && issued.url && (
+        <div className="flex flex-col items-center gap-2 rounded-lg border p-3 text-center" data-testid="new-card-qr">
+          <div className="rounded-xl bg-white p-2"><QRCodeSVG value={issued.url} size={180} /></div>
+          <p className="text-xs">خلي الزبون يمسح الـ QR ويضيف البطاقة لتليفونه — ما يحتاجش يكتب حاجة.</p>
+        </div>
+      )}
       <div className="space-y-1">
         <p className="text-xs text-muted-foreground">الدفع</p>
         <div className="grid grid-cols-5 gap-1.5">
@@ -473,9 +484,31 @@ function NewSale({ code }: { code: string }) {
 }
 
 /** بطاقة الولاء تحت رقم الزبون: الخصم اللي ينكتب في أمارسوفت (نفس «خصم الزبون»). */
-function LoyaltyStrip({ loading, person, pct, why, tier, money, phone9, name }: {
+/**
+ * «اصنعله بطاقة ولاء» من صفحة البيع نفسها (بلا ما يخرج للولاء): البطاقة تطلع في MSTRMND بفرع البيعة وتبان
+ * وقتها، فشريط الولاء يتحدّث والخصم يدخل في الفاتورة. الـ QR يطلع تحت باش الزبون يضيفها لتليفونه.
+ */
+function IssueHere({ code, phone9, name, onIssued }: { code: string; phone9: string; name: string; onIssued: (url: string | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    const r = await issueLoyaltyCard(code, name, `0${phone9}`);
+    setBusy(false);
+    if ("error" in r) { toast.error(r.error); return; }
+    toast.success(r.existed ? "الزبون عنده بطاقة من قبل" : "طلعت البطاقة ✅");
+    onIssued(r.url);
+  };
+  if (!name.trim()) return <p className="text-xs font-semibold">اكتب اسم الزبون وبعدين تقدر تطلّعله البطاقة من هنا.</p>;
+  return (
+    <Button size="sm" className="w-full" disabled={busy} onClick={() => void go()}>
+      {busy ? <Loader2 className="ml-2 size-4 animate-spin" /> : <Award className="ml-2 size-4" />} اصنعله بطاقة ولاء توا
+    </Button>
+  );
+}
+
+function LoyaltyStrip({ loading, person, pct, why, tier, money, phone9, name, code, onIssued }: {
   loading: boolean; person: Person | null; pct: number; why: "this" | "history" | null; tier: TierKey | null;
-  phone9: string | null; name: string;
+  phone9: string | null; name: string; code: string; onIssued: (url: string | null) => void;
   money: ReturnType<typeof invoiceMoney>;
 }) {
   if (loading) return <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> يشيّك في بطاقة الولاء…</p>;
@@ -484,14 +517,8 @@ function LoyaltyStrip({ loading, person, pct, why, tier, money, phone9, name }: 
     return (
       <div className="space-y-2 rounded-lg border-2 border-amber-400 bg-amber-50 p-2.5 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100" data-testid="loyalty">
         <p className="font-bold">⚠️ الزبون هذا ما عندهش بطاقة ولاء</p>
-        <p className="text-xs">اعرضها عليه وطلّعهاله توا — يكسب نقاط على الشرية هذي واللي بعدها. (بلا بطاقة ما فيش خصم.)</p>
-        {phone9 && (
-          <Button asChild size="sm" className="w-full">
-            <Link to={`/loyalty?tab=newcard&phone=0${phone9}${name ? `&name=${encodeURIComponent(name)}` : ""}`}>
-              <Award className="ml-2 size-4" /> اصنعله بطاقة ولاء
-            </Link>
-          </Button>
-        )}
+        <p className="text-xs">اعرضها عليه وطلّعهاله من هنا — يكسب نقاط على الشرية هذي واللي بعدها. مش إجباري: لو ما يبيهاش كمّل الفاتورة عادي.</p>
+        {phone9 && <IssueHere code={code} phone9={phone9} name={name} onIssued={onIssued} />}
       </div>
     );
   }

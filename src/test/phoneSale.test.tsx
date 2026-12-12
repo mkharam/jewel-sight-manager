@@ -73,6 +73,8 @@ vi.mock("@/hooks/useAuth", () => ({
   isLead: (roles: string[]) => roles.includes("admin") || roles.includes("supervisor"),
 }));
 vi.mock("@/lib/image-compress", () => ({ compressImage: (f: File) => Promise.resolve(f) }));
+const issueCard = vi.fn();
+vi.mock("@/lib/loyaltyIssue", () => ({ issueLoyaltyCard: (...a: unknown[]) => issueCard(...a) }));
 vi.mock("@/components/TagScanDialog", () => ({
   default: ({ onDetect }: { onDetect: (t: string) => void }) => <button onClick={() => onDetect("03001533")}>mock-scan</button>,
 }));
@@ -252,6 +254,16 @@ describe("PhoneSale — what to type in Amarsoft", () => {
     await screen.findByAltText("القطعة 1");
   }
 
+  it("makes the loyalty card from the sale page itself and shows its QR for the customer", async () => {
+    issueCard.mockResolvedValue({ serial: "A1", existed: false, via_manager: true, url: "https://card.example/x" });
+    page();
+    await ready();
+    fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0944440000" } });
+    fireEvent.click(await screen.findByRole("button", { name: /اصنعله بطاقة ولاء توا/ }));
+    await waitFor(() => expect(issueCard).toHaveBeenCalledWith("03", "خالد", "0944440000"));
+    expect(await screen.findByTestId("new-card-qr")).toBeInTheDocument();
+  });
+
   it("suggests existing customers by name or part of the number and fills both on tap", async () => {
     page();
     await ready();
@@ -315,8 +327,8 @@ describe("PhoneSale — what to type in Amarsoft", () => {
     await onePiece(container);
     fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0944440000" } });
     expect(await screen.findByText(/الزبون هذا ما عندهش بطاقة ولاء/)).toBeInTheDocument();
-    // الزر يفتح «بطاقة جديدة» بالرقم (والاسم لو مكتوب).
-    expect(screen.getByRole("link", { name: /اصنعله بطاقة ولاء/ }).getAttribute("href")).toMatch(/^\/loyalty\?tab=newcard&phone=0944440000/);
+    // يقدر يطلّعهاله من هنا، لكن مش إجباري: الفاتورة تتحفظ بلاها (تحت).
+    expect(screen.getByRole("button", { name: /اصنعله بطاقة ولاء توا/ })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "آجل" }));
     price(1, "10000");
     fireEvent.change(screen.getByLabelText(/المقدّم توا/), { target: { value: "12000" } });
