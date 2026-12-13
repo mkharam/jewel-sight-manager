@@ -44,7 +44,7 @@ export const EMPLOYEE_CRITERIA = [
   { key: "display", label: "ترتيب الفترينة والعروض" },
   { key: "uniform", label: "الالتزام بالزي" },
   { key: "teamwork", label: "التعاون مع الزملاء" },
-  { key: "whatsapp", label: "الرد في قروب الواتساب" },
+  { key: "whatsapp", label: "الرد في قروب الواتساب (يكفي حد من الفرع يرد — زميله ما ينقصش)" },
   { key: "system", label: "الاهتمام بالمنظومة وتسجيل اسم ورقم الزبون" },
   { key: "loyalty", label: "يعرض بطاقة الولاء على كل زبون" },
 ] as const;

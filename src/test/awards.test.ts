@@ -1,6 +1,6 @@
 // جوايز نوفمبر 2026 بالأرقام الحقيقية — القواعد تطلّع نفس اللي يطلع بالعقل.
 import { describe, expect, it } from "vitest";
-import { awardMoney, computeAwards, everyone, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
+import { recPts, recTxt, awardMoney, computeAwards, everyone, extraSellerIds, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
 
 const B = (code: string, name: string, grams: number, prevGrams: number, invoices: number, rec: number, onTime: number, waPct: number, team: string[], cards: number,
   customers: number, returners: number, old?: number): AwardBranch => ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team, cards, customers, returners, old });
@@ -23,6 +23,15 @@ const people = [
   P("محمد", "05", false, 39, 1645, 21, 9, 21, 0, 22, 5, 18, 679), P("امحمد", "05", false, 13, 420, 7, 0, 7, 1, 0, 4.51, 13), P("اشرف", "05", true, 7, 121, 4, 0, 3, 1, 0, 5, 7, 679),
 ];
 
+// «أحسن مشرف»: فريق كل مشرف في الثلاث شهور اللي قبل (نسب)، ونقاط أضعف موظف عنده الشهر هذا.
+const mgrExtra: Record<string, Pick<AwardPerson, "teamBase" | "teamFloor">> = {
+  "01|عبدالله": { teamBase: { rec: 50, cards: 2, onTime: 80 }, teamFloor: 52 },
+  "05|اشرف": { teamBase: { rec: 45, cards: 10, onTime: 20 }, teamFloor: 24 },
+  "02|غازي": { teamBase: { rec: 10, cards: 0, onTime: 10 }, teamFloor: 10 },
+  "03|علي عمورة": { teamBase: { rec: 0, cards: 0, onTime: 0 }, teamFloor: 0 },
+};
+for (const p of people) Object.assign(p, mgrExtra[p.id] ?? {});
+
 // 📈 «أكثر واحد تحسّن»: نقاط «أحسن موظف» الشهر اللي فات والشهر هذا — احمد +15 (لكن ياخذ «أحسن موظف» قبلها)، مهيمن +12، امحمد +4.
 const rise: RiseMap = new Map([["01|مهيمن", { before: 40, now: 52 }], ["01|احمد", { before: 50, now: 65 }], ["05|امحمد", { before: 20, now: 24 }]]);
 
@@ -32,30 +41,40 @@ describe("جوايز الشهر", () => {
     expect(a.branch.winner).toBe("حي الأندلس");
     expect(a.improved.winner).toBe("النوفليين");
   });
-  it("أحسن مشرف عبدالله: 51 قدام اشرف 46 من 60 (التقييم 5 نقاط بس) — أرقام كاملة (الولاء لاشرف، الزباين والقطع القديمة لعبدالله)", () => {
+  it("أحسن مشرف من 100: تحسّن فريقه على نفسه، أضعف موظف، التقييم، وبيعه هو — مش وين واقف فرعه", () => {
     expect(a.manager.winner).toBe("عبدالله");
-    expect(a.manager.why).toContain("بطاقة الولاء في 3 من 57");
-    expect(a.manager.why).toContain("زباين فريقه رجعوا 3 وجدد 34");
-    expect(a.manager.why).toContain("وفريقه باع 43 قطعة من البضاعة القديمة");
-    expect(a.manager.close[0].note).toBe("46 نقطة والفايز 51 نقطة");
-    // بالنسبة للأحسن: بلا الزباين عبدالله يقعد الأول — فريقه سابق بفرق كبير في التسجيل والوقت (مش 4-3-2-1 اللي كان يقلبها بالولاء).
-    const noCust = computeAwards(branches.map((b) => ({ ...b, customers: 0, returners: 0 })), people.map((p) => ({ ...p, customers: 0, returners: 0 })));
-    expect(noCust.find((x) => x.key === "manager")!.winner).toBe("عبدالله");
+    expect(a.manager.why).toMatch(/^79 نقطة من 100\./);
+    expect(a.manager.why).toContain("تسجيل الزبون 50% ← 65%");
+    expect(a.manager.why).toContain("أضعف موظف عنده 52 من 100");
+    expect(a.manager.runnerUp).toBe("اشرف (48 نقطة)");
+    // فريق عبدالله ما تحسّنش (نفس شهوره اللي فاتت) واشرف طلّع فريقه: اشرف ياخذها حتى لو فرع عبدالله أحسن فرع.
+    const flat = people.map((p) => (p.id === "01|عبدالله" ? { ...p, teamBase: { rec: 65, cards: 5.3, onTime: 88 }, teamFloor: 30 } : p));
+    const f = computeAwards(branches, flat, { rise });
+    expect(f.find((x) => x.key === "branch")!.winner).toBe("حي الأندلس");
+    expect(f.find((x) => x.key === "manager")!.winner).toBe("اشرف");
+    // المشرف اللي ما باعش (0 فواتير): ياخذ صفر في «بيعه هو» (المالك: يفرّق بين المشرف القاعد واللي يبيع) — كان 46 (وزنه المشترك بس يقعدله).
+    const idle = people.map((p) => (p.id === "05|اشرف" ? { ...p, invoices: 0, rec: 0, cards: 0, grams: 0 } : p));
+    const ev = everyone(branches, idle, computeAwards(branches, idle, { rise }));
+    expect(ev.find((x) => x.name === "اشرف")!.score).toBe("42 نقطة من 100");
+    // بيعه هو: نصيبه من البيعة المشتركة («اشرف و محمد» 679 جم) يتحسب في وزنه، وتحسّن موظفينه داخل (متوسط الزيادة).
+    const w = computeAwards(branches, flat, { rise }).find((x) => x.key === "manager")!.why;
+    expect(w).toContain("وباع هو 7 فواتير و800 جم");
+    expect(w).toMatch(/موظفينه (زادوا|ما فيش مقارنة)/);
     // ما فيش نص نقطة في أي مكان.
     for (const x of computeAwards(branches, people, { rise })) expect(`${x.why} ${x.runnerUp ?? ""} ${x.close.map((c) => c.note).join(" ")}`).not.toMatch(/\d\.\d+ نقط/);
   });
   it("الوزن وعدد الفواتير داخلين في «أحسن فرع» بنقاط كاملة: الجرابة (الأكثر وزن وفواتير) تطلع، لكن الجودة تقعد الأساس", () => {
     const ev = Object.fromEntries(everyone(branches, people, computeAwards(branches, people, { rise })).filter((x) => x.kind === "branch").map((x) => [x.name, x.score]));
     // الجرابة: 10 (الأكثر وزن) + 10 (الأكثر فواتير) + 10 (أكبر تطوّر) — تطلع لكن ما تفوتش حي الأندلس اللي يسجّل الزبون وفواتيره في وقتها.
-    expect(ev["الجرابة"]).toBe("41 نقطة من 85");
-    expect(ev["حي الأندلس"]).toBe("72 نقطة من 85");
+    expect(ev["الجرابة"]).toBe("37 نقطة من 79");
+    expect(ev["حي الأندلس"]).toBe("66 نقطة من 79");
     // ما تتعاودش في الميداليات («أكثر وزن» و«أكثر فواتير» موجودين من قبل).
     const medals = everyone(branches, people, computeAwards(branches, people, { rise })).find((x) => x.name === "الجرابة")!.medals.join(" ");
     expect(medals.match(/وزن/g)?.length ?? 0).toBeLessThanOrEqual(1);
   });
   it("بطاقة الولاء في كل الجوايز، والزباين اللي رجعوا والجدد بنسبة صغيرة", () => {
     // كل بند الأحسن 10 والباقي على قد رقمه منه (الزباين والقديم 5) — 72 من 85.
-    expect(a.branch.why).toMatch(/^72 نقطة من 85: باع 2,999 جم في 57 فاتورة/);
+    expect(a.branch.why).toMatch(/^66 نقطة من 79: باع 2,999 جم في 57 فاتورة/);
     expect(a.branch.why).toContain("وباع 43 قطعة من البضاعة القديمة");
     expect(a.branch.why).toContain("بطاقة الولاء في 3 من 57");
     expect(a.branch.why).toContain("زباين رجعوله 3 وجدد 34");
@@ -116,14 +135,13 @@ describe("جوايز الشهر", () => {
     expect(ali.notes).toEqual(["🏋️ أكثر وزن الشهر هذا: 2,391 جم في 32 فاتورة (بعده محمد 1,645 جم)"]);
     expect(ali.problems.join(" ")).toContain("فريقه ولا فاتورة لزبون عنده بطاقة الولاء (0 من 84)");
     expect(ali.problems.join(" ")).toContain("فواتيره هو (32 فاتورة): سجّل الزبون في 0 منها، ولا وحدة لزبون عنده بطاقة الولاء");
-    expect(ali.toWin[0]).toContain("بطاقة الولاء في 13 من 84");
+    expect(ali.toWin[0]).toContain("أضعف موظف عنده يوصل");
     // بلا people ما فيش «أكثر وزن».
     expect(thanksList(all).thanks.map((x) => x.name)).not.toContain("علي عمورة");
     const w = Object.fromEntries(winners.map((x) => [x.name, x]));
-    expect(Object.keys(w).sort()).toEqual(["النوفليين", "اشرف", "مهيمن", "محمد"].sort());
+    // اشرف (53 من 85 في «أحسن مشرف») مش قريب — ما يطلعش في «ملاحظات» الفايزين.
+    expect(Object.keys(w).sort()).toEqual(["النوفليين", "مهيمن", "محمد"].sort());
     expect(w["النوفليين"].won).toEqual(["أكثر فرع تطوّر"]);
-    expect(w["اشرف"].won).toEqual(["أكثر فرع تطوّر"]);
-    expect(w["اشرف"].notes[0]).toContain("أحسن مشرف");
     expect(w["مهيمن"].won).toEqual(["أحسن فرع", "أكثر واحد تحسّن"]);
   });
 
@@ -203,6 +221,20 @@ describe("برا الجوايز (المحاسب والعمال)", () => {
     X("عبدو", "01", "branch_win", null), X("عامل 1", "01", "fixed", 250), X("محاسب النوفليين", "05", "branch_win", 500), X("محاسب الجرابة", "03", "branch_win", null),
   ], money);
   const by = Object.fromEntries(extras.map((x) => [x.name, x]));
+  it("مشرف مريض بحساب بيع (غازي، ديسمبر 2026): يطلع من الفريق والجوايز الشخصية، وياخذ نصيب بياع لو فرعه ربح", () => {
+    const ids = extraSellerIds([{ ...X("غازي", "02", "branch_win", null), sman: "01" }, X("عبدو", "01", "branch_win", null)]);
+    expect([...ids]).toEqual(["02|01"]);
+    expect(extraSellerIds(undefined).size).toBe(0);
+  });
+  it("المشرف المريض (manager) ياخذ نفس مبلغ «أحسن مشرف» لو اللي مكانه في فرعه ربحها — واللي مش مشرف لا", () => {
+    const mg = money.find((a) => a.key === "manager")!;
+    expect(mg.code).toBeTruthy();
+    const [sick, acc] = extrasPay([{ ...X("مشرف مريض", mg.code!, "branch_win", 500), manager: true }, X("محاسب", mg.code!, "branch_win", 500)], money);
+    expect(sick.from.find((f) => f.key === "manager")?.amount).toBe(mg.each);
+    expect(acc.from.some((f) => f.key === "manager")).toBe(false);
+    const other = extrasPay([{ ...X("مشرف فرع ثاني", mg.code === "01" ? "02" : "01", "branch_win", null), manager: true }], money)[0];
+    expect(other.from.some((f) => f.key === "manager")).toBe(false);
+  });
   it("ما يدخلوش في تقسيم الفرع: بياعين الحي 3 والنصيب 1,000 كما هو", () => {
     const br = money.find((a) => a.key === "branch")!;
     expect(br.code).toBe("01");
@@ -262,5 +294,18 @@ describe("القديم «على قد مخزون الفرع» في الفروع �
     const by = Object.fromEntries(ev.map((x) => [x.name, x]));
     expect(by["ب"].medals.join(" ")).toContain("القديم على قد المخزون");
     expect(by["أ"].medals.join(" ")).not.toContain("القديم على قد المخزون");
+  });
+  it("تسجيل الزبون بنسبة: اسم ورقم كاملة، رقم بس 3/4، اسم بس 1/4 — ويبان كم فاتورة فيها الاسم بس", () => {
+    expect(recPts({ rec: 10, recName: 4, recPhone: 2 })).toBe(10 + 1 + 1.5);
+    expect(recTxt({ rec: 10, invoices: 20, recName: 4 })).toBe("10 من 20 (و4 اسم بس)");
+    // نفس الموظف: الاسم بس يرفعه شوية، لكن أقل من اللي جاب الرقم.
+    const base = people.find((p) => !p.manager && p.invoices >= 10)!;
+    const none = { ...base, id: "x|none", rec: 0, recName: 0 };
+    const name = { ...base, id: "x|name", rec: 0, recName: base.invoices };
+    const full = { ...base, id: "x|full", rec: base.invoices, recName: 0 };
+    const ev = (p: AwardPerson) => everyone(branches, [...people, p], computeAwards(branches, [...people, p])).find((x) => x.name === p.name && x.score)!;
+    const sc = (p: AwardPerson) => Number(ev({ ...p, name: p.id }).score.split(" ")[0]);
+    expect(sc(name)).toBeGreaterThan(sc(none));
+    expect(sc(full)).toBeGreaterThan(sc(name));
   });
 });

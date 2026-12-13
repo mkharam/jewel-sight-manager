@@ -32,6 +32,10 @@ type Inv = {
   stamps_now: number | null; rewards_unused: number | null; to_next: number | null;
   on_card: string | null; on_card_reason: string | null; stamp_on_card: string | null;
   tier_if_joined: Tier | null; pct_if_joined: number | null; has_stamp_card: boolean; stamp_installed: boolean | null;
+  /** اسم البايع من أمارسوفت (ولا رمزه) — باش نعرفو كل زبون وبطاقته مين باعله. */
+  salesman: string | null;
+  /** بايع الفاتورة اللي طلعت معاها بطاقة الزبون («بيعة مشتركة» للحساب المشترك؛ null: طلّعها بروحه بالـQR)، وهل الفاتورة هذي لنفس البايع. */
+  card_issuer: string | null; issuer_sold: boolean | null;
 };
 type Person = {
   name: string | null; phone9: string; has_card: boolean; card_level: string | null; card_pct: number | null;
@@ -597,6 +601,7 @@ function LiveFeed({ invoices, loading, noBranch, allBranches, pickedId, onPick }
                   className={`w-full text-right p-3 space-y-1 hover:bg-muted/40 transition-colors ${pickedId === i.invoice_id ? "bg-primary/10" : ""} ${i.is_deleted ? "opacity-60" : ""}`}>
                   <div className="flex items-center gap-1.5">
                     <p className="text-sm font-bold truncate flex-1">{i.customer_name || "زبون"}</p>
+                    {i.salesman && <span className="shrink-0 inline-flex items-center gap-0.5 text-[11px] text-muted-foreground"><UserRound className="size-3" />{i.salesman}</span>}
                     {k === 0 && <span className="text-[10px] rounded bg-primary text-primary-foreground px-1.5 py-0.5">آخر فاتورة</span>}
                   </div>
                   <p className="text-[11px] text-muted-foreground">
@@ -609,6 +614,13 @@ function LiveFeed({ invoices, loading, noBranch, allBranches, pickedId, onPick }
                     {i.stamps_now != null && <span className="text-[11px] rounded-full px-2 py-0.5 bg-emerald-100 text-emerald-900">{i.stamps_now}/5</span>}
                     {st && <span className={`text-[11px] inline-flex items-center gap-0.5 ${st.cls}`}><st.icon className="size-3" />{st.short}</span>}
                   </div>
+                  {i.card_issuer && (
+                    <p className="text-[11px] text-muted-foreground">
+                      {i.card_issuer === "بيعة مشتركة" ? "البطاقة طلعت في بيعة مشتركة"
+                        : <>البطاقة طلّعها <span className="font-semibold text-foreground">{i.card_issuer}</span></>}
+                      {i.issuer_sold === false && <span> · الشرية هذي لبايع ثاني</span>}
+                    </p>
+                  )}
                 </button>
               );
             })}

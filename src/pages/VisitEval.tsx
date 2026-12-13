@@ -1,5 +1,6 @@
 // تقييم سراج (الزيارة): يدور بين الفروع، فيقيّم أي موظف في أي فرع — اليوم، ولا أمس لو فاته.
-// للإدارة بس (سراج حسابه إدارة). رابطه بروحه (/visit-eval) يتبعت لسراج، ونفسه في «التقييم ← تسجيل ← تقييم سراج».
+// للإدارة بس (سراج حسابه إدارة). في الفرع اللي هو مشرفه (ديسمبر 2026: القادسية، غازي مريض) تقييمه ينحسب برضو تقييم
+// المشرف اليومي — visit_eval_submit يسجّله by_manager. رابطه بروحه (/visit-eval) يتبعت لسراج، ونفسه في «التقييم ← تسجيل ← تقييم سراج».
 // لحاله: جدول visit_evaluations، ما يدخلش في درجة التقييم ولا الجوايز. نفس الـ12 بند متاع المشرف.
 // تحت: «تفاصيل أكثر» — متوسط كل موظف في الشهر من الزيارات (مسكّر، يتفتح بالضغط). نفسها في لوحة التقييم.
 import { useMemo, useState } from "react";
@@ -66,6 +67,15 @@ export function VisitEvalForm() {
     },
   });
 
+  // الفروع اللي هو مشرفها (eval_staff بنفس حسابه): تقييمه فيها ينحسب تقييم المشرف اليومي (السيرفر يسجّله).
+  const { data: ownBranches = [] } = useQuery({
+    queryKey: ["visit-eval-own", user?.id],
+    enabled: !!user,
+    queryFn: async () => {
+      const { data } = await db.from("eval_staff").select("branch_id").eq("profile_id", user!.id).eq("role", "manager").eq("active", true);
+      return ((data ?? []) as { branch_id: string | null }[]).map((x) => x.branch_id).filter(Boolean) as string[];
+    },
+  });
   const mine = useMemo(() => (data?.evals ?? []).filter((e) => e.evaluator === user?.id), [data, user?.id]);
   const onDay = useMemo(() => new Map(mine.filter((e) => e.day === day).map((e) => [e.subject_id, e])), [mine, day]);
   const doneOn = (d: string) => mine.filter((e) => e.day === d).length;
@@ -128,6 +138,9 @@ export function VisitEvalForm() {
       ) : groups.map(([b, list]) => (
         <div key={b} className="space-y-2">
           <p className="text-sm font-semibold text-muted-foreground">{b} · {list.filter((s) => onDay.has(s.id)).length}/{list.length}</p>
+          {list[0]?.branch_id && ownBranches.includes(list[0].branch_id) && (
+            <p className="rounded-lg bg-primary/10 p-2 text-xs leading-relaxed">👔 انت مشرف الفرع هذا: تقييمك هنا ينحسب تقييم المشرف اليومي (يدخل في درجتهم).</p>
+          )}
           {list.map((s) => {
             const done = onDay.get(s.id);
             const isOpen = open === s.id;

@@ -63,6 +63,10 @@ export default function EntryLag() {
           كان مشى (اللي تتسجّل من الورق عمرها ما تنطبع). <b className="text-red-700 dark:text-red-400">في يوم بعده</b> = تاريخها قبل يوم تسجيلها.
           «أوقات البيع» تحسب «في وقتها» بس.
         </p>
+        <p className="text-[12px]">
+          📴 المنظومة طاحت في فرع؟ الأيام اللي توافق عليها ما تنحسبش في «في وقتها» لا ليهم ولا عليهم —{" "}
+          <Link to="/phone-sale?down=1" className="text-primary underline">التبليغات والأيام المقترحة</Link>.
+        </p>
       </Card>
 
       <div className="grid grid-cols-2 gap-1.5">

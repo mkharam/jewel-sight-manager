@@ -46,7 +46,15 @@ vi.mock("@/integrations/supabase/client", () => {
         if (name === "phone_sale_stock") return Promise.resolve({ data: args.p_branch === "03" ? stock : [], error: null });
         if (name === "amarsoft_lookup_tag") return Promise.resolve({ data: [lookups[args.p_code] ?? { found: false, in_stock: false }], error: null });
         if (name === "phone_sales_list") return Promise.resolve({ data: listRows, error: null });
-        if (name === "loyalty_lookup") return Promise.resolve({ data: people[args.p_q] ? [people[args.p_q]] : [], error: null });
+        if (name === "loyalty_lookup") {
+          const q = args.p_q;
+          const d = q.replace(/\D/g, "").replace(/^0/, "");
+          const hits = Object.values(people).filter((p) => {
+            const x = p as { name: string; phone9: string };
+            return /\d/.test(q) ? x.phone9.includes(d) : x.name.includes(q);
+          });
+          return Promise.resolve({ data: hits, error: null });
+        }
         if (name === "phone_sale_rate") return Promise.resolve({ data: [{ gold_rate: 650 }], error: null });
         if (name === "phone_sale_salesmen") return Promise.resolve({ data: [{ code: "01", name: "علي", shared: false, mine: false }, { code: "02", name: "سالم", shared: false, mine: true }], error: null });
         return Promise.resolve({ data: null, error: null });
@@ -65,6 +73,8 @@ vi.mock("@/hooks/useAuth", () => ({
   isLead: (roles: string[]) => roles.includes("admin") || roles.includes("supervisor"),
 }));
 vi.mock("@/lib/image-compress", () => ({ compressImage: (f: File) => Promise.resolve(f) }));
+const issueCard = vi.fn();
+vi.mock("@/lib/loyaltyIssue", () => ({ issueLoyaltyCard: (...a: unknown[]) => issueCard(...a) }));
 vi.mock("@/components/TagScanDialog", () => ({
   default: ({ onDetect }: { onDetect: (t: string) => void }) => <button onClick={() => onDetect("03001533")}>mock-scan</button>,
 }));
@@ -244,6 +254,31 @@ describe("PhoneSale — what to type in Amarsoft", () => {
     await screen.findByAltText("القطعة 1");
   }
 
+  it("makes the loyalty card from the sale page itself and shows its QR for the customer", async () => {
+    issueCard.mockResolvedValue({ serial: "A1", existed: false, via_manager: true, url: "https://card.example/x" });
+    page();
+    await ready();
+    fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0944440000" } });
+    fireEvent.click(await screen.findByRole("button", { name: /اصنعله بطاقة ولاء توا/ }));
+    await waitFor(() => expect(issueCard).toHaveBeenCalledWith("03", "خالد", "0944440000"));
+    expect(await screen.findByTestId("new-card-qr")).toBeInTheDocument();
+  });
+
+  it("suggests existing customers by name or part of the number and fills both on tap", async () => {
+    page();
+    await ready();
+    fireEvent.change(screen.getByLabelText("اسم الزبون"), { target: { value: "سعا" } });
+    const box = await screen.findByTestId("customer-suggest");
+    fireEvent.click(within(box).getByText("سعاد"));
+    expect(screen.getByLabelText("رقم الزبون")).toHaveValue("0925550000");
+    expect(screen.getByLabelText("اسم الزبون")).toHaveValue("سعاد");
+    expect(screen.queryByTestId("customer-suggest")).toBeNull();
+    fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "09444" } });
+    const box2 = await screen.findByTestId("customer-suggest");
+    expect(box2).toHaveTextContent("خالد");
+    expect(box2).not.toHaveTextContent("سعاد");
+  });
+
   it("takes the loyalty discount from the customer's card and shows the whole Amarsoft invoice after saving", async () => {
     const { container } = page();
     await onePiece(container);
@@ -291,7 +326,9 @@ describe("PhoneSale — what to type in Amarsoft", () => {
     const { container } = page();
     await onePiece(container);
     fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0944440000" } });
-    expect(await screen.findByText(/ما عندهش بطاقة ولاء، فما فيش خصم/)).toBeInTheDocument();
+    expect(await screen.findByText(/الزبون هذا ما عندهش بطاقة ولاء/)).toBeInTheDocument();
+    // يقدر يطلّعهاله من هنا، لكن مش إجباري: الفاتورة تتحفظ بلاها (تحت).
+    expect(screen.getByRole("button", { name: /اصنعله بطاقة ولاء توا/ })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "آجل" }));
     price(1, "10000");
     fireEvent.change(screen.getByLabelText(/المقدّم توا/), { target: { value: "12000" } });
