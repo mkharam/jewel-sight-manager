@@ -29,6 +29,23 @@ function AM-ReadBox($a, $b) {
 }
 function AM-Read([double]$dx1, [double]$dy1, [double]$dx2, [double]$dy2) { AM-ReadBox (AM-P $dx1 $dy1) (AM-P $dx2 $dy2) }
 
+# Amarsoft shows every amount with 3 decimals («250.000»). OCR sometimes drops the dot or reads it as a comma
+# («250000», «250,000»; the net as «24,750000»), and SC-Num then reads 250 thousand. 13 Dec, sale cb5a9b23: the
+# discount 250 was read as 250000 and the invoice stopped at the final check, right before saving. When the expected
+# amount is known, also try «all the digits ÷ 1000» (the last 3 digits are the decimals). A really wrong amount still
+# differs: 250000 on screen is «250,000.000» → 250000 either way.
+function AM-NumAs([string]$t, [decimal]$want) {
+  $v = SC-Num $t
+  if ($null -ne $v -and [Math]::Abs($v - $want) -lt 1) { return $v }
+  $c = $t -replace '[Oo]', '0' -replace '[lI|]', '1' -replace '\s*([.,])\s*', '$1'
+  $m = [regex]::Match($c, '\d[\d.,]*\d')
+  if ($m.Success) {
+    $d = $m.Value -replace '\D', ''
+    if ($d.Length -ge 4 -and $d.Length -le 16) { $a = [decimal]$d / 1000; if ([Math]::Abs($a - $want) -lt 1) { return $a } }
+  }
+  return $v
+}
+
 # The grid header «VAT %»: OCR reads it as «VAT» or, often in browse mode, «VAT%» in one word. (The item dialog's
 # «VAT Apply On» is skipped.) Topmost one wins.
 function AM-AnchorWord($lines) {
@@ -446,7 +463,7 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
     SC-TypeDigits ('{0:0.###}' -f [decimal]$it.price_ld); SC-Keys '{ENTER}' 1200
     $tip = if (AM-ScreenHas 'Rate should') { 'Rate should be more than ...' } else { '' }
     if ($tip -match 'Rate should') { AM-Fail 'FLOOR' "سعر القطعة $($it.tag) تحت الحد الأدنى في أمارسوفت ($tip)" }
-    $tot = $null; for ($k = 0; $k -lt 6; $k++) { Start-Sleep -Milliseconds 500; $tot = SC-Num ((AM-DRead -317 28 -237 44) -split '\|' | Select-Object -First 1); if ($null -ne $tot -and [Math]::Abs($tot - [decimal]$it.price_ld) -lt 1) { break } }
+    $tot = $null; for ($k = 0; $k -lt 6; $k++) { Start-Sleep -Milliseconds 500; $tot = AM-NumAs ((AM-DRead -317 28 -237 44) -split '\|' | Select-Object -First 1) ([decimal]$it.price_ld); if ($null -ne $tot -and [Math]::Abs($tot - [decimal]$it.price_ld) -lt 1) { break } }
     if ($null -eq $tot -or [Math]::Abs($tot - [decimal]$it.price_ld) -ge 1) { AM-Fail 'LINE_TOTAL' "مبلغ القطعة $($it.tag) في أمارسوفت ($tot) مش $($it.price_ld)" }
     AM-Log "line $n ok tag=$($it.tag) price=$($it.price_ld)"
     $codeBefore = (AM-DRead 245 -9 345 9) -replace '\D', ''
@@ -480,14 +497,14 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
     }
   }
   if (-not $closed) { AM-Fail 'ITEM_DIALOG_OPEN' 'شاشة «تفاصيل الصنف» ما تسكّرتش بعد القطع' }
-  $grid = SC-Num ((AM-Read -230 85 -90 115) -split '\|' | Select-Object -First 1)
+  $grid = AM-NumAs ((AM-Read -230 85 -90 115) -split '\|' | Select-Object -First 1) $want
   AM-Log "grid total=$grid expected=$want"
   if ($null -eq $grid -or [Math]::Abs($grid - $want) -ge 1) { AM-Fail 'GRID_TOTAL' "مجموع القطع في أمارسوفت ($grid) مش $want" }
 
   AM-Steady 'items'
   } else {
     # resuming after the pieces: they must still be there, same total
-    $grid = SC-Num ((AM-Read -230 85 -90 115) -split '\|' | Select-Object -First 1)
+    $grid = AM-NumAs ((AM-Read -230 85 -90 115) -split '\|' | Select-Object -First 1) $want
     AM-Log "resume after items: grid total=$grid expected=$want"
     if ($null -eq $grid -or [Math]::Abs($grid - $want) -ge 1) { AM-Fail 'GRID_TOTAL' "مجموع القطع في أمارسوفت ($grid) مش $want — تبدّل وأنا موقوف" }
   }
@@ -498,7 +515,7 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
   for ($k = 0; $k -lt 3; $k++) {
     AM-Click -149 153; Start-Sleep -Milliseconds 400; AM-Click -149 153 3
     SC-TypeDigits ('{0:0.###}' -f $disc); SC-Keys '{TAB}' 1200
-    $d = SC-Num (AM-Read -200 145 -110 162)
+    $d = AM-NumAs (AM-Read -200 145 -110 162) $disc
     if ($null -ne $d -and [Math]::Abs($d - $disc) -lt 1) { break }
     AM-Log "discount not shown yet ($d)"
   }
@@ -536,7 +553,7 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
     SC-TypeDigits ('{0:0.###}' -f $amt); SC-Keys '{TAB}' 1300
     if (AM-AccountListOpen) { AM-Fail 'PAYMENT' "انفتحت قائمة الحسابات وأنا نكتب مبلغ سطر $($i+1)" }
     $cur = ((AM-Read 505 ($dy - 8) 545 ($dy + 8)) -replace '[^A-Za-z]', '').ToUpper()
-    $a = SC-Num (AM-Read 425 ($dy - 8) 505 ($dy + 8))
+    $a = AM-NumAs (AM-Read 425 ($dy - 8) 505 ($dy + 8)) $amt
     AM-Log "payment row $($i+1): want $acc $amt, screen '$cur' $a"
     if ($cur -ne $acc -or $null -eq $a -or [Math]::Abs($a - $amt) -ge 1) { AM-Fail 'PAYMENT' "سطر الدفع $($i+1) ما انضبطش (المطلوب $acc $amt، على الشاشة '$cur' $a)" }
     if (AM-ScreenHas 'Alert') { AM-Fail 'ALERT' 'طلع تنبيه من أمارسوفت وأنا نكتب الدفع' }
@@ -550,19 +567,19 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
   if (((AM-Read 470 -86 552 -64) -replace '\D', '') -ne $qayd) { $problems += 'رقم الفاتورة تبدّل' }
   if (((AM-Read 362 -67 400 -49) -replace '\D', '') -ne $sale.sman) { $problems += 'البياع مش مضبوط' }
   if ($phone -and -not (((AM-Read 255 -100 390 -84) -replace '\D', '') -like "*$($phone.Substring($phone.Length - 7))*")) { $problems += 'رقم الزبون مش مضبوط' }
-  $grid = SC-Num ((AM-Read -230 85 -90 115) -split '\|' | Select-Object -First 1)
+  $grid = AM-NumAs ((AM-Read -230 85 -90 115) -split '\|' | Select-Object -First 1) $want
   if ($null -eq $grid -or [Math]::Abs($grid - $want) -ge 1) { $problems += "مجموع القطع $grid مش $want" }
-  $d = SC-Num (AM-Read -200 145 -110 162); if ($null -eq $d -or [Math]::Abs($d - $disc) -ge 1) { $problems += "الخصم $d مش $disc" }
-  $net = SC-Num (AM-Read -200 182 -110 200)
+  $d = AM-NumAs (AM-Read -200 145 -110 162) $disc; if ($null -eq $d -or [Math]::Abs($d - $disc) -ge 1) { $problems += "الخصم $d مش $disc" }
+  $net = AM-NumAs (AM-Read -200 182 -110 200) ([decimal]$sale.net_ld)
   if ($null -eq $net -or [Math]::Abs($net - [decimal]$sale.net_ld) -ge 1) { $problems += "الصافي $net مش $($sale.net_ld)" }
   for ($i = 0; $i -lt 5; $i++) {
     $dy = 118 + 17.5 * $i
-    $cur = (AM-Read 505 ($dy - 8) 545 ($dy + 8)) -replace '[^A-Za-z]', ''; $a = SC-Num (AM-Read 425 ($dy - 8) 505 ($dy + 8))
+    $cur = (AM-Read 505 ($dy - 8) 545 ($dy + 8)) -replace '[^A-Za-z]', ''; $a = AM-NumAs (AM-Read 425 ($dy - 8) 505 ($dy + 8)) $(if ($i -lt $pays.Count) { [decimal]$pays[$i].amount_ld } else { 0 })
     if ($i -lt $pays.Count) {
       if ($cur.ToUpper() -ne ([string]$pays[$i].account).ToUpper() -or $null -eq $a -or [Math]::Abs($a - [decimal]$pays[$i].amount_ld) -ge 1) { $problems += "سطر الدفع $($i+1): '$cur' $a" }
     } elseif ($a -and $a -ge 1) { $problems += "سطر دفع زايد $($i+1): '$cur' $a" }
   }
-  $baqi = SC-Num (AM-Read 425 198 505 215)
+  $baqi = AM-NumAs (AM-Read 425 198 505 215) 0
   if ($null -eq $baqi -or [Math]::Abs($baqi) -ge 1) { $problems += "الباقي $baqi مش صفر" }
   if (AM-ScreenHas 'Alert|Rate should|No Stock') { $problems += 'فيه تنبيه مفتوح' }
   AM-Log ("final check: " + $(if ($problems.Count) { $problems -join ' ; ' } else { 'all ok' }))
