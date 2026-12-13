@@ -77,11 +77,13 @@ function useBranches() {
   });
 }
 
-/** مخزون الفرع في أمارسوفت (حوالي 2000 قطعة) — يتجاب مرة، والاقتراحات تتفلتر في التلفون مع كل رقم. */
+/** مخزون الفرع في أمارسوفت (حوالي 2000 قطعة) — الاقتراحات تتفلتر في التلفون مع كل رقم. يتجدد وحده كل دقيقتين
+ *  والصفحة مفتوحة (وكل ما ترجعلها): فاتورة تلغت في أمارسوفت ترجّع قطعتها للاقتراحات بعد المزامنة. */
 function useBranchStock(code: string) {
   return useQuery({
     queryKey: ["phone-sale-stock", code],
-    staleTime: 5 * 60_000,
+    staleTime: 60_000,
+    refetchInterval: 2 * 60_000,
     queryFn: async () => {
       const { data, error } = await sb.rpc("phone_sale_stock", { p_branch: code });
       if (error) throw error;
@@ -253,6 +255,8 @@ function NewSale({ code }: { code: string }) {
       const { data } = await sb.rpc("amarsoft_lookup_tag", { p_code: tag });
       const row = ((data ?? [])[0] ?? null) as { found: boolean; in_stock: boolean; branch_code: string | null; type_name: string | null; karat: string | null; grams: number | null } | null;
       if (row) patch(key, { info: { found: row.found, in_stock: row.in_stock, stock_branch: row.branch_code, type_name: row.type_name, karat: row.karat, grams: row.grams } });
+      // in this branch's stock but missing from the list on the phone (came back after a cancelled invoice): refresh it
+      if (row?.in_stock && row.branch_code === code) qc.invalidateQueries({ queryKey: ["phone-sale-stock", code] });
     }
     return true;
   };
