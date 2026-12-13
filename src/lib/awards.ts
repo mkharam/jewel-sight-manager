@@ -44,6 +44,7 @@
 //  * الفلوس: ميزانية وحدة تتقسم على الجوايز بنسب (تتبدّل)؛ جايزة الفرع تتقسم بالتساوي على فريقه (البياعين بس).
 //  * «برا الجوايز» (المحاسب، العمال، ولا مشرف مريض زي غازي في ديسمبر 2026): من برا الميزانية وما يدخلوش في تقسيم
 //    الفرع — extrasPay تحت. لو عنده حساب بيع (sman) بيعه يقعد للفرع، لكن هو برا الجوايز الشخصية.
+//    المشرف المريض (manager): لو اللي مكانه ربح «أحسن مشرف» بأرقام فرعه، ياخذ نفس مبلغه من برا الميزانية.
 
 export type AwardBranch = {
   code: string; name: string; grams: number; prevGrams: number; invoices: number;
@@ -551,7 +552,7 @@ export function computeAwards(branches: AwardBranch[], people: AwardPerson[], op
   const mtotal = S.managerTotal;
   const [bm, bm2] = best(mgrs, mtotal, (p) => teamRec(p) ?? 0);
   out.push({
-    key: "manager", title: "أحسن مشرف", icon: "👔", winner: bm?.name ?? null, branch: bm ? bName(bm.code) : null, members: bm ? [bm.name] : [],
+    key: "manager", title: "أحسن مشرف", icon: "👔", winner: bm?.name ?? null, branch: bm ? bName(bm.code) : null, members: bm ? [bm.name] : [], code: bm?.code ?? null,
     runnerUp: bm2 ? `${bm2.name} (${ptsTxt(mtotal(bm2))})` : null,
     close: nearOf(mgrs, mtotal, bm, (p) => teamRec(p) ?? 0).map((p) => ({ name: p.name, branch: bName(p.code), award: "أحسن مشرف",
       note: `${ptsTxt(mtotal(p))} والفايز ${ptsTxt(bm ? mtotal(bm) : 0)}${bm && mtotal(p) === mtotal(bm) ? " (تعادل — فريق الفايز يسجّل الزباين أكثر)" : ""}` })),
@@ -681,6 +682,8 @@ export type AwardExtra = {
   id: string; name: string; code: string; mode: "branch_win" | "fixed"; amount: number | null;
   /** حسابه في أمارسوفت لو يبيع (غازي وهو مريض): بيعه يقعد للفرع، لكن برا تقسيم الفرع وبرا جوايز الموظفين والمشرفين. */
   sman?: string | null;
+  /** مشرف الفرع المريض (غازي): ياخذ برضو من «أحسن مشرف» لو اللي مكانه ربحها بأرقام فرعه — نفس مبلغ الفايز، من برا الميزانية. */
+  manager?: boolean;
 };
 /** البياعين اللي «برا الجوايز» («فرع|حساب») — يطلعوا من الفريق ومن الجوايز الشخصية. */
 export const extraSellerIds = (extras: AwardExtra[] | undefined) =>
@@ -690,8 +693,8 @@ export function extrasPay(extras: AwardExtra[], money: { key: AwardKey; title: s
   return extras.map((x) => {
     const from = x.mode === "fixed"
       ? (x.amount ? [{ key: null as AwardKey | null, title: "ثابت كل شهر", amount: Math.round(x.amount) }] : [])
-      : money.filter((a) => BRANCH_AWARD_KEYS.includes(a.key) && a.amount > 0 && a.code === x.code)
-        .map((a) => ({ key: a.key as AwardKey | null, title: a.title, amount: Math.round(x.amount ?? a.each) }));
+      : money.filter((a) => (BRANCH_AWARD_KEYS.includes(a.key) || (x.manager && a.key === "manager")) && a.amount > 0 && a.code === x.code)
+        .map((a) => ({ key: a.key as AwardKey | null, title: a.title, amount: Math.round(a.key === "manager" ? a.each : x.amount ?? a.each) }));
     return { ...x, from, total: from.reduce((s, f) => s + f.amount, 0) };
   });
 }

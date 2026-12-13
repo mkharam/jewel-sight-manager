@@ -226,6 +226,15 @@ describe("برا الجوايز (المحاسب والعمال)", () => {
     expect([...ids]).toEqual(["02|01"]);
     expect(extraSellerIds(undefined).size).toBe(0);
   });
+  it("المشرف المريض (manager) ياخذ نفس مبلغ «أحسن مشرف» لو اللي مكانه في فرعه ربحها — واللي مش مشرف لا", () => {
+    const mg = money.find((a) => a.key === "manager")!;
+    expect(mg.code).toBeTruthy();
+    const [sick, acc] = extrasPay([{ ...X("مشرف مريض", mg.code!, "branch_win", 500), manager: true }, X("محاسب", mg.code!, "branch_win", 500)], money);
+    expect(sick.from.find((f) => f.key === "manager")?.amount).toBe(mg.each);
+    expect(acc.from.some((f) => f.key === "manager")).toBe(false);
+    const other = extrasPay([{ ...X("مشرف فرع ثاني", mg.code === "01" ? "02" : "01", "branch_win", null), manager: true }], money)[0];
+    expect(other.from.some((f) => f.key === "manager")).toBe(false);
+  });
   it("ما يدخلوش في تقسيم الفرع: بياعين الحي 3 والنصيب 1,000 كما هو", () => {
     const br = money.find((a) => a.key === "branch")!;
     expect(br.code).toBe("01");
