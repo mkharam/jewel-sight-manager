@@ -222,7 +222,9 @@ export default function AppLayout() {
 
   const signOut = async () => {
     setIconBadge(0);
-    await supabase.auth.signOut();
+    // «local»: يطلع من الجهاز هذا بس. الافتراضي (global) يطلّع نفس الحساب من كل الأجهزة — 13 ديسمبر: أحمد طلع من
+    // تلفون، والتلفون الثاني بنفس الحساب قعد يفتح الصفحات بلا دخول (لا مخزون ولا ولاء) لين عاود دخل.
+    await supabase.auth.signOut({ scope: "local" });
     // بدون هذا تبقى نتائج الحساب السابق في كاش react-query، فيفتح الموظف التطبيق على
     // جهاز استعمله المدير فيرى للحظة بياناته هو (القطع، المحادثة، العدّادات).
     qc.clear();
