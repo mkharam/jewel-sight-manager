@@ -8,6 +8,9 @@
 param([switch]$NoAuto)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+# Its own taskbar button (not grouped under PowerShell's icon), before any window: minimized, it's easy to find.
+if (-not ('AT.App' -as [type])) { Add-Type -Namespace AT -Name App -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);' }
+try { [void][AT.App]::SetCurrentProcessExplicitAppUserModelID('Makhrram.AmarsoftTyper') } catch {}
 . (Join-Path $PSScriptRoot 'auth.ps1')
 . (Join-Path $PSScriptRoot 'amarsoft.ps1')
 $ErrorActionPreference = 'Continue'
@@ -60,7 +63,20 @@ $script:lastInputBefore = 0
 $form = New-Object Windows.Forms.Form
 $form.Text = 'كاتب الفواتير'
 $form.RightToLeft = 'Yes'; $form.RightToLeftLayout = $true
-$form.TopMost = $true; $form.FormBorderStyle = 'FixedToolWindow'
+# Minimize button + taskbar (owner, 13 Dec). Left minimized, it stays minimized after a sale that went fine
+# (saved and printed); it opens by itself only when someone is needed (stopped, print failed, invoice to review).
+$form.TopMost = $true; $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false; $form.MinimizeBox = $true
+$script:keepMin = $false
+# icon: a gold circle with «ف» (فواتير), on the window and its taskbar button
+try {
+  $ib = New-Object Drawing.Bitmap 64, 64; $ig = [Drawing.Graphics]::FromImage($ib); $ig.SmoothingMode = 'AntiAlias'; $ig.TextRenderingHint = 'AntiAliasGridFit'
+  $ig.FillEllipse((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(184, 134, 11))), 1, 1, 62, 62)
+  $sf = New-Object Drawing.StringFormat; $sf.Alignment = 'Center'; $sf.LineAlignment = 'Center'
+  $ig.DrawString('ف', (New-Object Drawing.Font('Segoe UI', 30, [Drawing.FontStyle]::Bold)), [Drawing.Brushes]::White, (New-Object Drawing.RectangleF 0, -2, 64, 64), $sf); $ig.Dispose()
+  $form.Icon = [Drawing.Icon]::FromHandle($ib.GetHicon())
+} catch {}
+# after a sale: back to normal, unless the employee had it minimized and all went fine
+function Show-Window([bool]$fine) { if (-not ($fine -and $script:keepMin)) { $form.WindowState = 'Normal' } }
 $form.Font = New-Object Drawing.Font('Segoe UI', 11)
 $form.Size = New-Object Drawing.Size(470, 352)
 $wa = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
@@ -223,6 +239,7 @@ function Type-Sale($sale, [bool]$save, $resume = $null) {
     $sale | Add-Member -NotePropertyName sman -NotePropertyValue $code -Force
   }
   $script:busy = $true; $script:typing = $true; $script:AM_PauseAsked = $false; $script:note = $null
+  $script:keepMin = ($form.WindowState -eq 'Minimized')
   $form.WindowState = 'Minimized'; Show-StopBar; [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 400
   try {
     $amMode = if ($save) { 'save' } else { 'type' }
@@ -234,7 +251,7 @@ function Type-Sale($sale, [bool]$save, $resume = $null) {
     if ($r.state -eq 'by_hand') {
       Report $sale 'saved' $null $r.invoice_no
       AM-Log "sale $($sale.id): invoice $($r.invoice_no) was saved by hand"
-      $form.WindowState = 'Normal'; Show-Note "الفاتورة $($r.invoice_no) انحفظت بيدكم — اطبعوها لو ما انطبعتش" 'DarkGreen'
+      Show-Window $true; Show-Note "الفاتورة $($r.invoice_no) انحفظت بيدكم — اطبعوها لو ما انطبعتش" 'DarkGreen'
       return $true
     }
     if ($r.state -eq 'gone') {
@@ -247,7 +264,7 @@ function Type-Sale($sale, [bool]$save, $resume = $null) {
       Report $sale 'saved' $null $r.invoice_no
       AM-Log "SAVED sale $($sale.id) as invoice $($r.invoice_no)"
       $done = Print-Saved $r.invoice_no
-      $form.WindowState = 'Normal'; Show-Note $done[0] $done[1]
+      Show-Window ($done[1] -eq 'DarkGreen'); Show-Note $done[0] $done[1]
     } else {
       try { [void](Set-ATTyped $sale.id) } catch {}
       AM-Log "TYPED sale $($sale.id) (waiting for the employee to save)"
@@ -318,7 +335,7 @@ function Finish-Saving($r) {
     AM-Log "SAVED sale $($r.sale_id) as invoice $($r.qayd) (seen after resume)"
     $form.WindowState = 'Minimized'
     $done = Print-Saved $r.qayd
-    $form.WindowState = 'Normal'; Show-Note $done[0] $done[1]
+    $script:keepMin = $false; Show-Window $true; Show-Note $done[0] $done[1]
   } catch {
     $m = $_.Exception.Message; AM-Log "finish after save failed: $m"; $form.WindowState = 'Normal'
     $script:paused = $true; Update-PauseButton   # resume.json stays: «كمّل» tries again
