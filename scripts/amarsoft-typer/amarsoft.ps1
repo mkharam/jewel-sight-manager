@@ -82,19 +82,26 @@ function AM-ClickYes {
   }
   return $false
 }
-# The invoice window must not move while we type (someone touching the PC, the window being resized):
-# re-find the anchor and stop if it moved.
+# Re-find the anchor between steps. Someone touching the mouse must not stop the typer (the owner's rule: only «وقّف»
+# stops it), so: look near the old place first (small region, big zoom: the narrow «VAT %» header is often missed on
+# the whole screen), then the whole screen, for ~10 s. If the invoice window moved, follow it: every position is
+# relative to the anchor, and the final check reads everything back before saving.
 function AM-Steady([string]$step) {
   $old = $script:AM_C; $now = $null
-  # OCR can miss «VAT» once: try two scales, twice, before saying the screen is gone.
-  foreach ($try in 1, 2) { foreach ($sc in 1.5, 2.0) {
-    if ($now) { continue }
-    $best = $null
-    foreach ($l in (SC-Ocr 0 0 1920 1080 $sc)) { if ($l.Text -match 'Apply') { continue }; foreach ($w in $l.Words) { if ($w.Text -eq 'VAT' -and (-not $best -or $w.Y -lt $best.Y)) { $best = $w } } }
-    if ($best) { $now = @([double]($best.X + 17 * $script:AM_K), [double]($best.Y + 3.5 * $script:AM_K)) }
-  }; if (-not $now) { Start-Sleep -Milliseconds 600 } }
+  $find = { param($x, $y, $w, $h, $sc) $best = $null
+    foreach ($l in (SC-Ocr $x $y $w $h $sc)) { if ($l.Text -match 'Apply') { continue }; foreach ($wd in $l.Words) { if ($wd.Text -match '^VAT%?$' -and (-not $best -or $wd.Y -lt $best.Y)) { $best = $wd } } }
+    if ($best) { @([double]($best.X + 17 * $script:AM_K), [double]($best.Y + 3.5 * $script:AM_K)) } }
+  for ($try = 0; $try -lt 4 -and -not $now; $try++) {
+    if ($try) { Start-Sleep -Milliseconds 800; try { SC-Guard } catch {} }
+    $rx = [int][Math]::Max(0, $old[0] - 160); $ry = [int][Math]::Max(0, $old[1] - 60)
+    foreach ($sc in 3.0, 2.5) { if (-not $now) { $now = & $find $rx $ry 320 120 $sc } }
+    foreach ($sc in 1.5, 2.0) { if (-not $now) { $now = & $find 0 0 1920 1080 $sc } }
+  }
   if (-not $now) { AM-Fail 'SCREEN_GONE' "شاشة الفاتورة اختفت ($step)" }
-  if ([Math]::Abs($now[0] - $old[0]) -gt 6 -or [Math]::Abs($now[1] - $old[1]) -gt 6) { AM-Fail 'MOVED' "نافذة الفاتورة تحركت وأنا نكتب ($step) — وقفت" }
+  if ([Math]::Abs($now[0] - $old[0]) -gt 6 -or [Math]::Abs($now[1] - $old[1]) -gt 6) {
+    AM-Log "invoice window moved at $step ($([int]$old[0]),$([int]$old[1]) -> $([int]$now[0]),$([int]$now[1])): following it"
+    $script:AM_C = $now
+  }
 }
 # The accounts list (payments): its code column shows BANK / C / CASH / SELL.
 function AM-AccountListOpen {

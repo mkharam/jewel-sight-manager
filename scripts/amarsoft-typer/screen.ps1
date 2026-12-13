@@ -129,11 +129,33 @@ function SC-Num([string]$t) {
   return [decimal]$v
 }
 
+if (-not ('ATRdp' -as [type])) {
+Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class ATRdp {
+  delegate bool P(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(P cb, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  // the session windows themselves (class TscShellContainerClass) whose title has the server and :3389
+  public static IntPtr[] Find(string server) {
+    var r = new List<IntPtr>();
+    EnumWindows((h, l) => { var c = new StringBuilder(100); GetClassName(h, c, 100); if (c.ToString() != "TscShellContainerClass") return true;
+      var t = new StringBuilder(300); GetWindowText(h, t, 300); string s = t.ToString();
+      if (s.IndexOf(server, StringComparison.OrdinalIgnoreCase) >= 0 && s.Contains(":3389")) r.Add(h); return true; }, IntPtr.Zero);
+    return r.ToArray();
+  }
+}
+'@
+}
 function SC-RdpWindow {
   # Only an already-connected session window (title has the server). Never starts or connects Remote Desktop itself.
-  $w = @(Get-Process mstsc -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like '*makhrram*:3389*' })
+  # Found by its window class, not Process.MainWindowHandle: in full screen, the mouse at the top shows Remote Desktop's
+  # bar and MainWindowHandle could point at that → the typer thought Remote Desktop was closed.
+  $w = @([ATRdp]::Find('makhrram'))
   if ($w.Count -gt 1) { throw 'AMFAIL|RDP_TWO|فيه أكثر من نافذة Remote Desktop مفتوحة — خلي وحدة بس' }
-  $w | Select-Object -First 1
+  if (-not $w.Count) { return $null }
+  [pscustomobject]@{ MainWindowHandle = $w[0] }
 }
 function SC-IsFullScreen($p) { $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; [ATWin]::CoversScreen($p.MainWindowHandle, $b.Width, $b.Height) }
 function SC-FocusRdp {
@@ -153,18 +175,33 @@ function SC-FocusRdp {
   return ([ATWin]::GetForegroundWindow() -eq $h)
 }
 
-# SAFETY: every click/key goes only to Remote Desktop. If another window took focus, try once to bring RDP back; else stop.
+# SAFETY: every click/key goes only to Remote Desktop, full screen. Someone touching the mouse or clicking another
+# window must not stop the typer (owner's rule: only «وقّف» stops it): bring Remote Desktop back, full screen,
+# for up to ~8 s, and stop only if that keeps failing.
 function SC-Guard {
-  $p = SC-RdpWindow; if (-not $p) { throw 'AMFAIL|RDP_MISSING|نافذة Remote Desktop مسكرة' }
-  if ([ATWin]::GetForegroundWindow() -eq $p.MainWindowHandle) { return }
-  [void][ATWin2]::Front($p.MainWindowHandle); Start-Sleep -Milliseconds 400
-  if ([ATWin]::GetForegroundWindow() -ne $p.MainWindowHandle) { throw 'AMFAIL|FOCUS_LOST|نافذة ثانية خذت الكيبورد — وقفت باش ما نكتبش في مكان غلط' }
-  if (-not (SC-IsFullScreen $p)) { throw 'AMFAIL|NOT_FULLSCREEN|Remote Desktop طلع من الشاشة الكاملة وأنا نكتب — وقفت' }
+  $why = $null
+  for ($t = 0; $t -lt 8; $t++) {
+    if ($t) { Start-Sleep -Milliseconds 1000 }
+    $p = SC-RdpWindow; if (-not $p) { $why = 'AMFAIL|RDP_MISSING|نافذة Remote Desktop مسكرة'; continue }
+    $h = $p.MainWindowHandle
+    if ([ATWin]::IsIconic($h)) { [void][ATWin]::ShowWindow($h, 9); Start-Sleep -Milliseconds 600 }
+    if ([ATWin]::GetForegroundWindow() -ne $h) { [void][ATWin2]::Front($h); Start-Sleep -Milliseconds 400 }
+    if ([ATWin]::GetForegroundWindow() -ne $h) { $why = 'AMFAIL|FOCUS_LOST|نافذة ثانية خذت الكيبورد — وقفت باش ما نكتبش في مكان غلط'; continue }
+    if (-not (SC-IsFullScreen $p)) { [ATWin2]::Maximize($h); Start-Sleep -Milliseconds 2000
+      if (-not (SC-IsFullScreen $p)) { $why = 'AMFAIL|NOT_FULLSCREEN|Remote Desktop طلع من الشاشة الكاملة وأنا نكتب — وقفت'; continue } }
+    return
+  }
+  throw $why
 }
 function SC-Click([double]$x, [double]$y, [int]$times = 1) {
   SC-Guard
-  # Another window on top of that spot (e.g. a floating chat window) would get the click: stop instead.
-  $root = [ATWin]::RootAt([int]$x, [int]$y); $rdp = (SC-RdpWindow).MainWindowHandle
+  # Another window on top of that spot (e.g. a floating chat window, a toast) would get the click: bring Remote Desktop
+  # back a few times, then stop instead of clicking it.
+  for ($t = 0; $t -lt 4; $t++) {
+    $root = [ATWin]::RootAt([int]$x, [int]$y); $rdp = (SC-RdpWindow).MainWindowHandle
+    if ($root -eq $rdp) { break }
+    Start-Sleep -Milliseconds 800; SC-Guard
+  }
   if ($root -ne $rdp) { [uint32]$cpid = 0; [void][ATWin]::GetWindowThreadProcessId($root, [ref]$cpid)
     $pn = (Get-Process -Id $cpid -ErrorAction SilentlyContinue).ProcessName
     throw "AMFAIL|COVERED|نافذة ثانية ($pn) مغطية أمارسوفت — بعّدها ولا صغّرها" }
