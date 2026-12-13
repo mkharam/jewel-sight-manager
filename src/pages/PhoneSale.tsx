@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import TagScanDialog from "@/components/TagScanDialog";
 import SystemDownPanel from "@/components/SystemDownPanel";
+import TyperDevices from "@/components/TyperDevices";
 import { useAuth, isLead } from "@/hooks/useAuth";
 import { sb, addDays, branchLabel, formatLD, formatTripoli, tripoliToday } from "@/lib/amarsoft";
 import { compressImage } from "@/lib/image-compress";
@@ -107,6 +108,7 @@ export default function PhoneSale() {
         </p>
       </div>
       <SystemDownPanel />
+      {roles.includes("admin") && <TyperDevices />}
       {lead && branches.data && (
         <div className="flex flex-wrap gap-1.5">
           {branches.data.map((b) => (

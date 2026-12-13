@@ -9,7 +9,6 @@ param([switch]$NoAuto)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 . (Join-Path $PSScriptRoot 'auth.ps1')
-. (Join-Path $PSScriptRoot 'login.ps1')
 . (Join-Path $PSScriptRoot 'amarsoft.ps1')
 $ErrorActionPreference = 'Continue'
 
@@ -62,9 +61,10 @@ $bar = New-Object Windows.Forms.FlowLayoutPanel
 $bar.Dock = 'Bottom'; $bar.Height = 44; $bar.FlowDirection = 'RightToLeft'
 $btnType = New-Object Windows.Forms.Button; $btnType.Text = 'اكتب في أمارسوفت'; $btnType.AutoSize = $true
 $btnUndo = New-Object Windows.Forms.Button; $btnUndo.Text = 'رجّعها'; $btnUndo.AutoSize = $true
-$btnPause = New-Object Windows.Forms.Button; $btnPause.AutoSize = $true
-$btnLogin = New-Object Windows.Forms.Button; $btnLogin.Text = 'دخول'; $btnLogin.AutoSize = $true
-$bar.Controls.AddRange(@($btnType, $btnUndo, $btnPause, $btnLogin))
+$btnPause = New-Object Windows.Forms.Button; $btnPause.AutoSize = $true; $btnPause.MinimumSize = '110,34'
+# simple for the shop: in the automatic modes only «وقّف / كمّل»; the hand buttons are for review mode
+$btnType.Visible = ($mode -eq 'review'); $btnUndo.Visible = ($mode -eq 'review')
+$bar.Controls.AddRange(@($btnPause, $btnType, $btnUndo))
 $form.Controls.Add($bar)
 $list.BringToFront()   # the Fill control must dock last, or the status line covers the list's header and first row
 
@@ -101,10 +101,22 @@ function Refresh-Feed {
     }
   } catch {
     $msg = $_.Exception.Message
-    if ($msg -like 'NOT_SIGNED_IN*') { Set-Status 'لازم تدخل بحساب التطبيق — اضغط «دخول»' 'DarkRed' }
+    if ($msg -like 'NOT_PAIRED*') { $script:feed = $null; $list.Items.Clear(); Start-Pairing }
     else { Set-Status "ما قدرتش نجيب البيعات: $msg" 'DarkRed' }
   }
 }
+
+# ---------------- new PC: no sign-in, the owner approves a code in the app ----------------
+$pairTick = New-Object Windows.Forms.Timer; $pairTick.Interval = 4000
+function Start-Pairing { if (-not $pairTick.Enabled) { $pairTick.Start(); Step-Pairing } }
+function Step-Pairing {
+  try {
+    $r = Step-ATPairing
+    if ($r.state -eq 'paired') { $pairTick.Stop(); AM-Log 'this PC was approved in the app'; Set-Status 'تمام — الكمبيوتر هذا توا يكتب الفواتير' 'DarkGreen'; Refresh-Feed; return }
+    Set-Status "كمبيوتر جديد: افتح التطبيق ← «بيع من التلفون» ووافق على الكود  $($r.code)" 'DarkBlue'
+  } catch { Set-Status "ما قدرتش نوصل للتطبيق (الإنترنت؟): $($_.Exception.Message)" 'DarkRed' }
+}
+$pairTick.Add_Tick({ Step-Pairing })
 
 function Report($sale, [string]$state, [string]$message, [string]$invoiceNo) {
   try { [void](Invoke-ATRpc 'phone_sale_typer_result' @{ p_id = $sale.id; p_state = $state; p_message = $message; p_invoice_no = $invoiceNo }) }
@@ -200,7 +212,6 @@ $btnUndo.Add_Click({
   try { [void](Undo-ATTyped $sel.Tag.id); Refresh-Feed } catch { Set-Status $_.Exception.Message 'DarkRed' }
 })
 $btnPause.Add_Click({ $script:paused = -not $script:paused; Update-PauseButton; Refresh-Feed })
-$btnLogin.Add_Click({ if ($script:busy) { return }; if (Show-ATLogin $form) { Refresh-Feed } })
 
 # ---------------- automatic modes ----------------
 # autotype = types by itself, the employee checks, saves and prints. auto = types and saves by itself.

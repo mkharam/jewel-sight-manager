@@ -1,6 +1,6 @@
 ﻿# install.ps1 - «تركيب كاتب الفواتير» on a shop PC, in one go: pick the branch, copy the files to
-# %LOCALAPPDATA%\AmarsoftTyper, desktop + Windows-startup shortcuts, start the typer. Then the owner presses «دخول».
-# Run it with «تركيب كاتب الفواتير.cmd» (double click). Never copies a sign-in: each PC signs in by itself.
+# %LOCALAPPDATA%\AmarsoftTyper, desktop + Windows-startup shortcuts, start the typer. Then the PC shows a 4-digit code: the owner approves it in the app.
+# Run it with «تركيب كاتب الفواتير.cmd» (double click). No sign-in and no password anywhere: each PC is approved once in the app («بيع من التلفون»).
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $ErrorActionPreference = 'Stop'
 $src = $PSScriptRoot
@@ -64,7 +64,7 @@ try {
   $scr = [Windows.Forms.Screen]::PrimaryScreen.Bounds
   $warn = if ($scr.Width -ne 1920 -or $scr.Height -ne 1080) { "`n`n⚠️ الشاشة $($scr.Width)×$($scr.Height): كاتب الفواتير يخدم على شاشة 1920×1080 بس. بدّلها من إعدادات العرض." } else { '' }
   Show-Msg ("✅ تركّب كاتب الفواتير لفرع $branch $($branches[$branch]).`n`n" +
-    "1. اضغط «دخول» في نافذة كاتب الفواتير (تحت يمين الشاشة) وادخل بحساب التطبيق.`n" +
+    "1. نافذة كاتب الفواتير (تحت يمين الشاشة) تطلّع كود من 4 أرقام: المدير العام يفتح التطبيق ← «بيع من التلفون» ويضغط «وافق».`n" +
     "2. افتح Remote Desktop لأمارسوفت بملء الشاشة، وخلّي «مبيعات المفرق» مفتوحة.$warn")
 } catch {
   Show-Msg "❌ التركيب ما كملش: $($_.Exception.Message)" 'Error'

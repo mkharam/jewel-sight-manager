@@ -9,7 +9,7 @@ with Windows.
 
 **New branch PC:** copy this folder (or the zip «كاتب الفواتير - تركيب.zip») to the PC, double-click `install.cmd`
 (in the zip: «تركيب كاتب الفواتير.cmd»), pick the branch. It copies the files, writes `config.json` (mode `autotype`),
-makes both shortcuts and starts the typer. Then «دخول» with an app account of that branch (or admin). The PC needs a
+makes both shortcuts and starts the typer. No sign-in: the typer shows a 4-digit code and the owner taps «وافق» on it in the\napp («بيع من التلفون», top card, admin only); the PC gets a key for its branch only. The PC needs a
 1920×1080 screen and Remote Desktop to Amarsoft full screen on «مبيعات المفرق». Sellers' sales carry their Amarsoft
 code only when `amarsoft_salesmen.profile_id` links their app account (else the PC asks «مين البياع؟»).
 
@@ -17,10 +17,10 @@ code only when `amarsoft_salesmen.profile_id` links their app account (else the 
 
 | file | what |
 |---|---|
-| `amarsoft-typer.ps1` | the small always-on-top window: pending sales every 20 s, «اكتب في أمارسوفت», «رجّعها», «دخول», «وقّف/كمّل» |
+| `amarsoft-typer.ps1` | the small always-on-top window: pending sales every 20 s; in the automatic modes only «وقّف/كمّل» («اكتب في أمارسوفت», «رجّعها» in review mode) |
 | `amarsoft.ps1` | drives Amarsoft: `AM-TypeSale $sale 'dry' \| 'type' \| 'save'`, `AM-Discard` |
 | `screen.ps1` | screen helpers: OCR (Windows.Media.Ocr, en-US), mouse/keys with safety guards, Arabic clipboard |
-| `auth.ps1`, `login.ps1` | sign-in with the app account, in a normal Arabic window opened by «دخول» (the console can't show Arabic) (the owner types the password himself; only an encrypted refresh token is kept in `session.dat`, DPAPI, this Windows user) |
+| `auth.ps1` | no account: the PC pairs with a 4-digit code the owner approves in the app (`typer_pair_request/poll`, `typer_device_decide`); its device key (sha256 only in the DB, branch-bound) is kept in `device.dat` (DPAPI, this Windows user) and sent as `x-typer-token` |
 | `feed-test.ps1` | prints the pending sales (phones masked) |
 | `dry-run.ps1` | types test sales and DISCARDS them (never saves) — run after any change |
 | `amarsoft-steps.md` | what was learned on the Amarsoft screen |
