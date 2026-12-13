@@ -69,6 +69,10 @@ invoice, customer copy ticked) → list «عرض/طباعة» = PDF, عرض, ط�
 through Remote Desktop Easy Print) → OK → both close. Each window is found first (OCR: the من/إلى pair; «Number of
 copies», OK = its «Number» word + (34, 95) — OCR is English-only, misses OK/Cancel and sometimes «Properties»; the
 Windows window can take 10 s+, so it looks for ~25 s); if one is missing it stops for the employee.
+Printer shortcut (config `print_shortcut`, the installer asks; حي الأندلس = `hey andalus`, A5 black): before OK it
+presses «Properties» (OK + (57, -238)) and picks that «Printing Shortcuts» entry. That HP window (hpPE.exe, WPF) opens
+on the PC itself, not inside Remote Desktop, so it is driven by UI Automation ids (`listPrintingShortcuts`, `OkButton`).
+Tested 2026-12-13 on invoice 1305.
 First full auto run: 2026-12-11, invoice 1302 typed + saved by itself; print finished by hand-script (window was late).
 `auto` (owner's choice since 2026-12-10): types, saves, prints. `autotype`: the employee saves, then it prints.
 Remote Desktop full screen: the typer sends mstsc «maximize» (= full screen), then Ctrl+Alt+Break as a fallback.

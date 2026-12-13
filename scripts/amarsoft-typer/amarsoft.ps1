@@ -171,6 +171,75 @@ function AM-WinPrintDialog {
   }
   return $null
 }
+
+# config print_shortcut (e.g. 'hey andalus' at حي الأندلس): in the Windows «Print» window press «Properties» and pick
+# that «Printing Shortcuts» entry (A5, black) before OK. The printer's «Properties» window (HP: hpPE.exe, WPF) opens on
+# THIS PC, not inside Remote Desktop, so it is driven by UI Automation (names of its controls), not by OCR.
+$script:AM_PrintShortcut = ''
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+if (-not ('ATPrefWin' -as [type])) {
+Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class ATPrefWin {
+  delegate bool P(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(P cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  // visible top-level windows that may be a printer's settings window (HP hpPE.exe, any WPF window, «Properties»)
+  public static IntPtr[] Find() {
+    var r = new List<IntPtr>();
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h)) return true;
+      var t = new StringBuilder(300); GetWindowText(h, t, 300); var c = new StringBuilder(200); GetClassName(h, c, 200);
+      uint pid; GetWindowThreadProcessId(h, out pid); string pn = "";
+      try { pn = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch {}
+      if (pn.StartsWith("hp", StringComparison.OrdinalIgnoreCase) || c.ToString().StartsWith("HwndWrapper") ||
+          t.ToString().Contains("Properties") || t.ToString().Contains("Preferences")) r.Add(h);
+      return true; }, IntPtr.Zero);
+    return r.ToArray();
+  }
+}
+'@
+}
+function AM-PrefWindow {
+  $ae = [Windows.Automation.AutomationElement]
+  $c = New-Object Windows.Automation.PropertyCondition($ae::AutomationIdProperty, 'listPrintingShortcuts')
+  foreach ($h in [ATPrefWin]::Find()) {
+    try { $e = $ae::FromHandle($h); $list = $e.FindFirst('Descendants', $c) } catch { continue }
+    if ($list) { return [pscustomobject]@{ Win = $e; List = $list; Hwnd = $h } }
+  }
+  return $null
+}
+function AM-PrinterShortcut([string]$name) {
+  $ae = [Windows.Automation.AutomationElement]
+  $byId = { param($v) New-Object Windows.Automation.PropertyCondition($ae::AutomationIdProperty, $v) }
+  $p = $null
+  for ($k = 0; $k -lt 20 -and -not $p; $k++) { Start-Sleep -Milliseconds 500; $p = AM-PrefWindow }
+  if (-not $p) { AM-Fail 'PRINT_PROPERTIES' 'ضغطت «Properties» وما طلعتش نافذة إعدادات الطابعة — كمّلها بيدك' }
+  $tab = $p.Win.FindFirst('Descendants', (& $byId 'ShortCutsTab'))
+  if ($tab) { try { $tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 400 } catch {} }
+  $item = $null
+  $isItem = New-Object Windows.Automation.PropertyCondition($ae::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+  $isName = New-Object Windows.Automation.PropertyCondition($ae::NameProperty, $name)
+  foreach ($li in $p.List.FindAll('Children', $isItem)) { if ($li.FindFirst('Descendants', $isName)) { $item = $li; break } }
+  if (-not $item) { AM-Fail 'PRINT_SHORTCUT' "ما لقيتش «$name» في اختصارات الطابعة — اختاره بيدك واضغط OK" }
+  $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+  # the driver «validates» the new settings for a moment: wait until the entry is selected and OK is enabled
+  $ok = $p.Win.FindFirst('Descendants', (& $byId 'OkButton'))
+  if (-not $ok) { AM-Fail 'PRINT_PROPERTIES' 'ما لقيتش زر OK في إعدادات الطابعة — كمّلها بيدك' }
+  for ($k = 0; $k -lt 30; $k++) {
+    Start-Sleep -Milliseconds 300
+    if ($item.GetCurrentPropertyValue([Windows.Automation.SelectionItemPattern]::IsSelectedProperty) -and $ok.Current.IsEnabled) { break }
+  }
+  $paper = $p.Win.FindFirst('Descendants', (& $byId 'txtSCPaperDim'))
+  AM-Log "print: shortcut «$name» chosen (paper $(if ($paper) { $paper.Current.Name }))"
+  $ok.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+  for ($k = 0; $k -lt 30; $k++) { Start-Sleep -Milliseconds 300; if (-not [ATPrefWin]::IsWindowVisible($p.Hwnd)) { return } }
+  AM-Fail 'PRINT_PROPERTIES_OPEN' 'نافذة إعدادات الطابعة مازالت مفتوحة — كمّلها بيدك'
+}
+
 function AM-PrintSaved([string]$no) {
   $dir = Join-Path $env:LOCALAPPDATA 'AmarsoftTyper\print'; New-Item -ItemType Directory -Force $dir | Out-Null
   $shot = { param($tag) $b = SC-Grab 0 0 1920 1080; $b.Save((Join-Path $dir ("{0:yyyyMMdd-HHmmss}-{1}-{2}.png" -f (Get-Date), $no, $tag))); $b.Dispose() }
@@ -189,6 +258,13 @@ function AM-PrintSaved([string]$no) {
   $okAt = $null
   for ($k = 0; $k -lt 16 -and -not $okAt; $k++) { Start-Sleep -Milliseconds 800; $okAt = AM-WinPrintDialog }
   if (-not $okAt) { & $shot 'no-printer'; AM-Fail 'PRINT_DIALOG' "الفاتورة ${no}: ما طلعتش نافذة الطابعة (يمكن فتحت «عرض») — كمّلها بيدك" }
+  if ($script:AM_PrintShortcut) {
+    SC-Click ($okAt.X + 57) ($okAt.Y - 238)   # «Properties», right of the printer name
+    AM-PrinterShortcut $script:AM_PrintShortcut
+    Start-Sleep -Milliseconds 800
+    $okAt = AM-WinPrintDialog
+    if (-not $okAt) { & $shot 'no-printer-2'; AM-Fail 'PRINT_DIALOG' "الفاتورة ${no}: بعد «Properties» ما لقيتش نافذة الطابعة — كمّلها بيدك" }
+  }
   SC-Click $okAt.X $okAt.Y   # OK
   Start-Sleep -Milliseconds 2500
   & $shot 'after'

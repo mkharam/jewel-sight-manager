@@ -12,19 +12,25 @@ function Show-Msg([string]$t, [string]$icon = 'Information') {
 }
 
 # ---- pick the branch (the current one is pre-selected on a re-install) ----
-$cur = $null
-try { $cur = (Get-Content (Join-Path $dst 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json).branch } catch {}
+$cur = $null; $curShortcut = ''
+try { $old = Get-Content (Join-Path $dst 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json; $cur = $old.branch; $curShortcut = [string]$old.print_shortcut } catch {}
 $f = New-Object Windows.Forms.Form
 $f.Text = 'تركيب كاتب الفواتير'; $f.RightToLeft = 'Yes'; $f.RightToLeftLayout = $true; $f.TopMost = $true
 $f.Font = New-Object Drawing.Font('Segoe UI', 12); $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
-$f.StartPosition = 'CenterScreen'; $f.ClientSize = New-Object Drawing.Size(380, 300)
+$f.StartPosition = 'CenterScreen'; $f.ClientSize = New-Object Drawing.Size(380, 340)
 $l = New-Object Windows.Forms.Label; $l.Text = 'الكمبيوتر هذا في أي فرع؟'; $l.Location = '12,12'; $l.Size = '356,30'; $f.Controls.Add($l)
 $lb = New-Object Windows.Forms.ListBox; $lb.Location = '12,48'; $lb.Size = '356,150'
 foreach ($k in $branches.Keys) { [void]$lb.Items.Add("$k  $($branches[$k])") }
 $i = @($branches.Keys).IndexOf([string]$cur); $lb.SelectedIndex = if ($i -ge 0) { $i } else { -1 }
 $f.Controls.Add($lb)
-$ok = New-Object Windows.Forms.Button; $ok.Text = 'ركّب'; $ok.Location = '12,240'; $ok.Size = '120,42'; $ok.DialogResult = 'OK'
-$no = New-Object Windows.Forms.Button; $no.Text = 'إلغاء'; $no.Location = '142,240'; $no.Size = '100,42'; $no.DialogResult = 'Cancel'
+# printer «Properties» → «Printing Shortcuts» entry picked for every invoice (empty = the printer's own settings)
+$sl = New-Object Windows.Forms.Label; $sl.Text = 'اختصار الطابعة (Properties) — فاضي لو مش لازم:'; $sl.Location = '12,204'; $sl.Size = '356,26'
+$sl.Font = New-Object Drawing.Font('Segoe UI', 10); $f.Controls.Add($sl)
+$sc = New-Object Windows.Forms.TextBox; $sc.Location = '12,232'; $sc.Size = '356,30'; $sc.RightToLeft = 'No'; $sc.Text = $curShortcut; $f.Controls.Add($sc)
+$lb.Add_SelectedIndexChanged({ if (-not $sc.Text -and $lb.SelectedIndex -ge 0 -and @($branches.Keys)[$lb.SelectedIndex] -eq '01') { $sc.Text = 'hey andalus' } })
+if (-not $sc.Text -and [string]$cur -eq '01') { $sc.Text = 'hey andalus' }
+$ok = New-Object Windows.Forms.Button; $ok.Text = 'ركّب'; $ok.Location = '12,280'; $ok.Size = '120,42'; $ok.DialogResult = 'OK'
+$no = New-Object Windows.Forms.Button; $no.Text = 'إلغاء'; $no.Location = '142,280'; $no.Size = '100,42'; $no.DialogResult = 'Cancel'
 $f.Controls.AddRange(@($ok, $no)); $f.AcceptButton = $ok; $f.CancelButton = $no
 if ($f.ShowDialog() -ne 'OK' -or $lb.SelectedIndex -lt 0) { return }
 $branch = @($branches.Keys)[$lb.SelectedIndex]
@@ -40,6 +46,7 @@ try {
 
   # ---- config (mode auto: types, saves and prints by itself; stops and leaves it to the employee on any doubt) ----
   $cfg = [ordered]@{ branch = $branch; branch_name = $branches[$branch]; mode = 'auto' }
+  if ($sc.Text.Trim()) { $cfg.print_shortcut = $sc.Text.Trim() }
   [IO.File]::WriteAllText((Join-Path $dst 'config.json'), ($cfg | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
 
   # ---- shortcuts: desktop (to open it by hand) and startup (opens with Windows) ----
