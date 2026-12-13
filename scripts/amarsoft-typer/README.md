@@ -78,7 +78,18 @@ First full auto run: 2026-12-11, invoice 1302 typed + saved by itself; print fin
 Remote Desktop full screen: the typer sends mstsc «maximize» (= full screen), then Ctrl+Alt+Break as a fallback.
 Owner's rule (2026-12-13): touching the mouse must not stop it, only «وقّف». So the Remote Desktop window is found by
 class (TscShellContainerClass; the full-screen top bar fooled Process.MainWindowHandle → «RDP_MISSING»), focus/full
-screen are retried ~8 s, the «VAT %» anchor is looked for near its last place first (zoom 3) and followed if moved.
+screen are retried ~8 s, the «VAT %» anchor is looked for near its last place first (zoom 3), then the whole screen,
+then 480×240 tiles at zoom 1.5 (the whole screen often misses the narrow header), and followed if moved.
+
+**«وقّف» / «كمّل» (13 Dec):** while it types, a red «وقّف» sits bottom-right over Remote Desktop (a no-activate label:
+never takes the keyboard; painted black in every screen picture). It stops only at safe points (`AM-Checkpoint`):
+`customer` (invoice open, nothing typed: «كمّل» drops it and starts over), `line N` (item dialog on an empty line,
+pieces 1..N-1 kept and checked: the barcode box must be empty after «استمرار»), `after_items` («كمّل» redoes discount,
+payments, full check, save), `saving` («حفظ» pressed: «كمّل» looks whether it saved, then reports and prints). The
+point is kept in `resume.json` (also after a stop on a problem, and across restarts: the typer starts paused and says
+where). «كمّل» never retypes an invoice that was cancelled meanwhile (it may have been typed by hand): double-click
+the sale in the list to type it again. Clicks carry their position (MOVE flag) so a moving hand can't redirect them.
+Test: a dry sale paused after piece 1 and resumed → piece 2 only, total right, discarded (13 Dec, invoice 1307).
 Account: any account of that branch can run it (feed/result check `phone_sale_can_type`: admin/supervisor or the
 account's own branch). Use the branch's manager or shared account on shop PCs, not the admin.
 Started from a Claude session, the typer closes when that session restarts: start it from the shortcut.

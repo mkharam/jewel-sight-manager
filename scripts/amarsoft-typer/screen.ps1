@@ -89,9 +89,16 @@ $script:SC_Await = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where
 function SC-Await($op, [Type]$t) { $task = $script:SC_Await.MakeGenericMethod($t).Invoke($null, @($op)); $task.Wait(-1) | Out-Null; $task.Result }
 $script:SC_Ocr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
 
+# $script:SC_Mask: the typer's own «وقّف» button on screen while it types — painted black in every picture so the
+# reading never sees it (Amarsoft's background there is black too).
+$script:SC_Mask = $null
 function SC-Grab([int]$x, [int]$y, [int]$w, [int]$h) {
+  [Windows.Forms.Application]::DoEvents()   # keeps the typer's windows answering (a «وقّف» click is seen) during long reads
   $bmp = New-Object Drawing.Bitmap $w, $h
-  $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x, $y, 0, 0, $bmp.Size); $g.Dispose()
+  $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x, $y, 0, 0, $bmp.Size)
+  $m = $script:SC_Mask
+  if ($m) { $g.FillRectangle([Drawing.Brushes]::Black, ($m.X - $x), ($m.Y - $y), $m.Width, $m.Height) }
+  $g.Dispose()
   return $bmp
 }
 
@@ -179,6 +186,7 @@ function SC-FocusRdp {
 # window must not stop the typer (owner's rule: only «وقّف» stops it): bring Remote Desktop back, full screen,
 # for up to ~8 s, and stop only if that keeps failing.
 function SC-Guard {
+  [Windows.Forms.Application]::DoEvents()
   $why = $null
   for ($t = 0; $t -lt 8; $t++) {
     if ($t) { Start-Sleep -Milliseconds 1000 }
@@ -210,9 +218,11 @@ function SC-Click([double]$x, [double]$y, [int]$times = 1) {
   $nx = [uint32][Math]::Round($x * 65535 / ($W - 1)); $ny = [uint32][Math]::Round($y * 65535 / ($H - 1))
   [ATWin]::mouse_event(0x8001, $nx, $ny, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 120
   [ATWin]::mouse_event(0x8001, $nx, $ny, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 120
+  # Down and up carry the position too (MOVE flag): someone moving the mouse between the move and the press can't send
+  # the click somewhere else (13 Dec: a hand on «وقّف» at that instant took the «استمرار» click and a piece was lost).
   for ($i = 0; $i -lt $times; $i++) {
-    [ATWin]::mouse_event(0x8002, $nx, $ny, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 90
-    [ATWin]::mouse_event(0x8004, $nx, $ny, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 90
+    [ATWin]::mouse_event(0x8003, $nx, $ny, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 90
+    [ATWin]::mouse_event(0x8005, $nx, $ny, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 90
   }
   Start-Sleep -Milliseconds 300
 }
