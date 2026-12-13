@@ -172,7 +172,7 @@ function AM-WinPrintDialog {
   return $null
 }
 
-# config print_shortcut (e.g. 'hey andalus' at حي الأندلس): in the Windows «Print» window press «Properties» and pick
+# config print_shortcut (e.g. 'hey' at حي الأندلس: A5, colour): in the Windows «Print» window press «Properties» and pick
 # that «Printing Shortcuts» entry (A5, black) before OK. The printer's «Properties» window (HP: hpPE.exe, WPF) opens on
 # THIS PC, not inside Remote Desktop, so it is driven by UI Automation (names of its controls), not by OCR.
 $script:AM_PrintShortcut = ''

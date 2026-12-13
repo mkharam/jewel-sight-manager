@@ -29,7 +29,7 @@ $mode = if ($cfg.mode) { [string]$cfg.mode } else { 'review' }
 if ($NoAuto) { $mode = 'review' }
 # config.json → print (default on): after the employee saves an invoice the typer wrote, it presses F8 to print it.
 $script:printAuto = -not ($cfg.PSObject.Properties['print'] -and $cfg.print -eq $false)
-# config.json → print_shortcut: printer «Properties» → «Printing Shortcuts» entry to pick each time (حي الأندلس: 'hey andalus')
+# config.json → print_shortcut: printer «Properties» → «Printing Shortcuts» entry to pick each time (حي الأندلس: 'hey' = A5 ملوّن)
 if ($cfg.print_shortcut) { $script:AM_PrintShortcut = [string]$cfg.print_shortcut }
 $script:printWait = $null
 $script:busy = $false
