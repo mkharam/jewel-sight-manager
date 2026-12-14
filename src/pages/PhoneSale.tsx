@@ -238,6 +238,17 @@ function NewSale({ code }: { code: string }) {
 
   /** وزن القطعة اللي بلا باركود (يكتبه البياع): رقم موجب ولا ما فيش. */
   const gramsOf = (v?: string) => { const g = Number((v ?? "").replace(",", ".").trim()); return v?.trim() && g > 0 ? Math.round(g * 100) / 100 : null; };
+  // الآيفون: لما الكيبورد يتسكّر بعد الكتابة الصفحة تقعد نازلة لتحت — نرجّعوها لمكانها.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const onOut = () => setTimeout(() => {
+      const a = document.activeElement;
+      if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT")) return;
+      window.scrollTo(window.scrollX, Math.min(window.scrollY, document.documentElement.scrollHeight - (vv?.height ?? window.innerHeight)));
+    }, 120);
+    document.addEventListener("focusout", onOut);
+    return () => document.removeEventListener("focusout", onOut);
+  }, []);
   const patch = (key: string, v: Partial<Piece>) => setPieces((ps) => ps.map((p) => (p.key === key ? { ...p, ...v } : p)));
 
   /** يزيد قطعة بباركودها. من مخزون الفرع: المعلومات جاهزة. غير هكي: نسألوا أمارسوفت وين هي (ولا مبيوعة). */
@@ -664,7 +675,7 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
     else if (digits.length >= 8) void pick(digits, "typed");
   };
   return (
-    <div className="space-y-1.5">
+    <div className="relative space-y-1.5">
       <div className="flex gap-1.5">
         <Input
           ref={input} aria-label="باركود القطعة" placeholder={abc ? "الكود (18K GEN)" : "اكتب الباركود"} inputMode={abc ? "text" : "numeric"} autoCapitalize={abc ? "characters" : "off"} dir="ltr" autoComplete="off"
@@ -679,8 +690,9 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
           <ScanLine className="size-5" />
         </Button>
       </div>
+      {/* الاقتراحات فوق الصفحة (مش جواها) باش ما تدزّش الصفحة لتحت وانت تكتب. */}
       {digits && (
-        <div className="overflow-hidden rounded-md border" role="listbox" aria-label="اقتراحات الباركود">
+        <div className="absolute inset-x-0 top-12 z-20 max-h-72 overflow-y-auto rounded-md border bg-card shadow-lg" role="listbox" aria-label="اقتراحات الباركود">
           {list.map((s) => (
             <button key={s.tag} type="button" role="option" aria-selected={false} onClick={() => void pick(s.tag, "typed")}
               className="flex w-full items-center justify-between gap-2 border-b px-3 py-2 text-start last:border-b-0 hover:bg-accent">
