@@ -242,6 +242,19 @@ describe("PhoneSale", () => {
     fireEvent.click(within(cards[2]).getByRole("button", { name: "إلغاء التسجيل" }));
     await waitFor(() => expect(rpc).toHaveBeenCalledWith("phone_sale_cancel", { p_id: "c" }));
   });
+
+  it("finds old sales by barcode in every day and branch, or by month", async () => {
+    listRows = [];
+    page();
+    fireEvent.change(await screen.findByRole("textbox", { name: "دوّر بالباركود" }), { target: { value: "0300 44" } });
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith("phone_sales_list", expect.objectContaining({ p_tag: "030044", p_branch: null })));
+    expect(await screen.findByText("ما فيش قطعة بالباركود هذا.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /اختار شهر/ }));
+    const months = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+    fireEvent.click(screen.getByRole("button", { name: months[new Date().getMonth()] }));
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith("phone_sales_list",
+      expect.objectContaining({ p_tag: null, p_from: expect.stringMatching(/-01$/), p_to: expect.any(String) })));
+  });
 });
 
 describe("PhoneSale — what to type in Amarsoft", () => {

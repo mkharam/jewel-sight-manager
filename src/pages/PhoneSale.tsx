@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Award, Camera, Check, Copy, Loader2, Printer, ScanLine, Smartphone, Trash2 } from "lucide-react";
+import { Award, Camera, Check, Copy, Loader2, Printer, ScanLine, Search, Smartphone, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,9 @@ import TagScanDialog from "@/components/TagScanDialog";
 import SystemDownPanel from "@/components/SystemDownPanel";
 import TyperDevices from "@/components/TyperDevices";
 import { useAuth, isLead } from "@/hooks/useAuth";
-import { sb, addDays, branchLabel, formatLD, formatTripoli, tripoliToday } from "@/lib/amarsoft";
+import { sb, addDays, branchLabel, formatLD, formatTripoli, periodDays, periodLabel, tripoliToday, type MonthPeriod } from "@/lib/amarsoft";
+import MonthPicker from "@/components/MonthPicker";
+import { usePeriodParam } from "@/hooks/usePeriodParam";
 import { compressImage } from "@/lib/image-compress";
 import { tagKey } from "@/lib/tagReader";
 import {
@@ -796,13 +798,28 @@ function Photo({ item }: { item: PhoneItem }) {
   );
 }
 
-function SalesList({ branch, showSeller, canCancelAll }: { branch: string | null; showSeller: boolean; canCancelAll: boolean }) {
+type ListPeriod = "today" | "3days" | MonthPeriod;
+
+function SalesList({ branch: picked, showSeller, canCancelAll }: { branch: string | null; showSeller: boolean; canCancelAll: boolean }) {
   const qc = useQueryClient();
   const { user } = useAuth();
-  const [range, setRange] = useState<"today" | "3days">("today");
-  const from = range === "today" ? tripoliToday() : addDays(tripoliToday(), -2);
+  // الفترة في الرابط (?period=): اليوم، آخر 3 أيام، ولا أي شهر. البحث بالباركود يدوّر في كل التسجيلات بلا تاريخ.
+  const [period, setPeriod] = usePeriodParam<ListPeriod>("today", { keys: ["today", "3days"] });
+  const today = tripoliToday();
+  const { from, to } = period === "today" ? { from: today, to: null as string | null }
+    : period === "3days" ? { from: addDays(today, -2), to: null }
+    : periodDays(period);
+  const [typed, setTyped] = useState("");
+  const [tag, setTag] = useState<string | null>(null);
+  useEffect(() => {
+    const d = typed.replace(/\D/g, "");
+    const t = setTimeout(() => setTag(d.length >= 3 ? d : null), 350);
+    return () => clearTimeout(t);
+  }, [typed]);
+  const branch = tag ? null : picked; // الباركود: في كل الفروع
+  const title = tag ? `فيها الباركود ${tag}` : period === "today" ? "تسجيلات اليوم" : period === "3days" ? "تسجيلات آخر 3 أيام" : `تسجيلات ${periodLabel(period)}`;
   const list = useQuery({
-    queryKey: ["phone-sales", branch, from],
+    queryKey: ["phone-sales", branch, from, to, tag],
     // فيه بيعة جديدة تستنى أمارسوفت: نشيّك كل 5 ثواني باش ✅ يطلع أول ما الفاتورة توصل. غير هكي كل 30.
     refetchInterval: (q) => {
       const rows = q.state.data as PhoneSaleRow[] | undefined;
@@ -810,7 +827,7 @@ function SalesList({ branch, showSeller, canCancelAll }: { branch: string | null
       return fresh ? 5_000 : 30_000;
     },
     queryFn: async () => {
-      const { data, error } = await sb.rpc("phone_sales_list", { p_from: from, p_branch: branch });
+      const { data, error } = await sb.rpc("phone_sales_list", { p_from: from, p_branch: branch, p_to: to, p_tag: tag });
       if (error) throw error;
       return (data ?? []) as PhoneSaleRow[];
     },
@@ -830,20 +847,27 @@ function SalesList({ branch, showSeller, canCancelAll }: { branch: string | null
   };
   return (
     <Card className="space-y-3 p-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="font-bold">تسجيلات {range === "today" ? "اليوم" : "آخر 3 أيام"}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-bold">{title}</p>
         <div className="flex gap-1">
-          <Button size="sm" className="h-7" variant={range === "today" ? "default" : "outline"} onClick={() => setRange("today")}>اليوم</Button>
-          <Button size="sm" className="h-7" variant={range === "3days" ? "default" : "outline"} onClick={() => setRange("3days")}>3 أيام</Button>
+          <Button size="sm" className="h-7" variant={!tag && period === "today" ? "default" : "outline"} onClick={() => { setTyped(""); setPeriod("today"); }}>اليوم</Button>
+          <Button size="sm" className="h-7" variant={!tag && period === "3days" ? "default" : "outline"} onClick={() => { setTyped(""); setPeriod("3days"); }}>3 أيام</Button>
         </div>
+      </div>
+      <MonthPicker value={period} onChange={(p) => { setTyped(""); setPeriod(p as ListPeriod); }} />
+      <div className="relative">
+        <Search className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="دوّر بالباركود (في كل الأيام)" aria-label="دوّر بالباركود"
+          inputMode="numeric" dir="ltr" autoComplete="off" className="h-9 pr-8 text-right" />
       </div>
       {live.length > 0 && (
         <p className="text-xs text-muted-foreground">
           {live.length} بيعة · {counts.matched} مطابقة · {counts.mismatch} فيها فرق · {counts.waiting} تستنى أمارسوفت
+          {rows.length >= 300 && " · يطلع آخر 300 بس، اختار فرع ولا ضيّق البحث"}
         </p>
       )}
       {list.isLoading ? <Loader2 className="mx-auto size-5 animate-spin text-muted-foreground" />
-        : !rows.length ? <p className="text-sm text-muted-foreground">ما فيش تسجيلات.</p>
+        : !rows.length ? <p className="text-sm text-muted-foreground">{tag ? "ما فيش قطعة بالباركود هذا." : "ما فيش تسجيلات."}</p>
         : rows.map((r) => {
           const st = statusView(r);
           const mayCancel = r.status !== "cancelled" && (canCancelAll || (r.created_by === user?.id && r.status === "waiting"));
