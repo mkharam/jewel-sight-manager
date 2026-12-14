@@ -205,12 +205,13 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
       { key: "self", kind: "self", subject: null, title: "قيّم نفسك", criteria: EMPLOYEE_CRITERIA, required: !selfDone,
         done: selfDone, note: selfDone ? "سلّمته لهذا النص — تقدر تعدّل" : undefined },
       // تقييم المشرف لازم كل أسبوع (إلا لو سلّمه في هذا الأسبوع) — هو اللي يتحاسب عليه المشرف.
-      // تقييم المشرف يوم الخميس (والجمعة والسبت للي فاته).
-      ...sameBranch.filter((s) => s.role === "manager" && (recorder || weekOpen(day))).map((s) => {
+      // تقييم المشرف يوم الخميس (والجمعة والسبت للي فاته)، وباقي الأيام يطلع لين يسلّم تقييم الأسبوع هذا
+      // (مثلاً مشرف جديد تزاد بعد الخميس) — يتحسب على خميس الأسبوع.
+      ...sameBranch.filter((s) => s.role === "manager" && (recorder || weekOpen(day) || !halfDone("of_manager", s.id))).map((s) => {
         const did = halfDone("of_manager", s.id);
         return {
           key: `of_manager:${s.id}`, kind: "of_manager" as Kind, subject: s, title: `قيّم مشرفك ${s.name}`, criteria: MANAGER_CRITERIA,
-          required: !did && !recorder,
+          required: !did && !recorder && weekOpen(day),
           done: did, note: `${did ? `سلّمته — ${weekLabel(day)} — تقدر تعدّل` : `تقييم ${weekLabel(day)}`} · 🔒 سري — ما يشوفه إلا الإدارة`,
           secret: true, phoneWarn: !recorder && usedHere.includes(s.id),
         };
