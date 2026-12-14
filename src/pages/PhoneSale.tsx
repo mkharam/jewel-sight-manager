@@ -37,7 +37,7 @@ type Info = {
   found: boolean; in_stock: boolean; stock_branch: string | null; type_name: string | null; karat: string | null; grams: number | null;
   purity?: number | null; making_sale_rate?: number | null;
 };
-type Piece = { key: string; tag: string | null; code?: string; read: TagRead; info: Info | null; file: File | null; preview: string | null; price: string };
+type Piece = { key: string; tag: string | null; code?: string; weight?: string; read: TagRead; info: Info | null; file: File | null; preview: string | null; price: string };
 type Salesman = { code: string; name: string; shared: boolean; mine: boolean };
 
 /** سعر الذهب اليومي زي ما قراه كمبيوتر المحل من أمارسوفت (اليوم بس). */
@@ -236,6 +236,8 @@ function NewSale({ code }: { code: string }) {
 
   useEffect(() => () => piecesRef.current.forEach((p) => p.preview && URL.revokeObjectURL(p.preview)), []);
 
+  /** وزن القطعة اللي بلا باركود (يكتبه البياع): رقم موجب ولا ما فيش. */
+  const gramsOf = (v?: string) => { const g = Number((v ?? "").replace(",", ".").trim()); return v?.trim() && g > 0 ? Math.round(g * 100) / 100 : null; };
   const patch = (key: string, v: Partial<Piece>) => setPieces((ps) => ps.map((p) => (p.key === key ? { ...p, ...v } : p)));
 
   /** يزيد قطعة بباركودها. من مخزون الفرع: المعلومات جاهزة. غير هكي: نسألوا أمارسوفت وين هي (ولا مبيوعة). */
@@ -331,7 +333,7 @@ function NewSale({ code }: { code: string }) {
         if (up.error) throw up.error;
         return {
           tag: p.tag, code: p.tag ? null : p.code?.trim() || null, photo: path, read: p.read,
-          type_name: p.info?.type_name ?? null, karat: p.info?.karat ?? null, grams: p.info?.grams ?? null,
+          type_name: p.info?.type_name ?? null, karat: p.info?.karat ?? null, grams: p.info?.grams ?? gramsOf(p.weight),
           in_stock: p.info?.found ? p.info.in_stock : null, stock_branch: p.info?.stock_branch ?? null,
           price_dirhams: Math.round((prices[i] as number) * 1000), floor_dirhams: floors[i],
         };
@@ -385,7 +387,7 @@ function NewSale({ code }: { code: string }) {
 
       {pieces.map((p, i) => (
         <PieceCard key={p.key} p={p} n={i + 1} code={code} floor={floors[i]} rateKnown={goldRate != null}
-          onPrice={(v) => patch(p.key, { price: v })} onCode={(v) => patch(p.key, { code: itemCode(v) })} onPhoto={() => takePhoto(p.key)} onRemove={() => remove(p.key)} />
+          onPrice={(v) => patch(p.key, { price: v })} onCode={(v) => patch(p.key, { code: itemCode(v) })} onWeight={(v) => patch(p.key, { weight: v })} onPhoto={() => takePhoto(p.key)} onRemove={() => remove(p.key)} />
       ))}
       {money && (
         <p className="rounded-lg bg-muted/50 p-2 text-sm" data-testid="totals">
@@ -630,14 +632,21 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
 }) {
   const [q, setQ] = useState("");
   const [scan, setScan] = useState(false);
+  // كيبورد الحروف (للكود زي «18K GEN»)، ولا كيبورد الأرقام للباركود.
+  const [abc, setAbc] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   // فيه حروف («18k gen»): مش باركود — قطعة بلا باركود بكودها في أمارسوفت.
   const letters = hasLetters(q);
   const digits = letters ? "" : q.replace(/\D/g, "");
   const list = useMemo(() => suggestTags(stock, digits, taken), [stock, digits, taken]);
+  // على التلفون نسكّروا الكيبورد بعد ما تتزاد القطعة باش الصفحة ما تنزلش تحت. على الكمبيوتر (قارئ البلوتوث) نرجعوا للخانة بلا ما نحرّكوا الصفحة.
+  const refocus = () => {
+    if (window.matchMedia?.("(pointer: coarse)").matches) input.current?.blur();
+    else input.current?.focus({ preventScroll: true });
+  };
   const pick = async (tag: string, read: TagRead) => {
     if (await onAdd(tag, read)) setQ("");
-    input.current?.focus();
+    refocus();
   };
   // الرقم كامل (8 أرقام) وموجود في مخزون الفرع: يتزاد طول بلا Enter (وقارئ البلوتوث يخدم زي الكيبورد).
   const onType = (v: string) => {
@@ -648,7 +657,7 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
   };
   // Enter: لو في اقتراح واحد ولا الرقم كامل (8 أرقام) يتزاد طول.
   const submit = () => {
-    if (letters) { if (q.trim()) { onNoTag(q); setQ(""); } return; }
+    if (letters) { if (q.trim()) { onNoTag(q); setQ(""); setAbc(false); refocus(); } return; }
     const exact = list.find((s) => s.tag === digits);
     if (exact) void pick(exact.tag, "typed");
     else if (list.length === 1) void pick(list[0].tag, "typed");
@@ -658,9 +667,14 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
     <div className="space-y-1.5">
       <div className="flex gap-1.5">
         <Input
-          ref={input} aria-label="باركود القطعة" placeholder="اكتب الباركود (ولا 18K GEN)" inputMode="numeric" dir="ltr" autoComplete="off"
+          ref={input} aria-label="باركود القطعة" placeholder={abc ? "الكود (18K GEN)" : "اكتب الباركود"} inputMode={abc ? "text" : "numeric"} autoCapitalize={abc ? "characters" : "off"} dir="ltr" autoComplete="off"
           className="h-12 font-mono text-lg placeholder:font-sans placeholder:text-base" value={q} onChange={(e) => onType(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } }} />
+        <Button type="button" className="h-12 shrink-0 px-2 font-mono text-xs" variant={abc ? "default" : "outline"}
+          aria-label={abc ? "رجّع كيبورد الأرقام" : "كيبورد الحروف"} aria-pressed={abc}
+          onClick={() => { setAbc((x) => !x); input.current?.blur(); setTimeout(() => input.current?.focus({ preventScroll: true }), 50); }}>
+          {abc ? "123" : "ABC"}
+        </Button>
         <Button type="button" className="h-12 shrink-0 px-3" variant="outline" aria-label="قارئ الباركود" onClick={() => setScan(true)}>
           <ScanLine className="size-5" />
         </Button>
@@ -690,7 +704,7 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
         </div>
       )}
       {letters && q.trim() && (
-        <button type="button" onClick={() => { onNoTag(q); setQ(""); }}
+        <button type="button" onClick={() => { onNoTag(q); setQ(""); setAbc(false); refocus(); }}
           className="w-full rounded-md border px-3 py-2 text-start text-sm hover:bg-accent">
           زيد قطعة بلا باركود بالكود <b className="font-mono" dir="ltr">{itemCode(q).trim()}</b>
         </button>
@@ -703,9 +717,9 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
   );
 }
 
-function PieceCard({ p, n, code, floor, rateKnown, onPrice, onCode, onPhoto, onRemove }: {
+function PieceCard({ p, n, code, floor, rateKnown, onPrice, onCode, onWeight, onPhoto, onRemove }: {
   p: Piece; n: number; code: string; floor: number | null; rateKnown: boolean;
-  onPrice: (v: string) => void; onCode: (v: string) => void; onPhoto: () => void; onRemove: () => void;
+  onPrice: (v: string) => void; onCode: (v: string) => void; onWeight: (v: string) => void; onPhoto: () => void; onRemove: () => void;
 }) {
   const priceLd = p.price.trim() === "" ? null : Number(p.price.replace(/[,\s]/g, ""));
   const below = floor != null && priceLd != null && Math.round(priceLd * 1000) < floor;
@@ -735,6 +749,8 @@ function PieceCard({ p, n, code, floor, rateKnown, onPrice, onCode, onPhoto, onR
             {["18K GEN", "21K GEN"].map((c) => (
               <Button key={c} type="button" size="sm" className="h-8 font-mono" variant={p.code === c ? "default" : "outline"} onClick={() => onCode(c)}>{c}</Button>
             ))}
+            <Input aria-label={`وزن القطعة ${n} بالجرام`} placeholder="الوزن (جم)" inputMode="decimal" dir="ltr" autoComplete="off"
+              className="h-9 w-28" value={p.weight ?? ""} onChange={(e) => onWeight(e.target.value)} />
           </div>
         )}
         <Input aria-label={`سعر القطعة ${n}`} placeholder="السعر بالدينار" inputMode="decimal" dir="ltr" className="h-9"
