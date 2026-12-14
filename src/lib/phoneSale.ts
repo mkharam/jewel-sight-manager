@@ -193,7 +193,23 @@ export function itemWarning(it: Pick<PhoneItem, "tag" | "read" | "in_stock" | "s
   return null;
 }
 
-/** كود أمارسوفت للقطعة اللي بلا باركود («18k gen» ← «18K GEN»): حروف كبيرة ومسافة وحدة، 20 حرف كحد أقصى. */
-export const itemCode = (v: string) => v.toUpperCase().replace(/\s+/g, " ").trimStart().slice(0, 20);
+/** كود أمارسوفت للقطعة اللي بلا باركود («18k gen» ← «18K GEN»): حروف وأرقام ومسافة وحدة، 20 حرف كحد أقصى. */
+export const itemCode = (v: string) => v.toUpperCase().replace(/[^A-Z0-9\s]/g, "").replace(/\s+/g, " ").trimStart().slice(0, 20);
+/** الكود المجرّب في أمارسوفت: «ذهب مشكل عيار 18» (العيار 0.75، أجور الصنع للبيع 0). */
+export const GEN_CODE = "18K GEN";
+/** باركود أمارسوفت = أرقام بس. غير هكي كود يتلصق في خانة الكود («18K GEN»). */
+export const isBarcode = (v: string | null | undefined) => /^\d+$/.test((v ?? "").trim());
+/** العيار من الكود: «18K GEN» ← "18". */
+export function codeKarat(code: string | null | undefined): string | null {
+  return /^(\d{2})\s*K/.exec((code ?? "").trim().toUpperCase())?.[1] ?? null;
+}
+/** نقاوة العيار زي أمارسوفت (18 = 0.75، 21 = 0.875). */
+export const KARAT_PURITY: Record<string, number> = { "18": 0.75, "21": 0.875 };
+/** الحد الأدنى لقطعة بالكود (بلا باركود): الوزن × سعر الذهب × العيار — أجور الصنع في «18K GEN» صفر
+ *  (354 فاتورة: أقل سعر للجرام = سعر الذهب × 0.75). */
+export function codeFloorDirhams(code: string | null | undefined, grams: number | null | undefined, goldRate: number | null | undefined): number | null {
+  const k = codeKarat(code);
+  return floorDirhams(grams, k ? KARAT_PURITY[k] : null, 0, goldRate);
+}
 /** فيه حروف؟ يعني مش باركود (الباركود أرقام بس). */
 export const hasLetters = (v: string) => /[A-Za-z]/.test(v);

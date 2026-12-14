@@ -42,7 +42,7 @@ export function invoiceView(sale: PhoneSaleRow & { payments?: PayRow[] | null },
   const pays = salePayments(sale);
   return {
     official: false, invoiceNo: null, date: null,
-    lines: sale.items.map((it) => ({ tag: it.tag ?? (it.code || null), desc: it.type_name ?? null, karat: it.karat ?? null, grams: it.grams ?? null, amount: it.price_dirhams ?? null })),
+    lines: sale.items.map((it) => ({ tag: it.tag ?? (it.code || null), desc: it.type_name ?? (it.karat && !/^\d+$/.test(it.tag ?? it.code ?? "") ? `ذهب مشكل عيار ${it.karat}` : null), karat: it.karat ?? null, grams: it.grams ?? null, amount: it.price_dirhams ?? null })),
     gross: sale.gross_dirhams ?? sale.agreed_dirhams, discount: Math.max(0, (sale.gross_dirhams ?? 0) - (sale.agreed_dirhams ?? 0)),
     net: sale.agreed_dirhams, payments: pays, credit: pays.filter((p) => p.account === "SELL").reduce((a, p) => a + p.dirhams, 0),
   };

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { invoiceMoney, issueText, statusView, suggestTags, type PhoneSaleRow } from "@/lib/phoneSale";
+import { codeFloorDirhams, codeKarat, invoiceMoney, isBarcode, issueText, itemCode, statusView, suggestTags, type PhoneSaleRow } from "@/lib/phoneSale";
 
 const insert = vi.fn();
 const upload = vi.fn();
@@ -190,23 +190,26 @@ describe("PhoneSale", () => {
     fireEvent.click(screen.getByRole("button", { name: "mock-scan" }));
     expect(await screen.findByText("03001533")).toBeInTheDocument();
     expect(screen.getByText(/بالقارئ · دبلة/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "قطعة بلا باركود" }));
+    fireEvent.click(screen.getByRole("button", { name: "زيد قطعة 18K GEN" }));
     expect(screen.getAllByTestId("piece")).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText("وزن القطعة 2 بالجرام"), { target: { value: "2" } });
     photo(container, 1);
     await screen.findByAltText("القطعة 1");
     expect(screen.getByText("صوّر القطعة 2")).toBeInTheDocument();
     photo(container, 2);
     await screen.findByAltText("القطعة 2");
-    price(1, "500"); price(2, "900");
+    price(1, "500"); price(2, "1000");
     fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0944440000" } });
     await waitFor(() => expect(saveBtn()).toBeEnabled());
     fireEvent.click(saveBtn());
     await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
     expect(upload).toHaveBeenCalledTimes(2);
     expect((insert.mock.calls[0][1] as { items: unknown[] }).items).toMatchObject([
-      { tag: "03001533", read: "scan", type_name: "دبلة", price_dirhams: 500000 }, { tag: null, read: "none", price_dirhams: 900000, floor_dirhams: null },
+      { tag: "03001533", read: "scan", type_name: "دبلة", price_dirhams: 500000 },
+      // 18K GEN: الكود في tag، عيار 18، والحد الأدنى = 2 جم × 650 × 0.75.
+      { tag: "18K GEN", code: "18K GEN", karat: "18", grams: 2, read: "none", price_dirhams: 1000000, floor_dirhams: 975000 },
     ]);
-    expect(insert.mock.calls[0][1]).toMatchObject({ customer_name: "خالد", agreed_dirhams: 1400000, gross_dirhams: 1400000 });
+    expect(insert.mock.calls[0][1]).toMatchObject({ customer_name: "خالد", agreed_dirhams: 1500000, gross_dirhams: 1500000 });
   });
 
   it("lists today's sales with their Amarsoft invoice, the differences, and what is still missing", async () => {
@@ -391,20 +394,28 @@ describe("PhoneSale — price per piece like Amarsoft", () => {
     await waitFor(() => expect(saveBtn()).toBeEnabled());
   });
 
-  it("a piece without a barcode needs its price, and has no minimum", async () => {
+  it("a piece typed as «18k gen»: no stock lookup, needs its weight and price, and the 18-karat minimum", async () => {
     const { container } = page();
     await ready();
-    fireEvent.click(screen.getByRole("button", { name: "قطعة بلا باركود" }));
+    type("18k  gen");
+    fireEvent.keyDown(barcode(), { key: "Enter" });
+    expect(await screen.findByText(/قطعة بلا باركود · عيار 18/)).toBeInTheDocument();
+    expect(screen.getByLabelText("كود القطعة 1 في أمارسوفت")).toHaveValue("18K GEN");
+    expect(rpc).not.toHaveBeenCalledWith("amarsoft_lookup_tag", expect.anything());
     photo(container, 1);
     await screen.findByAltText("القطعة 1");
     fireEvent.change(screen.getByLabelText("رقم الزبون"), { target: { value: "0944440000" } });
-    expect(await screen.findByText("اكتب سعر القطعة 1")).toBeInTheDocument();
-    expect(saveBtn()).toBeDisabled();
+    expect(await screen.findByText("اكتب وزن القطعة 1 بالجرام")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("وزن القطعة 1 بالجرام"), { target: { value: "2" } });
     price(1, "900");
+    expect(await screen.findByText(/سعر القطعة 1 تحت الحد الأدنى/)).toBeInTheDocument();
+    expect(saveBtn()).toBeDisabled();
+    price(1, "1000");
     await waitFor(() => expect(saveBtn()).toBeEnabled());
     fireEvent.click(saveBtn());
     await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
-    expect(insert.mock.calls[0][1]).toMatchObject({ agreed_dirhams: 900000, items: [{ tag: null, read: "none", price_dirhams: 900000 }] });
+    expect(insert.mock.calls[0][1]).toMatchObject({ agreed_dirhams: 1000000,
+      items: [{ tag: "18K GEN", karat: "18", grams: 2, read: "none", price_dirhams: 1000000, floor_dirhams: 975000 }] });
   });
 
   it("split payment: the rows must add up to the net, and go to Amarsoft as they are", async () => {
@@ -461,5 +472,18 @@ describe("phoneSale texts", () => {
     // رقمين بس: البداية بس، بلا وسط الرقم.
     expect(suggestTags(tags, "05").map((t) => t.tag)).toEqual(["05030044"]);
     expect(suggestTags(tags, "0300", ["03004403"], 2).map((t) => t.tag)).toEqual(["03001533", "03004410"]);
+  });
+});
+
+describe("phoneSale — codes for pieces without a barcode", () => {
+  it("normalises the code, reads its karat, and only digits count as a barcode", () => {
+    expect(itemCode("  18k   gen ").trim()).toBe("18K GEN");
+    expect(itemCode("18k-gen!")).toBe("18KGEN");
+    expect(codeKarat("18K GEN")).toBe("18");
+    expect(codeKarat("GEN")).toBeNull();
+    expect(isBarcode("02000023")).toBe(true);
+    expect(isBarcode("18K GEN")).toBe(false);
+    expect(codeFloorDirhams("18K GEN", 5, 650)).toBe(2437500);
+    expect(codeFloorDirhams("GEN", 5, 650)).toBeNull();
   });
 });
