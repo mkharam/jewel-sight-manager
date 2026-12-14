@@ -13,7 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useAuth, hasRole } from "@/hooks/useAuth";
 import { sb, periodDays, periodLabel, daysToRange, type Period, sharedSalesmen, isSoloSeller, isMonthPeriod, prevMonth, tripoliToday, DATA_START_MONTH } from "@/lib/amarsoft";
-import { MIN_INV, type RaceKey } from "@/lib/awards";
+import { MIN_INV, extraSellerIds, type RaceKey } from "@/lib/awards";
+import { useAwardExtras } from "@/components/team/AwardExtras";
 import { RACES, buildBoard, ptsWord, raceBoard, toQualityRow, type BoardItem, type QualityRow, type RaceView } from "@/lib/leaderboardPoints";
 import MonthPicker from "@/components/MonthPicker";
 import { usePeriodParam } from "@/hooks/usePeriodParam";
@@ -140,6 +141,17 @@ export default function Leaderboard() {
     (a.races[race].rank ?? Infinity) - (b.races[race].rank ?? Infinity)
     || (b.races[race].score ?? -1) - (a.races[race].score ?? -1) || b.invoices - a.invoices);
   const managers = isAdmin ? inBranch(view?.managers ?? []) : [];
+  // المشرف المريض (غازي، award_extras.manager): يقعد في قايمة المشرفين، واللي مكانه في فرعه (سراج) «بدله — مؤقت».
+  const sick = (useAwardExtras().data ?? []).filter((x) => x.manager && x.sman);
+  const sickIds = extraSellerIds(sick);
+  const mgrNote = (it: BoardItem): string | null => {
+    if (sickIds.has(it.id)) {
+      const sub = managers.find((m) => m.branch_code === it.branch_code && !sickIds.has(m.id));
+      return `🤒 مريض${sub ? ` — ${rowOf.get(sub.id)?.salesman_name || sub.salesman_name || sub.sman} بدله مؤقت` : ""} (برا الجوايز)`;
+    }
+    const s = sick.find((x) => x.code === it.branch_code);
+    return s ? `🔁 بدل ${s.name.split(/\s+—\s+|\s+\(/)[0]} (مؤقت)` : null;
+  };
   const scopeTagging = (tagging.data ?? []).filter((t) => branch === ALL || t.branch_code === branch);
   const untaggedBranches = scopeTagging.filter((t) => Number(t.invoices) > 0 && Number(t.tagged) < Number(t.invoices));
 
@@ -266,6 +278,7 @@ export default function Leaderboard() {
                         <div className="flex-1 min-w-0">
                           <div className="font-bold truncate">{r?.salesman_name || it.salesman_name || it.sman}</div>
                           <div className="text-xs text-muted-foreground">{bName(it.branch_code)} · {it.invoices} فاتورة</div>
+                          {mgrNote(it) && <div className="text-xs font-medium text-amber-700 dark:text-amber-400">{mgrNote(it)}</div>}
                         </div>
                         <div className={`shrink-0 text-2xl font-black tabular-nums ${scoreCls(it.score)}`}>{it.score ?? "—"}</div>
                       </div>

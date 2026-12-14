@@ -177,11 +177,14 @@ export default function MeetingBoard() {
     ? { ...p, salesman_name: `${p.salesman_name} (${branchName(p.branch_code).replace(/^\d+\s*-\s*/, "")})` } : p));
   const isShared = (p: Person) => q.data?.shared.has(p.id) ?? false;
   // «برا الجوايز» بحساب بيع (غازي وهو مريض): بيعه للفرع، لكن برا تقسيم الفرع وبرا الجوايز الشخصية والجداول.
-  const outIds = extraSellerIds(useAwardExtras().data);
+  const extrasTop = useAwardExtras();
+  const outIds = extraSellerIds(extrasTop.data);
+  // المشرف المريض (غازي): يقعد «مشرف» في المتصدرين (قايمة المشرفين، وسراج يبان بدله) — برا الجوايز برضو.
+  const sickMgrIds = extraSellerIds(extrasTop.data?.filter((x) => x.manager));
   // علامة «مشرف» للمتصدرين (amarsoft_salesmen.is_manager): نفس مشرفين الاجتماع — تتحدّث وحدها لما المدير يفتح الصفحة
   // (البائعين اللي باعوا الشهر هذا بس، ومرة وحدة لكل تغيير).
-  const managerSync = staff.q.isLoading || !q.data || !managers.size ? ""
-    : people0.filter((p) => !q.data!.shared.has(p.id)).map((p) => `${p.id}=${managers.has(p.id) ? 1 : 0}`).sort().join(",");
+  const managerSync = staff.q.isLoading || extrasTop.isLoading || !q.data || !managers.size ? ""
+    : people0.filter((p) => !q.data!.shared.has(p.id)).map((p) => `${p.id}=${managers.has(p.id) || sickMgrIds.has(p.id) ? 1 : 0}`).sort().join(",");
   const syncedRef = useRef("");
   useEffect(() => {
     if (!managerSync || syncedRef.current === managerSync) return;
