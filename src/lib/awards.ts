@@ -31,8 +31,9 @@
 //    أحسن موظف (كل شي) = 60% متوسط (سجّل الزبون، بطاقة الولاء، في وقتها) + 5% تقييم مشرفه (اللي ما اتقيّمش: نصيبه
 //      يرجع للمتوسط، والاجتماع ينبّه عليه) + 10% عدد الفواتير + 10% الوزن + 5% كم زبون رجعله + 5% كم زبون جديد
 //      + 5% قطع قديمة (قدام الأكبر بين الموظفين) — الجودة هي الأساس، والبيعات الكبيرة غالباً ياخذها المشرف.
-//    أحسن موظف مبيعات = 40% عدد الفواتير + 40% الوزن + 10% بطاقة الولاء + 5% زباين رجعوا + 5% زباين جدد
-//      (كلهم قدام الأحسن بين الموظفين) — الوزن والفواتير هم الأهم.
+//    أحسن موظف مبيعات = 45% عدد الفواتير + 25% الوزن + 10% بطاقة الولاء + 10% تسجيل الزبون + 5% زباين رجعوا + 5% جدد
+//      (المالك، ديسمبر 2026: الفواتير أول، بعدها الوزن — ما يربحش بالوزن العالي بس).
+//      (كلهم قدام الأحسن بين الموظفين).
 //      البطاقة والزباين يقعدوا فيها (قرار المالك، ديسمبر 2026): باش يحس إنهم ضروريات حتى في جايزة المبيعات.
 //    أكثر واحد تحسّن = أكثر واحد زادت نقاطه في «أحسن موظف» على الشهر اللي فات (بلا تقييم المشرف في الشهرين،
 //      من نفس المصدر) — كل واحد ينقارن بروحه، وتدخل لو عنده 5 فواتير وفوق في الشهرين والزيادة فوق الصفر.
@@ -60,9 +61,9 @@ export type AwardBranch = {
   /** نسبة القديم (أكثر من سنة) في مخزون الفرع أول الشهر (0–1) — القديم يتقاس «على قد المخزون». */
   oldShare?: number | null;
 };
-/** تسجيل الزبون بنسبة (ديسمبر 2026، المالك): اسم ورقم = فاتورة كاملة، رقم بس = 3/4، اسم بس = 1/4 — باش ما يتظلمش
+/** تسجيل الزبون بنسبة (ديسمبر 2026، المالك): اسم ورقم = فاتورة كاملة، رقم بس = نص، اسم بس = ربع — باش ما يتظلمش
  *  اللي الزبون رفض يعطيه رقمه، والرقم يقعد هو المهم (بيه الولاء والواتساب ونعرفوا الزبون لو رجع). */
-export const REC_NAME_SHARE = 0.25, REC_PHONE_SHARE = 0.75;
+export const REC_NAME_SHARE = 0.25, REC_PHONE_SHARE = 0.5;
 export const recPts = (x: { rec: number; recName?: number; recPhone?: number }) => x.rec + REC_NAME_SHARE * (x.recName ?? 0) + REC_PHONE_SHARE * (x.recPhone ?? 0);
 /** «37 من 57 (و9 اسم بس)». */
 export const recTxt = (x: { rec: number; invoices: number; recName?: number; recPhone?: number }) =>
@@ -156,10 +157,12 @@ export const EMP_WEIGHT_SHARE = 0.1;
 export const EMP_INV_SHARE = 0.1;
 /** نصيب تقييم المشرف في «أحسن موظف» — صغير. اللي ما اتقيّمش: نصيبه يرجع لمتوسط الجودة (ما يخسرش بسبب غيره). */
 export const EMP_EVAL_SHARE = 0.05;
-/** «أحسن موظف مبيعات»: الوزن وعدد الفواتير هم الأهم (40% كل واحد). */
-export const SALES_WEIGHT_SHARE = 0.4;
+/** «أحسن موظف مبيعات» (المالك، ديسمبر 2026): الفواتير أول (45%)، بعدها الوزن (25%) — ما يربحش بالوزن العالي بس. */
+export const SALES_WEIGHT_SHARE = 0.25;
 /** نصيب بطاقة الولاء في «أحسن موظف مبيعات». */
 export const SALES_LOYALTY_SHARE = 0.1;
+/** نصيب تسجيل الزبون (بنسبة — recPts) في «أحسن موظف مبيعات»: نسبته قدام أحسن نسبة بين الموظفين. */
+export const SALES_REC_SHARE = 0.1;
 /** نقاط «تقييم موظفينه ليه» في «أحسن مشرف»: نص البند (5) — التقييم بنسبة صغيرة. */
 export const EVAL_POINTS = 5;
 /** نصيب الزباين اللي رجعوا، ونصيب الزباين الجدد (كل واحد لحاله) في «أحسن موظف» و«أحسن موظف مبيعات» — صغير. */
@@ -188,8 +191,8 @@ export const OLD_POINTS = 5;
 export const VOLUME_POINTS = 10;
 /** بنود الكمية في «أحسن فرع» (الوزن وعدد الفواتير) — تبان في «أكثر وزن»/«أكثر فواتير»، فما تتعاودش في الميداليات. */
 const VOLUME_LABELS = ["الوزن", "عدد الفواتير"];
-/** نصيب عدد الفواتير في «أحسن موظف مبيعات» (الباقي: الوزن، بطاقة الولاء، الزباين) = 40%. */
-export const SALES_INV_SHARE = 1 - SALES_WEIGHT_SHARE - SALES_LOYALTY_SHARE - 2 * CUSTOMER_SHARE;
+/** نصيب عدد الفواتير في «أحسن موظف مبيعات» (الباقي: الوزن، بطاقة الولاء، التسجيل، الزباين) = 45%. */
+export const SALES_INV_SHARE = 1 - SALES_WEIGHT_SHARE - SALES_LOYALTY_SHARE - SALES_REC_SHARE - 2 * CUSTOMER_SHARE;
 /** أقل نسبة تسجيل للزبون باش الفرع يدخل «أكثر فرع تطوّر». */
 export const MIN_REC = 0.2;
 
@@ -436,9 +439,12 @@ function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseM
   const empScore = employeeScorer(pool).score;
   // بطاقة الولاء في المبيعات: نسبة فواتيره لزباين عندهم بطاقة، قدام أحسن نسبة بين الموظفين.
   const maxCR = Math.max(0, ...pool.map((p) => rate(p.cards, p.invoices) ?? 0)) || 1;
+  // تسجيل الزبون في المبيعات: نسبة فواتيره المسجّلة (اسم ورقم كاملة، رقم بس نص، اسم بس ربع) قدام أحسن نسبة.
+  const maxRR = Math.max(0, ...pool.map((p) => rate(recPts(p), p.invoices) ?? 0)) || 1;
   const salesScoreWith = (x: AwardPerson, inv: number, cards: number, mi: number, mc: number) =>
     SALES_INV_SHARE * (inv / mi) + SALES_WEIGHT_SHARE * (x.grams / maxG)
-    + SALES_LOYALTY_SHARE * Math.min(1, (inv > 0 ? cards / inv : 0) / mc) + custPart(x.returners, newOf(x));
+    + SALES_LOYALTY_SHARE * Math.min(1, (inv > 0 ? cards / inv : 0) / mc)
+    + SALES_REC_SHARE * Math.min(1, (inv > 0 ? recPts(x) / inv : 0) / maxRR) + custPart(x.returners, newOf(x));
   const salesScore = (p: AwardPerson) => salesScoreWith(p, p.invoices, p.cards, maxI, maxCR);
   /**
    * كم فاتورة زيادة يحتاج باش يعدّي الفايز في المبيعات (بنفس وزنه): plain = بنفس بطاقاته، loyal = لو يبيع لزباين
@@ -596,7 +602,7 @@ export function computeAwards(branches: AwardBranch[], people: AwardPerson[], op
     }),
     why: bs ? `${invTxt(bs.invoices)} و${gTxt(bs)}، و${cTxt(bs)}، وزباين رجعوله ${bs.returners} وجدد ${newOf(bs)}. `
       + `الحسبة ${invShare}% عدد الفواتير و${Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن و${Math.round(SALES_LOYALTY_SHARE * 100)}% بطاقة الولاء `
-      + `و${Math.round(CUSTOMER_SHARE * 100)}% الزباين اللي رجعوا و${Math.round(CUSTOMER_SHARE * 100)}% الجدد — الوزن والفواتير هم الأهم.` : "—",
+      + `و${Math.round(SALES_REC_SHARE * 100)}% تسجيل الزبون و${Math.round(CUSTOMER_SHARE * 100)}% الزباين اللي رجعوا و${Math.round(CUSTOMER_SHARE * 100)}% الجدد — الفواتير أول، بعدها الوزن.` : "—",
   });
 
   // 📈 أكثر واحد تحسّن: أكثر واحد زادت نقاطه في «أحسن موظف» على الشهر اللي فات — كل واحد ينقارن بروحه.

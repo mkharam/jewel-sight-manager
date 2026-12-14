@@ -102,7 +102,7 @@ function tipOf(key: EmpPartKey, r: QualityRow, sc: ReturnType<typeof employeeSco
       const nm = r.rec_name ?? 0, ph = r.rec_phone ?? 0, none = miss(r.rec + nm + ph, r.invoices);
       const bits = [
         nm ? `${nm} فيها الاسم بس (تنحسب ربع) — جيب الرقم` : "",
-        ph ? `${ph} فيها الرقم بس (تنحسب ثلاث أرباع) — زيد الاسم` : "",
+        ph ? `${ph} فيها الرقم بس (تنحسب نص) — زيد الاسم` : "",
         none ? `${none} بلا اسم ولا رقم (صفر)` : "",
       ].filter(Boolean);
       return `${bits.join("، و")} — الاسم والرقم مع بعض = الفاتورة كاملة`;
