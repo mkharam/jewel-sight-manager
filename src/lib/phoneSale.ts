@@ -94,6 +94,8 @@ export function suggestTags<T extends { tag: string }>(stock: T[], q: string, sk
 }
 export type PhoneItem = {
   tag: string | null; photo: string; read: TagRead;
+  /** القطعة اللي بلا باركود: الكود اللي يتكتب في أمارسوفت بداله (زي «18K GEN»). */
+  code?: string | null;
   type_name?: string | null; karat?: string | null; grams?: number | null; in_stock?: boolean | null; stock_branch?: string | null;
   /** سعر القطعة اللي اتفق عليه البياع، والحد الأدنى متاع أمارسوفت وقتها (بالدرهم). */
   price_dirhams?: number | null; floor_dirhams?: number | null;
@@ -190,3 +192,8 @@ export function itemWarning(it: Pick<PhoneItem, "tag" | "read" | "in_stock" | "s
   if (it.stock_branch && it.stock_branch !== branchCode) return `القطعة في مخزون ${BRANCH_NAMES[it.stock_branch] ?? it.stock_branch} مش هذا الفرع`;
   return null;
 }
+
+/** كود أمارسوفت للقطعة اللي بلا باركود («18k gen» ← «18K GEN»): حروف كبيرة ومسافة وحدة، 20 حرف كحد أقصى. */
+export const itemCode = (v: string) => v.toUpperCase().replace(/\s+/g, " ").trimStart().slice(0, 20);
+/** فيه حروف؟ يعني مش باركود (الباركود أرقام بس). */
+export const hasLetters = (v: string) => /[A-Za-z]/.test(v);

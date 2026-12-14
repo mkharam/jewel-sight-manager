@@ -24,7 +24,7 @@ import { compressImage } from "@/lib/image-compress";
 import { tagKey } from "@/lib/tagReader";
 import {
   ACCOUNTS, AMARSOFT_PAYMENT, LATE_MINUTES, PAYMENTS, READ_LABEL, floorDirhams, invoiceMoney, issueText, itemWarning, paymentLabel, phoneOk,
-  piecesMoney, splitProblem, statusView, suggestTags,
+  hasLetters, itemCode, piecesMoney, splitProblem, statusView, suggestTags,
   type AmarsoftAccount, type PayRow, type PhoneItem, type PhonePayment, type PhoneSaleRow, type StockTag, type TagRead,
 } from "@/lib/phoneSale";
 import { discountNow, type TierKey, type TierSettings } from "@/lib/loyaltyDiscount";
@@ -37,7 +37,7 @@ type Info = {
   found: boolean; in_stock: boolean; stock_branch: string | null; type_name: string | null; karat: string | null; grams: number | null;
   purity?: number | null; making_sale_rate?: number | null;
 };
-type Piece = { key: string; tag: string | null; read: TagRead; info: Info | null; file: File | null; preview: string | null; price: string };
+type Piece = { key: string; tag: string | null; code?: string; read: TagRead; info: Info | null; file: File | null; preview: string | null; price: string };
 type Salesman = { code: string; name: string; shared: boolean; mine: boolean };
 
 /** سعر الذهب اليومي زي ما قراه كمبيوتر المحل من أمارسوفت (اليوم بس). */
@@ -200,7 +200,7 @@ function CustomerSuggest({ term, onPick }: { term: string; onPick: (p: Person) =
 /** كل اللي يلزم البياع باش يدخّل الفاتورة في أمارسوفت، بنفس ترتيب شاشة أمارسوفت. */
 type Sheet = {
   seller: string | null; name: string | null; phone: string;
-  items: { tag: string | null; type_name?: string | null; karat?: string | null; grams?: number | null }[];
+  items: { tag: string | null; code?: string | null; type_name?: string | null; karat?: string | null; grams?: number | null }[];
   money: ReturnType<typeof invoiceMoney>; pct: number; payment: PhonePayment; paid: number | null; note: string | null;
   hasCard: boolean | null;
 };
@@ -260,9 +260,9 @@ function NewSale({ code }: { code: string }) {
     }
     return true;
   };
-  const addNoTag = () => {
+  const addNoTag = (code = "") => {
     if (piecesRef.current.length >= 20) return;
-    setPieces((ps) => [...ps, { key: crypto.randomUUID(), tag: null, read: "none", info: null, file: null, preview: null, price: "" }]);
+    setPieces((ps) => [...ps, { key: crypto.randomUUID(), tag: null, code: itemCode(code).trim(), read: "none", info: null, file: null, preview: null, price: "" }]);
   };
 
   const takePhoto = (key: string) => {
@@ -330,7 +330,7 @@ function NewSale({ code }: { code: string }) {
         const up = await sb.storage.from("sale-photos").upload(path, p.file as File, { contentType: p.file?.type || "image/jpeg" });
         if (up.error) throw up.error;
         return {
-          tag: p.tag, photo: path, read: p.read,
+          tag: p.tag, code: p.tag ? null : p.code?.trim() || null, photo: path, read: p.read,
           type_name: p.info?.type_name ?? null, karat: p.info?.karat ?? null, grams: p.info?.grams ?? null,
           in_stock: p.info?.found ? p.info.in_stock : null, stock_branch: p.info?.stock_branch ?? null,
           price_dirhams: Math.round((prices[i] as number) * 1000), floor_dirhams: floors[i],
@@ -385,7 +385,7 @@ function NewSale({ code }: { code: string }) {
 
       {pieces.map((p, i) => (
         <PieceCard key={p.key} p={p} n={i + 1} code={code} floor={floors[i]} rateKnown={goldRate != null}
-          onPrice={(v) => patch(p.key, { price: v })} onPhoto={() => takePhoto(p.key)} onRemove={() => remove(p.key)} />
+          onPrice={(v) => patch(p.key, { price: v })} onCode={(v) => patch(p.key, { code: itemCode(v) })} onPhoto={() => takePhoto(p.key)} onRemove={() => remove(p.key)} />
       ))}
       {money && (
         <p className="rounded-lg bg-muted/50 p-2 text-sm" data-testid="totals">
@@ -587,7 +587,7 @@ function InvoiceSheet({ s, onNext }: { s: Sheet; onNext: () => void }) {
           <div className="space-y-1">
             {s.items.map((it, i) => (
               <div key={i} className="flex flex-wrap items-baseline gap-x-2">
-                <span className="font-mono text-2xl font-bold tracking-wider" dir="ltr">{it.tag ?? "بلا باركود"}</span>
+                <span className="font-mono text-2xl font-bold tracking-wider" dir="ltr">{it.tag ?? (it.code || "بلا باركود")}</span>
                 <span className="text-xs text-muted-foreground">{[it.type_name, it.karat, it.grams != null ? `${it.grams} جم` : null].filter(Boolean).join(" · ")}</span>
               </div>
             ))}
@@ -626,12 +626,14 @@ function InvoiceSheet({ s, onNext }: { s: Sheet; onNext: () => void }) {
 /** خانة الباركود زي أمارسوفت: تكتب بداية الرقم وتطلع الاقتراحات من مخزون الفرع. جنبها القارئ. */
 function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
   stock: StockTag[]; state: "loading" | "error" | "ok"; taken: string[];
-  onAdd: (tag: string, read: TagRead) => Promise<boolean>; onNoTag: () => void;
+  onAdd: (tag: string, read: TagRead) => Promise<boolean>; onNoTag: (code?: string) => void;
 }) {
   const [q, setQ] = useState("");
   const [scan, setScan] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const digits = q.replace(/\D/g, "");
+  // فيه حروف («18k gen»): مش باركود — قطعة بلا باركود بكودها في أمارسوفت.
+  const letters = hasLetters(q);
+  const digits = letters ? "" : q.replace(/\D/g, "");
   const list = useMemo(() => suggestTags(stock, digits, taken), [stock, digits, taken]);
   const pick = async (tag: string, read: TagRead) => {
     if (await onAdd(tag, read)) setQ("");
@@ -640,11 +642,13 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
   // الرقم كامل (8 أرقام) وموجود في مخزون الفرع: يتزاد طول بلا Enter (وقارئ البلوتوث يخدم زي الكيبورد).
   const onType = (v: string) => {
     setQ(v);
+    if (hasLetters(v)) return;
     const d = v.replace(/\D/g, "");
     if (d.length === 8 && !taken.includes(d) && stock.some((s) => s.tag === d)) void pick(d, "typed");
   };
   // Enter: لو في اقتراح واحد ولا الرقم كامل (8 أرقام) يتزاد طول.
   const submit = () => {
+    if (letters) { if (q.trim()) { onNoTag(q); setQ(""); } return; }
     const exact = list.find((s) => s.tag === digits);
     if (exact) void pick(exact.tag, "typed");
     else if (list.length === 1) void pick(list[0].tag, "typed");
@@ -654,7 +658,7 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
     <div className="space-y-1.5">
       <div className="flex gap-1.5">
         <Input
-          ref={input} aria-label="باركود القطعة" placeholder="اكتب الباركود" inputMode="numeric" dir="ltr" autoComplete="off"
+          ref={input} aria-label="باركود القطعة" placeholder="اكتب الباركود (ولا 18K GEN)" inputMode="numeric" dir="ltr" autoComplete="off"
           className="h-12 font-mono text-lg placeholder:font-sans placeholder:text-base" value={q} onChange={(e) => onType(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } }} />
         <Button type="button" className="h-12 shrink-0 px-3" variant="outline" aria-label="قارئ الباركود" onClick={() => setScan(true)}>
@@ -685,7 +689,13 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
           )}
         </div>
       )}
-      <button type="button" className="text-xs text-muted-foreground underline" onClick={onNoTag}>قطعة بلا باركود</button>
+      {letters && q.trim() && (
+        <button type="button" onClick={() => { onNoTag(q); setQ(""); }}
+          className="w-full rounded-md border px-3 py-2 text-start text-sm hover:bg-accent">
+          زيد قطعة بلا باركود بالكود <b className="font-mono" dir="ltr">{itemCode(q).trim()}</b>
+        </button>
+      )}
+      <button type="button" className="text-xs text-muted-foreground underline" onClick={() => onNoTag()}>قطعة بلا باركود</button>
       {scan && (
         <TagScanDialog onDetect={(t) => { setScan(false); void pick(t, "scan"); }} onClose={() => setScan(false)} />
       )}
@@ -693,9 +703,9 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
   );
 }
 
-function PieceCard({ p, n, code, floor, rateKnown, onPrice, onPhoto, onRemove }: {
+function PieceCard({ p, n, code, floor, rateKnown, onPrice, onCode, onPhoto, onRemove }: {
   p: Piece; n: number; code: string; floor: number | null; rateKnown: boolean;
-  onPrice: (v: string) => void; onPhoto: () => void; onRemove: () => void;
+  onPrice: (v: string) => void; onCode: (v: string) => void; onPhoto: () => void; onRemove: () => void;
 }) {
   const priceLd = p.price.trim() === "" ? null : Number(p.price.replace(/[,\s]/g, ""));
   const below = floor != null && priceLd != null && Math.round(priceLd * 1000) < floor;
@@ -718,6 +728,15 @@ function PieceCard({ p, n, code, floor, rateKnown, onPrice, onPhoto, onRemove }:
           {p.info?.found && ` · ${[p.info.type_name, p.info.karat, p.info.grams != null ? `${p.info.grams} جم` : null].filter(Boolean).join(" · ")}`}
         </p>
         {warn && <p className="text-xs text-amber-700 dark:text-amber-400">{warn}</p>}
+        {!p.tag && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Input aria-label={`كود القطعة ${n} في أمارسوفت`} placeholder="الكود (18K GEN)" dir="ltr" autoComplete="off" autoCapitalize="characters"
+              className="h-9 w-36 font-mono" value={p.code ?? ""} onChange={(e) => onCode(e.target.value)} />
+            {["18K GEN", "21K GEN"].map((c) => (
+              <Button key={c} type="button" size="sm" className="h-8 font-mono" variant={p.code === c ? "default" : "outline"} onClick={() => onCode(c)}>{c}</Button>
+            ))}
+          </div>
+        )}
         <Input aria-label={`سعر القطعة ${n}`} placeholder="السعر بالدينار" inputMode="decimal" dir="ltr" className="h-9"
           value={p.price} onChange={(e) => onPrice(e.target.value)} />
         {p.tag && (floor != null ? (
@@ -814,7 +833,7 @@ function SalesList({ branch, showSeller, canCancelAll }: { branch: string | null
                 {r.items.map((it, i) => <Photo key={i} item={it} />)}
               </div>
               <p className="text-sm">
-                <span className="font-mono" dir="ltr">{r.items.map((it) => it.tag ?? "بلا باركود").join(" · ")}</span>
+                <span className="font-mono" dir="ltr">{r.items.map((it) => it.tag ?? (it.code || "بلا باركود")).join(" · ")}</span>
                 {" — "}{paymentLabel(r.payment)}
                 {r.agreed_dirhams != null && ` · ${formatLD(r.agreed_dirhams)}`}
                 {Number(r.loyalty_pct ?? 0) > 0 && ` (بعد خصم الولاء ${r.loyalty_pct}%)`}
