@@ -29,16 +29,54 @@ function AM-ReadBox($a, $b) {
 }
 function AM-Read([double]$dx1, [double]$dy1, [double]$dx2, [double]$dy2) { AM-ReadBox (AM-P $dx1 $dy1) (AM-P $dx2 $dy2) }
 
+# Amarsoft shows every amount with 3 decimals («250.000»). OCR sometimes drops the dot or reads it as a comma
+# («250000», «250,000»; the net as «24,750000»), and SC-Num then reads 250 thousand. 13 Dec, sale cb5a9b23: the
+# discount 250 was read as 250000 and the invoice stopped at the final check, right before saving. When the expected
+# amount is known, also try «all the digits ÷ 1000» (the last 3 digits are the decimals). A really wrong amount still
+# differs: 250000 on screen is «250,000.000» → 250000 either way.
+function AM-NumAs([string]$t, [decimal]$want) {
+  $v = SC-Num $t
+  if ($null -ne $v -and [Math]::Abs($v - $want) -lt 1) { return $v }
+  $c = $t -replace '[Oo]', '0' -replace '[lI|]', '1' -replace '\s*([.,])\s*', '$1'
+  $m = [regex]::Match($c, '\d[\d.,]*\d')
+  if ($m.Success) {
+    $d = $m.Value -replace '\D', ''
+    if ($d.Length -ge 4 -and $d.Length -le 16) { $a = [decimal]$d / 1000; if ([Math]::Abs($a - $want) -lt 1) { return $a } }
+  }
+  return $v
+}
+
+# The grid header «VAT %»: OCR reads it as «VAT» or, often in browse mode, «VAT%» in one word. (The item dialog's
+# «VAT Apply On» is skipped.) Topmost one wins.
+function AM-AnchorWord($lines) {
+  $best = $null
+  foreach ($l in $lines) { if ($l.Text -match 'Apply') { continue }
+    foreach ($w in $l.Words) { if ($w.Text -match '^VAT%?$' -and (-not $best -or $w.Y -lt $best.Y)) { $best = $w } } }
+  return $best
+}
+# Where is «VAT %» now? Near $near first (if known), then the whole screen, then the screen in tiles: the narrow
+# header is often missed on the whole screen but read on a part of it (13 Dec: missed on the whole screen in 4 stop
+# pictures, found in all 4 by 480x240 tiles at zoom 1.5). Returns the anchor point, or $null.
+function AM-LocateVAT($near) {
+  $pt = { param($w) , @([double]($w.X + 17 * $script:AM_K), [double]($w.Y + 3.5 * $script:AM_K)) }
+  if ($near) {
+    $rx = [int][Math]::Max(0, $near[0] - 160); $ry = [int][Math]::Max(0, $near[1] - 60)
+    foreach ($sc in 3.0, 2.5) { $b = AM-AnchorWord (SC-Ocr $rx $ry 320 120 $sc); if ($b) { return (& $pt $b) } }
+  }
+  foreach ($sc in 1.5, 2.0) { $b = AM-AnchorWord (SC-Ocr 0 0 1920 1080 $sc); if ($b) { return (& $pt $b) } }
+  foreach ($sc in 1.5, 2.0) {
+    foreach ($y in 0, 220, 440, 660, 840) { foreach ($x in 0, 400, 800, 1200, 1440) {
+      $b = AM-AnchorWord (SC-Ocr $x $y 480 240 $sc); if ($b) { return (& $pt $b) } } }
+  }
+  return $null
+}
 function AM-FindAnchor {
   if (-not (SC-FocusRdp)) { AM-Fail 'NO_FOCUS' 'ما قدرتش نجيب نافذة Remote Desktop لقدام' }
   Start-Sleep -Milliseconds 400
-  foreach ($sc in 1.5, 2.0) {
-    $best = $null
-    foreach ($l in (SC-Ocr 0 0 1920 1080 $sc)) {
-      if ($l.Text -match 'Apply') { continue }
-      foreach ($w in $l.Words) { if ($w.Text -eq 'VAT' -and (-not $best -or $w.Y -lt $best.Y)) { $best = $w } }
-    }
-    if ($best) { $script:AM_C = @([double]($best.X + 17 * $script:AM_K), [double]($best.Y + 3.5 * $script:AM_K)); return $true }
+  for ($try = 0; $try -lt 2; $try++) {
+    if ($try) { Start-Sleep -Milliseconds 1000 }
+    $p = AM-LocateVAT $script:AM_C
+    if ($p) { $script:AM_C = @([double]$p[0], [double]$p[1]); return $true }
   }
   AM-Fail 'NO_SCREEN' 'شاشة «مبيعات المفرق» مش ظاهرة — افتحها في أمارسوفت وخليها قدام'
 }
@@ -82,19 +120,21 @@ function AM-ClickYes {
   }
   return $false
 }
-# The invoice window must not move while we type (someone touching the PC, the window being resized):
-# re-find the anchor and stop if it moved.
+# Re-find the anchor between steps. Someone touching the mouse must not stop the typer (the owner's rule: only «وقّف»
+# stops it), so: look near the old place first (small region, big zoom: the narrow «VAT %» header is often missed on
+# the whole screen), then the whole screen, for ~10 s. If the invoice window moved, follow it: every position is
+# relative to the anchor, and the final check reads everything back before saving.
 function AM-Steady([string]$step) {
   $old = $script:AM_C; $now = $null
-  # OCR can miss «VAT» once: try two scales, twice, before saying the screen is gone.
-  foreach ($try in 1, 2) { foreach ($sc in 1.5, 2.0) {
-    if ($now) { continue }
-    $best = $null
-    foreach ($l in (SC-Ocr 0 0 1920 1080 $sc)) { if ($l.Text -match 'Apply') { continue }; foreach ($w in $l.Words) { if ($w.Text -eq 'VAT' -and (-not $best -or $w.Y -lt $best.Y)) { $best = $w } } }
-    if ($best) { $now = @([double]($best.X + 17 * $script:AM_K), [double]($best.Y + 3.5 * $script:AM_K)) }
-  }; if (-not $now) { Start-Sleep -Milliseconds 600 } }
+  for ($try = 0; $try -lt 4 -and -not $now; $try++) {
+    if ($try) { Start-Sleep -Milliseconds 800; try { SC-Guard } catch {} }
+    $now = AM-LocateVAT $old
+  }
   if (-not $now) { AM-Fail 'SCREEN_GONE' "شاشة الفاتورة اختفت ($step)" }
-  if ([Math]::Abs($now[0] - $old[0]) -gt 6 -or [Math]::Abs($now[1] - $old[1]) -gt 6) { AM-Fail 'MOVED' "نافذة الفاتورة تحركت وأنا نكتب ($step) — وقفت" }
+  if ([Math]::Abs($now[0] - $old[0]) -gt 6 -or [Math]::Abs($now[1] - $old[1]) -gt 6) {
+    AM-Log "invoice window moved at $step ($([int]$old[0]),$([int]$old[1]) -> $([int]$now[0]),$([int]$now[1])): following it"
+    $script:AM_C = $now
+  }
 }
 # The accounts list (payments): its code column shows BANK / C / CASH / SELL.
 function AM-AccountListOpen {
@@ -136,13 +176,9 @@ function AM-OpenInvoice {
 # 'gone' (browse mode on another number: cancelled), 'unknown' (RDP not in front / screen not readable).
 function AM-SavedState([string]$no) {
   $p = SC-RdpWindow; if (-not $p -or [ATWin]::GetForegroundWindow() -ne $p.MainWindowHandle) { return 'unknown' }
-  $best = $null
-  foreach ($l in (SC-Ocr 0 0 1920 1080 1.5)) {
-    if ($l.Text -match 'Apply') { continue }
-    foreach ($w in $l.Words) { if ($w.Text -eq 'VAT' -and (-not $best -or $w.Y -lt $best.Y)) { $best = $w } }
-  }
-  if (-not $best) { return 'unknown' }
-  $script:AM_C = @([double]($best.X + 17 * $script:AM_K), [double]($best.Y + 3.5 * $script:AM_K))
+  $p = AM-LocateVAT $script:AM_C
+  if (-not $p) { return 'unknown' }
+  $script:AM_C = @([double]$p[0], [double]$p[1])
   if (AM-IsEditing) { return 'open' }
   $shown = (AM-Read 470 -86 552 -64) -replace '\D', ''
   if ($shown -eq $no) { return 'saved' }
@@ -171,6 +207,75 @@ function AM-WinPrintDialog {
   }
   return $null
 }
+
+# config print_shortcut (e.g. 'hey' at حي الأندلس: A5, colour): in the Windows «Print» window press «Properties» and pick
+# that «Printing Shortcuts» entry (A5, black) before OK. The printer's «Properties» window (HP: hpPE.exe, WPF) opens on
+# THIS PC, not inside Remote Desktop, so it is driven by UI Automation (names of its controls), not by OCR.
+$script:AM_PrintShortcut = ''
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+if (-not ('ATPrefWin' -as [type])) {
+Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class ATPrefWin {
+  delegate bool P(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(P cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  // visible top-level windows that may be a printer's settings window (HP hpPE.exe, any WPF window, «Properties»)
+  public static IntPtr[] Find() {
+    var r = new List<IntPtr>();
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h)) return true;
+      var t = new StringBuilder(300); GetWindowText(h, t, 300); var c = new StringBuilder(200); GetClassName(h, c, 200);
+      uint pid; GetWindowThreadProcessId(h, out pid); string pn = "";
+      try { pn = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch {}
+      if (pn.StartsWith("hp", StringComparison.OrdinalIgnoreCase) || c.ToString().StartsWith("HwndWrapper") ||
+          t.ToString().Contains("Properties") || t.ToString().Contains("Preferences")) r.Add(h);
+      return true; }, IntPtr.Zero);
+    return r.ToArray();
+  }
+}
+'@
+}
+function AM-PrefWindow {
+  $ae = [Windows.Automation.AutomationElement]
+  $c = New-Object Windows.Automation.PropertyCondition($ae::AutomationIdProperty, 'listPrintingShortcuts')
+  foreach ($h in [ATPrefWin]::Find()) {
+    try { $e = $ae::FromHandle($h); $list = $e.FindFirst('Descendants', $c) } catch { continue }
+    if ($list) { return [pscustomobject]@{ Win = $e; List = $list; Hwnd = $h } }
+  }
+  return $null
+}
+function AM-PrinterShortcut([string]$name) {
+  $ae = [Windows.Automation.AutomationElement]
+  $byId = { param($v) New-Object Windows.Automation.PropertyCondition($ae::AutomationIdProperty, $v) }
+  $p = $null
+  for ($k = 0; $k -lt 20 -and -not $p; $k++) { Start-Sleep -Milliseconds 500; $p = AM-PrefWindow }
+  if (-not $p) { AM-Fail 'PRINT_PROPERTIES' 'ضغطت «Properties» وما طلعتش نافذة إعدادات الطابعة — كمّلها بيدك' }
+  $tab = $p.Win.FindFirst('Descendants', (& $byId 'ShortCutsTab'))
+  if ($tab) { try { $tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 400 } catch {} }
+  $item = $null
+  $isItem = New-Object Windows.Automation.PropertyCondition($ae::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+  $isName = New-Object Windows.Automation.PropertyCondition($ae::NameProperty, $name)
+  foreach ($li in $p.List.FindAll('Children', $isItem)) { if ($li.FindFirst('Descendants', $isName)) { $item = $li; break } }
+  if (-not $item) { AM-Fail 'PRINT_SHORTCUT' "ما لقيتش «$name» في اختصارات الطابعة — اختاره بيدك واضغط OK" }
+  $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+  # the driver «validates» the new settings for a moment: wait until the entry is selected and OK is enabled
+  $ok = $p.Win.FindFirst('Descendants', (& $byId 'OkButton'))
+  if (-not $ok) { AM-Fail 'PRINT_PROPERTIES' 'ما لقيتش زر OK في إعدادات الطابعة — كمّلها بيدك' }
+  for ($k = 0; $k -lt 30; $k++) {
+    Start-Sleep -Milliseconds 300
+    if ($item.GetCurrentPropertyValue([Windows.Automation.SelectionItemPattern]::IsSelectedProperty) -and $ok.Current.IsEnabled) { break }
+  }
+  $paper = $p.Win.FindFirst('Descendants', (& $byId 'txtSCPaperDim'))
+  AM-Log "print: shortcut «$name» chosen (paper $(if ($paper) { $paper.Current.Name }))"
+  $ok.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+  for ($k = 0; $k -lt 30; $k++) { Start-Sleep -Milliseconds 300; if (-not [ATPrefWin]::IsWindowVisible($p.Hwnd)) { return } }
+  AM-Fail 'PRINT_PROPERTIES_OPEN' 'نافذة إعدادات الطابعة مازالت مفتوحة — كمّلها بيدك'
+}
+
 function AM-PrintSaved([string]$no) {
   $dir = Join-Path $env:LOCALAPPDATA 'AmarsoftTyper\print'; New-Item -ItemType Directory -Force $dir | Out-Null
   $shot = { param($tag) $b = SC-Grab 0 0 1920 1080; $b.Save((Join-Path $dir ("{0:yyyyMMdd-HHmmss}-{1}-{2}.png" -f (Get-Date), $no, $tag))); $b.Dispose() }
@@ -189,6 +294,13 @@ function AM-PrintSaved([string]$no) {
   $okAt = $null
   for ($k = 0; $k -lt 16 -and -not $okAt; $k++) { Start-Sleep -Milliseconds 800; $okAt = AM-WinPrintDialog }
   if (-not $okAt) { & $shot 'no-printer'; AM-Fail 'PRINT_DIALOG' "الفاتورة ${no}: ما طلعتش نافذة الطابعة (يمكن فتحت «عرض») — كمّلها بيدك" }
+  if ($script:AM_PrintShortcut) {
+    SC-Click ($okAt.X + 57) ($okAt.Y - 238)   # «Properties», right of the printer name
+    AM-PrinterShortcut $script:AM_PrintShortcut
+    Start-Sleep -Milliseconds 800
+    $okAt = AM-WinPrintDialog
+    if (-not $okAt) { & $shot 'no-printer-2'; AM-Fail 'PRINT_DIALOG' "الفاتورة ${no}: بعد «Properties» ما لقيتش نافذة الطابعة — كمّلها بيدك" }
+  }
   SC-Click $okAt.X $okAt.Y   # OK
   Start-Sleep -Milliseconds 2500
   & $shot 'after'
@@ -199,10 +311,26 @@ function AM-PrintSaved([string]$no) {
 }
 
 # --- the invoice --------------------------------------------------------------------------------
-# $sale: feed object. $mode: 'dry' (type everything, then discard) or 'save'.
-function AM-TypeSale($sale, [string]$mode = 'dry') {
+# «وقّف» while typing: the typer window sets $script:AM_PauseAsked. The sale stops only at the safe points below
+# (AM-Checkpoint), and $script:AM_At keeps the last point reached, so «كمّل» goes on from there on the same invoice,
+# after a pause and after a stop (AMFAIL) alike:
+#   customer    = the new invoice is open, nothing typed in it yet       -> resume: drop it and start over
+#   line N      = «تفاصيل الصنف» open on an empty line, pieces 1..N-1 in -> resume: type piece N on (never twice)
+#   after_items = pieces in and checked                                  -> resume: from the discount again (the
+#                 discount and every payment row are typed over, never added), the full check, then save
+$script:AM_At = $null; $script:AM_Qayd = $null; $script:AM_PauseAsked = $false
+function AM-Checkpoint([string]$step, [int]$line = 0) {
+  $script:AM_At = [pscustomobject]@{ step = $step; line = $line; qayd = $script:AM_Qayd }
+  [Windows.Forms.Application]::DoEvents()
+  if ($script:AM_PauseAsked) { AM-Log "paused at $step $line (invoice $($script:AM_Qayd))"; throw "AMPAUSE|$step|$line" }
+}
+
+# $sale: feed object. $mode: 'dry' (type everything, then discard), 'type' (left open for the employee) or 'save'.
+# $resume: where an earlier try of this sale stopped (@{step; line; qayd}), or $null to start from nothing.
+function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
   AM-FindAnchor | Out-Null
-  AM-Log "start sale $($sale.id) mode=$mode items=$(@($sale.items).Count)"
+  AM-Log "start sale $($sale.id) mode=$mode items=$(@($sale.items).Count)$(if ($resume) { " resume=$($resume.step) $($resume.line) invoice $($resume.qayd)" })"
+  $script:AM_At = $null; $script:AM_Qayd = $null
   if (-not $sale.sman) { AM-Fail 'NO_SMAN' 'البياع مش معروف — لازم يتختار في التلفون' }
   # Sales from the older phone app have no price per piece: one piece = the whole value; more pieces = can't split.
   $items = @($sale.items)
@@ -211,7 +339,32 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
     if (-not $it.tag) { AM-Fail 'UNTAGGED' 'فيه قطعة بلا باركود — الكمبيوتر ما يكتبهاش، لازم الموظف' }
     if ($null -eq $it.price_ld) { AM-Fail 'NO_PRICE' "القطعة $($it.tag) بلا سعر" }
   }
+  $items = @($sale.items)
+  $want = ($items | ForEach-Object { [decimal]$_.price_ld } | Measure-Object -Sum).Sum
+  $phone = ($sale.customer_phone -replace '\D', '')
 
+  # Going on from where it stopped: only on that same invoice, still open. Saved meanwhile (by hand) = nothing to
+  # type; gone (cancelled — maybe typed again by hand) = NOT typed again by itself; another invoice open = untouched.
+  $from = 'start'
+  if ($resume -and $resume.qayd) {
+    $shown = (AM-Read 470 -86 552 -64) -replace '\D', ''; $editing = AM-IsEditing
+    AM-Log "resume: screen shows $shown editing=$editing"
+    if ($shown -eq [string]$resume.qayd -and -not $editing) {
+      if ($resume.step -eq 'saving') {   # it had pressed «حفظ» itself and couldn't see the result: saved = go on (print)
+        AM-Log "invoice ${shown}: saved (the typer had pressed حفظ)"
+        return [pscustomobject]@{ state = 'saved'; invoice_no = $shown; gold = (SC-Num (AM-Read -15 -86 78 -64)) }
+      }
+      AM-Log "invoice $shown was saved by hand"; return [pscustomobject]@{ state = 'by_hand'; invoice_no = $shown }
+    }
+    if ($shown -eq [string]$resume.qayd) {
+      if ($resume.step -eq 'saving') { $from = 'after_items' }   # «حفظ» didn't take: check everything again, then save
+      elseif ($resume.step -in 'line', 'after_items') { $from = [string]$resume.step }
+      else { AM-Log "invoice ${shown}: nothing typed yet, dropping it to start over"; AM-Discard; AM-FindAnchor | Out-Null }
+    } elseif ($editing) { AM-Fail 'BUSY' "الفاتورة المفتوحة في أمارسوفت ($shown) مش اللي وقفت فيها ($($resume.qayd)) — ما لمستهاش" }
+    else { AM-Log "invoice $($resume.qayd) is not open any more (cancelled?): not typing it again by itself"; return [pscustomobject]@{ state = 'gone'; invoice_no = [string]$resume.qayd } }
+  }
+
+  if ($from -eq 'start') {
   # 1. new invoice (browse mode -> F5). Focus the invoice window first. Must be a NEW number (last + 1).
   $open = AM-OpenInvoice
   if ($open -eq 'busy') { AM-Fail 'BUSY' 'فيه فاتورة مفتوحة في أمارسوفت وفيها كتابة (حد يخدم عليها) — ما لمستهاش' }
@@ -230,13 +383,14 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
   # 1287 shown, new = 1302). Same number = still browsing / editing an old invoice.
   if (-not $qayd -or -not (AM-IsEditing) -or ($before -and [decimal]$qayd -le $before)) { AM-Fail 'NO_NEW_INVOICE' "ما انفتحتش فاتورة جديدة (الرقم '$qayd')" }
   $gold = SC-Num (AM-Read -15 -86 78 -64)
+  $script:AM_Qayd = $qayd
+  AM-Checkpoint 'customer'
 
   # 2. by keyboard only (clicking customer fields after the lines are in does not move the focus reliably):
   #    رقم القيد -Tab-> date -Tab-> mobile. Type the phone, Tab: a known phone fills the customer; an unknown one opens
   #    «ضيف» (new customer) where the name goes. Then Tab until the SALESMAN list opens (its names are on screen),
   #    type the code, Enter, Enter.
   $dateBefore = AM-Read 478 -66 540 -50
-  $phone = ($sale.customer_phone -replace '\D', '')
   SC-Keys '{TAB}' 400; SC-Keys '{TAB}' 500
   if ($phone) {
     SC-TypeDigits $phone; Start-Sleep -Milliseconds 400
@@ -286,10 +440,21 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
   AM-Steady 'salesman'
   # 3. from رقم الهوية (focus is there now): 4 x Tab opens «تفاصيل الصنف» for line 1
   SC-Keys '{TAB}' 500; SC-Keys '{TAB}' 500; SC-Keys '{TAB}' 500; SC-Keys '{TAB}' 1500
-  $n = 0
-  foreach ($it in @($sale.items)) {
-    $n++
-    if (-not (AM-FindDialog 6)) { AM-Fail 'NO_ITEM_DIALOG' 'شاشة «تفاصيل الصنف» ما انفتحتش' }
+  AM-Checkpoint 'line' 1
+  } else {
+    # resuming on the same invoice
+    $qayd = [string]$resume.qayd; $script:AM_Qayd = $qayd
+    $gold = SC-Num (AM-Read -15 -86 78 -64)
+    $dateBefore = AM-Read 478 -66 540 -50
+  }
+
+  if ($from -ne 'after_items') {
+  $first = if ($from -eq 'line') { [int]$resume.line } else { 1 }
+  for ($n = $first; $n -le $items.Count; $n++) {
+    $it = $items[$n - 1]
+    if (-not (AM-FindDialog 6)) {
+      AM-Fail 'NO_ITEM_DIALOG' $(if ($from -eq 'line' -and $n -eq $first) { 'شاشة «تفاصيل الصنف» تسكّرت وأنا موقوف — ألغي الفاتورة في أمارسوفت، وبعدين دبل كليك على البيعة تنكتب من جديد' } else { 'شاشة «تفاصيل الصنف» ما انفتحتش' })
+    }
     AM-DClick 293 0; SC-Keys '^a' 150; SC-TypeDigits $it.tag; SC-Keys '{TAB}' 1500
     $al = AM-AlertText
     if ($al -match 'Stock|Proceed|Alert') { AM-DClick 131 87; AM-Fail 'NO_STOCK' "القطعة $($it.tag): أمارسوفت يقول مش في المخزون" }
@@ -298,10 +463,21 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
     SC-TypeDigits ('{0:0.###}' -f [decimal]$it.price_ld); SC-Keys '{ENTER}' 1200
     $tip = if (AM-ScreenHas 'Rate should') { 'Rate should be more than ...' } else { '' }
     if ($tip -match 'Rate should') { AM-Fail 'FLOOR' "سعر القطعة $($it.tag) تحت الحد الأدنى في أمارسوفت ($tip)" }
-    $tot = $null; for ($k = 0; $k -lt 6; $k++) { Start-Sleep -Milliseconds 500; $tot = SC-Num ((AM-DRead -317 28 -237 44) -split '\|' | Select-Object -First 1); if ($null -ne $tot -and [Math]::Abs($tot - [decimal]$it.price_ld) -lt 1) { break } }
+    $tot = $null; for ($k = 0; $k -lt 6; $k++) { Start-Sleep -Milliseconds 500; $tot = AM-NumAs ((AM-DRead -317 28 -237 44) -split '\|' | Select-Object -First 1) ([decimal]$it.price_ld); if ($null -ne $tot -and [Math]::Abs($tot - [decimal]$it.price_ld) -lt 1) { break } }
     if ($null -eq $tot -or [Math]::Abs($tot - [decimal]$it.price_ld) -ge 1) { AM-Fail 'LINE_TOTAL' "مبلغ القطعة $($it.tag) في أمارسوفت ($tot) مش $($it.price_ld)" }
     AM-Log "line $n ok tag=$($it.tag) price=$($it.price_ld)"
+    $codeBefore = (AM-DRead 245 -9 345 9) -replace '\D', ''
     AM-DClick 226 112; Start-Sleep -Milliseconds 1300     # استمرار -> next empty line
+    AM-Log "line ${n}: barcode box before «استمرار» '$codeBefore', after '$((AM-DRead 245 -9 345 9) -replace '\D', '')'"
+    # piece n must really be kept: on the new line the barcode box is empty again. Still showing it = «استمرار»
+    # didn't take: press it once more, then stop (never go on as if it were in).
+    for ($k = 0; $k -lt 3; $k++) {
+      $codeNow = (AM-DRead 245 -9 345 9) -replace '\D', ''
+      if ($codeNow -notlike "*$($it.tag.Substring(2))*") { break }
+      if ($k -lt 2) { AM-Log "line $n still shows $($it.tag) after «استمرار»: pressing it again"; AM-DClick 226 112; Start-Sleep -Milliseconds 1300 }
+    }
+    if ($k -ge 3) { AM-Fail 'LINE_NOT_KEPT' "القطعة $($it.tag) ما دخلتش في الفاتورة («استمرار» ما خدمش)" }
+    AM-Checkpoint 'line' ($n + 1)                         # piece n is in: going on never types it again
   }
   if ($script:AM_StopAfterItems) { return [pscustomobject]@{ state = 'stopped' } }
   # إلغاء on the empty new line -> back to the invoice. Check the dialog really closed (retry; never type on blind).
@@ -321,19 +497,25 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
     }
   }
   if (-not $closed) { AM-Fail 'ITEM_DIALOG_OPEN' 'شاشة «تفاصيل الصنف» ما تسكّرتش بعد القطع' }
-  $grid = SC-Num ((AM-Read -230 85 -90 115) -split '\|' | Select-Object -First 1)
-  $want = (@($sale.items) | ForEach-Object { [decimal]$_.price_ld } | Measure-Object -Sum).Sum
+  $grid = AM-NumAs ((AM-Read -230 85 -90 115) -split '\|' | Select-Object -First 1) $want
   AM-Log "grid total=$grid expected=$want"
   if ($null -eq $grid -or [Math]::Abs($grid - $want) -ge 1) { AM-Fail 'GRID_TOTAL' "مجموع القطع في أمارسوفت ($grid) مش $want" }
 
   AM-Steady 'items'
+  } else {
+    # resuming after the pieces: they must still be there, same total
+    $grid = AM-NumAs ((AM-Read -230 85 -90 115) -split '\|' | Select-Object -First 1) $want
+    AM-Log "resume after items: grid total=$grid expected=$want"
+    if ($null -eq $grid -or [Math]::Abs($grid - $want) -ge 1) { AM-Fail 'GRID_TOTAL' "مجموع القطع في أمارسوفت ($grid) مش $want — تبدّل وأنا موقوف" }
+  }
+  AM-Checkpoint 'after_items'
 
   # 5. discount (check it shows)
   $disc = if ($sale.discount_ld) { [decimal]$sale.discount_ld } else { 0 }
   for ($k = 0; $k -lt 3; $k++) {
     AM-Click -149 153; Start-Sleep -Milliseconds 400; AM-Click -149 153 3
     SC-TypeDigits ('{0:0.###}' -f $disc); SC-Keys '{TAB}' 1200
-    $d = SC-Num (AM-Read -200 145 -110 162)
+    $d = AM-NumAs (AM-Read -200 145 -110 162) $disc
     if ($null -ne $d -and [Math]::Abs($d - $disc) -lt 1) { break }
     AM-Log "discount not shown yet ($d)"
   }
@@ -350,6 +532,7 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
   # No clicks here: after the discount's Tab the focus is on account 1, and after each row's amount Tab it is on
   # the next row's account (seen on screen). Every row picks its account from the list, even if it already shows.
   for ($i = 0; $i -lt $pays.Count; $i++) {
+    AM-Checkpoint 'after_items'
     $dy = 118 + 17.5 * $i; $acc = ([string]$pays[$i].account).ToUpper(); $amt = [decimal]$pays[$i].amount_ld
     SC-Keys '{HOME}' 100; SC-Keys '+{END}' 100; SC-Keys '{DELETE}' 300; SC-Keys '{ENTER}' 1500
     if (-not (AM-AccountListOpen)) { AM-Fail 'PAYMENT' "قائمة الحسابات ما انفتحتش في سطر الدفع $($i+1)" }
@@ -370,12 +553,13 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
     SC-TypeDigits ('{0:0.###}' -f $amt); SC-Keys '{TAB}' 1300
     if (AM-AccountListOpen) { AM-Fail 'PAYMENT' "انفتحت قائمة الحسابات وأنا نكتب مبلغ سطر $($i+1)" }
     $cur = ((AM-Read 505 ($dy - 8) 545 ($dy + 8)) -replace '[^A-Za-z]', '').ToUpper()
-    $a = SC-Num (AM-Read 425 ($dy - 8) 505 ($dy + 8))
+    $a = AM-NumAs (AM-Read 425 ($dy - 8) 505 ($dy + 8)) $amt
     AM-Log "payment row $($i+1): want $acc $amt, screen '$cur' $a"
     if ($cur -ne $acc -or $null -eq $a -or [Math]::Abs($a - $amt) -ge 1) { AM-Fail 'PAYMENT' "سطر الدفع $($i+1) ما انضبطش (المطلوب $acc $amt، على الشاشة '$cur' $a)" }
     if (AM-ScreenHas 'Alert') { AM-Fail 'ALERT' 'طلع تنبيه من أمارسوفت وأنا نكتب الدفع' }
   }
   AM-Steady 'payments'
+  AM-Checkpoint 'after_items'   # last moment «وقّف» can stop it before the check and the save
   # 7. read EVERYTHING back before any save; one difference = stop.
   Start-Sleep -Milliseconds 800
   $problems = @()
@@ -383,19 +567,19 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
   if (((AM-Read 470 -86 552 -64) -replace '\D', '') -ne $qayd) { $problems += 'رقم الفاتورة تبدّل' }
   if (((AM-Read 362 -67 400 -49) -replace '\D', '') -ne $sale.sman) { $problems += 'البياع مش مضبوط' }
   if ($phone -and -not (((AM-Read 255 -100 390 -84) -replace '\D', '') -like "*$($phone.Substring($phone.Length - 7))*")) { $problems += 'رقم الزبون مش مضبوط' }
-  $grid = SC-Num ((AM-Read -230 85 -90 115) -split '\|' | Select-Object -First 1)
+  $grid = AM-NumAs ((AM-Read -230 85 -90 115) -split '\|' | Select-Object -First 1) $want
   if ($null -eq $grid -or [Math]::Abs($grid - $want) -ge 1) { $problems += "مجموع القطع $grid مش $want" }
-  $d = SC-Num (AM-Read -200 145 -110 162); if ($null -eq $d -or [Math]::Abs($d - $disc) -ge 1) { $problems += "الخصم $d مش $disc" }
-  $net = SC-Num (AM-Read -200 182 -110 200)
+  $d = AM-NumAs (AM-Read -200 145 -110 162) $disc; if ($null -eq $d -or [Math]::Abs($d - $disc) -ge 1) { $problems += "الخصم $d مش $disc" }
+  $net = AM-NumAs (AM-Read -200 182 -110 200) ([decimal]$sale.net_ld)
   if ($null -eq $net -or [Math]::Abs($net - [decimal]$sale.net_ld) -ge 1) { $problems += "الصافي $net مش $($sale.net_ld)" }
   for ($i = 0; $i -lt 5; $i++) {
     $dy = 118 + 17.5 * $i
-    $cur = (AM-Read 505 ($dy - 8) 545 ($dy + 8)) -replace '[^A-Za-z]', ''; $a = SC-Num (AM-Read 425 ($dy - 8) 505 ($dy + 8))
+    $cur = (AM-Read 505 ($dy - 8) 545 ($dy + 8)) -replace '[^A-Za-z]', ''; $a = AM-NumAs (AM-Read 425 ($dy - 8) 505 ($dy + 8)) $(if ($i -lt $pays.Count) { [decimal]$pays[$i].amount_ld } else { 0 })
     if ($i -lt $pays.Count) {
       if ($cur.ToUpper() -ne ([string]$pays[$i].account).ToUpper() -or $null -eq $a -or [Math]::Abs($a - [decimal]$pays[$i].amount_ld) -ge 1) { $problems += "سطر الدفع $($i+1): '$cur' $a" }
     } elseif ($a -and $a -ge 1) { $problems += "سطر دفع زايد $($i+1): '$cur' $a" }
   }
-  $baqi = SC-Num (AM-Read 425 198 505 215)
+  $baqi = AM-NumAs (AM-Read 425 198 505 215) 0
   if ($null -eq $baqi -or [Math]::Abs($baqi) -ge 1) { $problems += "الباقي $baqi مش صفر" }
   if (AM-ScreenHas 'Alert|Rate should|No Stock') { $problems += 'فيه تنبيه مفتوح' }
   AM-Log ("final check: " + $(if ($problems.Count) { $problems -join ' ; ' } else { 'all ok' }))
@@ -413,6 +597,7 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
   # SAVE. Then wait for Amarsoft to go back to browse mode with this invoice number. Anything else on screen
   # (an alert, a print window, a question) = stop and leave it to the employee: never answer it blind.
   AM-Log "SAVING invoice $qayd"
+  $script:AM_At = [pscustomobject]@{ step = 'saving'; line = 0; qayd = $qayd }   # a stop from here: «كمّل» first looks whether it saved
   AM-Click -121 248
   $done = $false
   for ($k = 0; $k -lt 15 -and -not $done; $k++) {
@@ -425,7 +610,7 @@ function AM-TypeSale($sale, [string]$mode = 'dry') {
     try { [void](AM-FindAnchor) } catch { continue }
     if (-not (AM-IsEditing)) { $done = $true }
   }
-  if (-not $done) { AM-Fail 'SAVE_UNSURE' "ضغطت حفظ وما نعرفش إذا الفاتورة $qayd انحفظت — الموظف يتأكد" }
+  if (-not $done) { AM-Fail 'SAVE_UNSURE' "ضغطت حفظ وما قدرتش نشوف إذا الفاتورة $qayd انحفظت (الشاشة مش قدامي) — رجّع أمارسوفت قدام واضغط «كمّل» يتأكد ويكمّل" }
   $shown = (AM-Read 470 -86 552 -64) -replace '\D', ''
   AM-Log "SAVED: browse mode again, record shows $shown (typed as $qayd)"
   return [pscustomobject]@{ state = 'saved'; invoice_no = $qayd; gold = $gold }

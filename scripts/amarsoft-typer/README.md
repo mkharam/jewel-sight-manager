@@ -9,7 +9,7 @@ with Windows.
 
 **New branch PC:** copy this folder (or the zip «كاتب الفواتير - تركيب.zip») to the PC, double-click `install.cmd`
 (in the zip: «تركيب كاتب الفواتير.cmd»), pick the branch. It copies the files, writes `config.json` (mode `autotype`),
-makes both shortcuts and starts the typer. Then «دخول» with an app account of that branch (or admin). The PC needs a
+makes both shortcuts and starts the typer. No sign-in: the typer shows a 4-digit code and the owner taps «وافق» on it in the\napp («بيع من التلفون», top card, admin only); the PC gets a key for its branch only. The PC needs a
 1920×1080 screen and Remote Desktop to Amarsoft full screen on «مبيعات المفرق». Sellers' sales carry their Amarsoft
 code only when `amarsoft_salesmen.profile_id` links their app account (else the PC asks «مين البياع؟»).
 
@@ -17,10 +17,10 @@ code only when `amarsoft_salesmen.profile_id` links their app account (else the 
 
 | file | what |
 |---|---|
-| `amarsoft-typer.ps1` | the small always-on-top window: pending sales every 20 s, «اكتب في أمارسوفت», «رجّعها», «دخول», «وقّف/كمّل» |
+| `amarsoft-typer.ps1` | the small always-on-top window: pending sales every 20 s; in the automatic modes only «وقّف/كمّل» («اكتب في أمارسوفت», «رجّعها» in review mode) |
 | `amarsoft.ps1` | drives Amarsoft: `AM-TypeSale $sale 'dry' \| 'type' \| 'save'`, `AM-Discard` |
 | `screen.ps1` | screen helpers: OCR (Windows.Media.Ocr, en-US), mouse/keys with safety guards, Arabic clipboard |
-| `auth.ps1`, `login.ps1` | sign-in with the app account, in a normal Arabic window opened by «دخول» (the console can't show Arabic) (the owner types the password himself; only an encrypted refresh token is kept in `session.dat`, DPAPI, this Windows user) |
+| `auth.ps1` | no account: the PC pairs with a 4-digit code the owner approves in the app (`typer_pair_request/poll`, `typer_device_decide`); its device key (sha256 only in the DB, branch-bound) is kept in `device.dat` (DPAPI, this Windows user) and sent as `x-typer-token` |
 | `feed-test.ps1` | prints the pending sales (phones masked) |
 | `dry-run.ps1` | types test sales and DISCARDS them (never saves) — run after any change |
 | `amarsoft-steps.md` | what was learned on the Amarsoft screen |
@@ -69,9 +69,29 @@ invoice, customer copy ticked) → list «عرض/طباعة» = PDF, عرض, ط�
 through Remote Desktop Easy Print) → OK → both close. Each window is found first (OCR: the من/إلى pair; «Number of
 copies», OK = its «Number» word + (34, 95) — OCR is English-only, misses OK/Cancel and sometimes «Properties»; the
 Windows window can take 10 s+, so it looks for ~25 s); if one is missing it stops for the employee.
+Printer shortcut (config `print_shortcut`, the installer asks; حي الأندلس = `hey`, A5 colour; «hey andalus» is A5 black): before OK it
+presses «Properties» (OK + (57, -238)) and picks that «Printing Shortcuts» entry. That HP window (hpPE.exe, WPF) opens
+on the PC itself, not inside Remote Desktop, so it is driven by UI Automation ids (`listPrintingShortcuts`, `OkButton`).
+Tested 2026-12-13 on invoice 1305.
 First full auto run: 2026-12-11, invoice 1302 typed + saved by itself; print finished by hand-script (window was late).
 `auto` (owner's choice since 2026-12-10): types, saves, prints. `autotype`: the employee saves, then it prints.
 Remote Desktop full screen: the typer sends mstsc «maximize» (= full screen), then Ctrl+Alt+Break as a fallback.
+Owner's rule (2026-12-13): touching the mouse must not stop it, only «وقّف». So the Remote Desktop window is found by
+class (TscShellContainerClass; the full-screen top bar fooled Process.MainWindowHandle → «RDP_MISSING»), focus/full
+screen are retried ~8 s, the «VAT %» anchor is looked for near its last place first (zoom 3), then the whole screen,
+then 480×240 tiles at zoom 1.5 (the whole screen often misses the narrow header), and followed if moved.
+
+**«وقّف» / «كمّل» (13 Dec):** while it types, a red «وقّف» sits bottom-right over Remote Desktop (a no-activate label:
+never takes the keyboard; painted black in every screen picture). It stops only at safe points (`AM-Checkpoint`):
+`customer` (invoice open, nothing typed: «كمّل» drops it and starts over), `line N` (item dialog on an empty line,
+pieces 1..N-1 kept and checked: the barcode box must be empty after «استمرار»), `after_items` («كمّل» redoes discount,
+payments, full check, save), `saving` («حفظ» pressed: «كمّل» looks whether it saved, then reports and prints). The
+point is kept in `resume.json` (also after a stop on a problem, and across restarts: the typer starts paused and says
+where). «كمّل» never retypes an invoice that was cancelled meanwhile (it may have been typed by hand): double-click
+the sale in the list to type it again. Clicks carry their position (MOVE flag) so a moving hand can't redirect them.
+Test: a dry sale paused after piece 1 and resumed → piece 2 only, total right, discarded (13 Dec, invoice 1307).
+Account: any account of that branch can run it (feed/result check `phone_sale_can_type`: admin/supervisor or the
+account's own branch). Use the branch's manager or shared account on shop PCs, not the admin.
 Started from a Claude session, the typer closes when that session restarts: start it from the shortcut.
 
 ## Status (2026-12-08)

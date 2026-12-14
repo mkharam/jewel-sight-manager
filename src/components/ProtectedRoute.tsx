@@ -35,7 +35,7 @@ export default function ProtectedRoute({ children }: { children: React.ReactNode
             مرحباً {profile?.full_name ?? ""} — لا يمكنك رؤية البضاعة حتى يقوم المدير العام
             بتعيينك في أحد الفروع. تواصل معه لتفعيل حسابك.
           </p>
-          <Button variant="outline" className="w-full" onClick={() => supabase.auth.signOut()}>
+          <Button variant="outline" className="w-full" onClick={() => supabase.auth.signOut({ scope: "local" })}>
             تسجيل الخروج
           </Button>
         </div>
