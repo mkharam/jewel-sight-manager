@@ -87,7 +87,10 @@ $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Str
 $script:SC_Await = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
   $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
 function SC-Await($op, [Type]$t) { $task = $script:SC_Await.MakeGenericMethod($t).Invoke($null, @($op)); $task.Wait(-1) | Out-Null; $task.Result }
-$script:SC_Ocr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+$null = [Windows.Globalization.Language, Windows.Globalization, ContentType = WindowsRuntime]
+# English OCR always: the first Windows language can be Arabic (Nawfaliyin 2026-12-15), and Arabic OCR cannot read «VAT %».
+$script:SC_Ocr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('en-US'))
+if (-not $script:SC_Ocr) { $script:SC_Ocr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
 
 # $script:SC_Mask: the typer's own «وقّف» button on screen while it types — painted black in every picture so the
 # reading never sees it (Amarsoft's background there is black too).
@@ -149,7 +152,7 @@ public static class ATRdp {
     var r = new List<IntPtr>();
     EnumWindows((h, l) => { var c = new StringBuilder(100); GetClassName(h, c, 100); if (c.ToString() != "TscShellContainerClass") return true;
       var t = new StringBuilder(300); GetWindowText(h, t, 300); string s = t.ToString();
-      if (s.IndexOf(server, StringComparison.OrdinalIgnoreCase) >= 0 && s.Contains(":3389")) r.Add(h); return true; }, IntPtr.Zero);
+      if (s.IndexOf(server, StringComparison.OrdinalIgnoreCase) >= 0 && System.Text.RegularExpressions.Regex.IsMatch(s, @":\d{2,5}")) r.Add(h); return true; }, IntPtr.Zero);
     return r.ToArray();
   }
 }

@@ -86,12 +86,18 @@ function AM-FindAnchor {
 $script:AM_D = $null
 # The branch's salesman codes (the typer window sets them from the feed; 01..04 = حي الأندلس).
 $script:AM_SmanCodes = @('01', '02', '03', '04')
+# Pieces without a barcode: the phone sends «18K GEN». Each branch's Amarsoft has its own stock code (owner).
+# Key = branch|karat, filled from config gen_codes (the branch file, e.g. branches\05.json: {"18": "18KGENRAL"}).
+$script:AM_Branch = ''
+$script:AM_GenCodes = @{}
+function AM-GenCode([string]$tag) { if ($tag -match '^\s*(\d\d)\s*K\s*GEN') { return [string]$script:AM_GenCodes["$($script:AM_Branch)|$($Matches[1])"] }; return $null }
+function AM-IsGen([string]$tag) { return ($tag -match '^\s*\d\d\s*K\s*GEN') }
 function AM-SmanListOpen {
   $ws = @(); foreach ($l in (SC-Ocr 0 0 1920 1080 1.5)) { foreach ($w in $l.Words) { if ($w.Text -match '^\d\d$' -and $script:AM_SmanCodes -contains $w.Text) { $ws += $w } } }
   foreach ($a in $ws) {
     $col = @($ws | Where-Object { [Math]::Abs($_.X - $a.X) -le 6 } | Sort-Object Y)
     if ($col.Count -ge [Math]::Min(3, $script:AM_SmanCodes.Count)) {
-      $okGap = $true; for ($i = 1; $i -lt $col.Count; $i++) { $d = $col[$i].Y - $col[$i-1].Y; if ($d -lt 10 -or $d -gt 30) { $okGap = $false } }
+      $okGap = $true; for ($i = 1; $i -lt $col.Count; $i++) { $d = $col[$i].Y - $col[$i-1].Y; if ($d -lt 10 -or $d -gt 80) { $okGap = $false } }
       if ($okGap) { return $true }
     }
   }
@@ -212,6 +218,69 @@ function AM-WinPrintDialog {
 # that «Printing Shortcuts» entry (A5, black) before OK. The printer's «Properties» window (HP: hpPE.exe, WPF) opens on
 # THIS PC, not inside Remote Desktop, so it is driven by UI Automation (names of its controls), not by OCR.
 $script:AM_PrintShortcut = ''
+# config print_color (النوفليين): Amarsoft starts every print in black and white; pick «اللون» in Properties each time.
+$script:AM_PrintColor = $false
+$script:SC_OcrAr = $null
+function AM-OcrAr([int]$x, [int]$y, [int]$w, [int]$h, [double]$sc = 1.5) {
+  if (-not $script:SC_OcrAr) {
+    $null = [Windows.Globalization.Language, Windows.Globalization, ContentType = WindowsRuntime]
+    $script:SC_OcrAr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('ar-SA'))
+  }
+  if (-not $script:SC_OcrAr) { return @() }
+  $keep = $script:SC_Ocr; $script:SC_Ocr = $script:SC_OcrAr
+  try { return @(SC-Ocr $x $y $w $h $sc) } finally { $script:SC_Ocr = $keep }
+}
+# The printer Properties window: the word «اللون» on the same line as «أسود وأبيض» (the colour radio's label; the
+# group title «اللون» is higher up). Returns that word, or $null when the window isn't there.
+function AM-ColorWord {
+  $ws = @(foreach ($l in (AM-OcrAr 0 0 1920 1080 1.5)) { foreach ($w in $l.Words) { $w } })
+  $bw = @($ws | Where-Object { $_.Text -match 'سود' })
+  foreach ($b in $bw) { foreach ($w in $ws) { if ($w.Text -match 'لون' -and [Math]::Abs(($w.Y + $w.H / 2) - ($b.Y + $b.H / 2)) -lt 12) { return $w } } }
+  return $null
+}
+# selected radio = a blue circle just right of its label (RTL)
+function AM-BlueNear($w) {
+  $x = [int]($w.X + $w.W); $y = [int]($w.Y - 8); $b = SC-Grab $x $y 45 ([int]($w.H + 16)); $n = 0
+  for ($i = 0; $i -lt $b.Width; $i++) { for ($j = 0; $j -lt $b.Height; $j++) { $c = $b.GetPixel($i, $j); if ($c.B -gt 150 -and $c.B -gt $c.R + 60) { $n++ } } }
+  $b.Dispose(); return $n
+}
+if (-not ('ATDlg' -as [type])) {
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class ATDlg {
+  delegate bool P(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(P cb, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, P cb, IntPtr l);
+  [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static IntPtr Find(IntPtr top, int id) { IntPtr r = IntPtr.Zero; EnumChildWindows(top, (h, l) => { if (GetDlgCtrlID(h) == id) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
+  // Remote Desktop's printer settings dialog: a visible #32770 window of mstsc with the colour radios 1262/1264
+  public static IntPtr FindPrefs() { IntPtr r = IntPtr.Zero; EnumWindows((h, l) => {
+      if (!IsWindowVisible(h)) return true; var c = new StringBuilder(64); GetClassName(h, c, 64); if (c.ToString() != "#32770") return true;
+      uint pid; GetWindowThreadProcessId(h, out pid); string pn = ""; try { pn = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch {}
+      if (pn == "mstsc" && Find(h, 1264) != IntPtr.Zero && Find(h, 1262) != IntPtr.Zero) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
+  public static int Checked(IntPtr h) { return (int)SendMessage(h, 0x00F0, IntPtr.Zero, IntPtr.Zero); }
+  public static void Click(IntPtr h) { SendMessage(h, 0x00F5, IntPtr.Zero, IntPtr.Zero); }
+  public static void PostClick(IntPtr h) { PostMessage(h, 0x00F5, IntPtr.Zero, IntPtr.Zero); }
+}
+"@
+}
+function AM-PrintColorRemote {
+  $h = [IntPtr]::Zero
+  for ($k = 0; $k -lt 20 -and $h -eq [IntPtr]::Zero; $k++) { Start-Sleep -Milliseconds 500; $h = [ATDlg]::FindPrefs() }
+  if ($h -eq [IntPtr]::Zero) { AM-Fail 'PRINT_COLOR' 'ضغطت «Properties» وما طلعتش إعدادات الطابعة — اختار «اللون» بيدك، موافق، وبعدين OK' }
+  $col = [ATDlg]::Find($h, 1264)
+  if ([ATDlg]::Checked($col) -ne 1) { [ATDlg]::Click($col); Start-Sleep -Milliseconds 400 }
+  if ([ATDlg]::Checked($col) -ne 1) { AM-Fail 'PRINT_COLOR' 'ما قدرتش نختار «اللون» في إعدادات الطابعة — اختاره بيدك، موافق، وبعدين OK' }
+  AM-Log 'print: «اللون» picked in the printer settings'
+  [ATDlg]::PostClick([ATDlg]::Find($h, 1))   # موافق
+  for ($k = 0; $k -lt 20; $k++) { Start-Sleep -Milliseconds 300; if (-not [ATDlg]::IsWindowVisible($h)) { return } }
+  AM-Fail 'PRINT_PROPERTIES_OPEN' 'نافذة إعدادات الطابعة مازالت مفتوحة — اضغط موافق وبعدين OK بيدك'
+}
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 if (-not ('ATPrefWin' -as [type])) {
 Add-Type -TypeDefinition @'
@@ -303,10 +372,23 @@ function AM-PrintSaved([string]$no) {
     for ($k = 0; $k -lt 12 -and -not $okAt; $k++) { Start-Sleep -Milliseconds 800; $okAt = AM-WinPrintDialog }
     if (-not $okAt) { & $shot 'no-printer-2'; AM-Fail 'PRINT_DIALOG' "الفاتورة ${no}: بعد «Properties» ما لقيتش نافذة الطابعة — كمّلها بيدك" }
   }
+  if ($script:AM_PrintColor) {
+    SC-Click ($okAt.X + 57) ($okAt.Y - 238)   # «Properties», right of the printer name
+    AM-PrintColorRemote
+    $okAt = $null
+    for ($k = 0; $k -lt 12 -and -not $okAt; $k++) { Start-Sleep -Milliseconds 800; $okAt = AM-WinPrintDialog }
+    if (-not $okAt) { & $shot 'no-printer-3'; AM-Fail 'PRINT_DIALOG' "الفاتورة ${no}: بعد «اللون» ما لقيتش نافذة الطابعة — كمّلها بيدك" }
+  }
   SC-Click $okAt.X $okAt.Y   # OK
   Start-Sleep -Milliseconds 2500
   & $shot 'after'
   Get-ChildItem $dir -Filter *.png | Sort-Object LastWriteTime -Descending | Select-Object -Skip 9 | Remove-Item -Force
+  $left = AM-PrintPair $no
+  if ($left -and -not (AM-WinPrintDialog)) {
+    # النوفليين: Amarsoft's own print window stays open after printing: close it with its «إلغاء»
+    SC-Click ($left.X + $left.W / 2 - 216) ($left.Y + $left.H / 2 + 209); Start-Sleep -Milliseconds 1200
+    AM-Log "print ${no}: Amarsoft's print window was still open, closed it («إلغاء»)"
+  }
   if ((AM-WinPrintDialog) -or (AM-PrintPair $no)) { AM-Fail 'PRINT_LEFT_OPEN' "الفاتورة ${no}: نافذة الطباعة مازالت مفتوحة — كمّلها بيدك" }
   AM-Log "print ${no}: OK pressed, print windows closed"
   return 'printed'
@@ -340,6 +422,8 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
   foreach ($it in @($sale.items)) {
     if (-not $it.tag) { AM-Fail 'UNTAGGED' 'فيه قطعة بلا باركود — الكمبيوتر ما يكتبهاش، لازم الموظف' }
     if ($null -eq $it.price_ld) { AM-Fail 'NO_PRICE' "القطعة $($it.tag) بلا سعر" }
+    if ((AM-IsGen $it.tag) -and -not (AM-GenCode $it.tag)) { AM-Fail 'UNTAGGED' "القطعة $($it.tag) بلا باركود ورمزها في أمارسوفت الفرع هذا مش معروف — لازم الموظف" }
+    if ((AM-IsGen $it.tag) -and (-not $it.grams -or [decimal]$it.grams -le 0)) { AM-Fail 'NO_GRAMS' "القطعة $($it.tag) بلا وزن" }
   }
   $items = @($sale.items)
   $want = ($items | ForEach-Object { [decimal]$_.price_ld } | Measure-Object -Sum).Sum
@@ -349,6 +433,7 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
   # type; gone (cancelled — maybe typed again by hand) = NOT typed again by itself; another invoice open = untouched.
   $from = 'start'
   if ($resume -and $resume.qayd) {
+    if (AM-SmanListOpen) { AM-Log 'resume: salesman list open, closing it first'; SC-Keys '{ESC}' 1000; AM-FindAnchor | Out-Null }
     $shown = (AM-Read 470 -86 552 -64) -replace '\D', ''; $editing = AM-IsEditing
     AM-Log "resume: screen shows $shown editing=$editing"
     if ($shown -eq [string]$resume.qayd -and -not $editing) {
@@ -459,7 +544,20 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
     }
     # Clear the barcode box with End, Shift+Home, Delete: Ctrl+A over Remote Desktop with the Arabic keyboard
     # sometimes typed a letter (Qadisiyah 2026-12-14: 02000023 arrived as A02000023, price 0).
-    AM-DClick 293 0; SC-Keys '{END}' 100; SC-Keys '+{HOME}' 100; SC-Keys '{DEL}' 150; SC-TypeDigits $it.tag; SC-Keys '{TAB}' 1500
+    $gen = AM-GenCode $it.tag
+    AM-DClick 293 0; SC-Keys '{END}' 100; SC-Keys '+{HOME}' 100; SC-Keys '{DEL}' 150
+    if ($gen) {
+      SC-PasteArabic $gen; SC-Keys '{TAB}' 1500
+      # Amarsoft opens its code list with the code picked out: Enter takes it. Loaded = النقاء shows (0.75 for 18K).
+      $pur = $null
+      for ($k = 0; $k -lt 3; $k++) {
+        for ($w = 0; $w -lt 8; $w++) { $purT = (AM-DRead 212 28 262 44) -replace '[Oo]', '0'; $pur = if ($purT -match '[1-9]') { $purT.Trim() } else { $null }; if ($pur) { break }; Start-Sleep -Milliseconds 500 }
+        if ($pur) { break }
+        if ($k -lt 2) { SC-Keys '{ENTER}' 1000 }
+      }
+      if (-not $pur) { AM-Fail 'GEN_LIST' "رمز $gen ما تحمّلش في «تفاصيل الصنف» (قائمة الرموز)" }
+      AM-Log "line ${n}: $gen loaded (purity $pur) after $k Enter"
+    } else { SC-TypeDigits $it.tag; SC-Keys '{TAB}' 1500 }
     # Wait until Amarsoft has loaded the piece (its own line total appears) before going to the price:
     # keys sent while it loads are lost (Qadisiyah 2026-12-14: the 5,000 never reached «Value»).
     for ($k = 0; $k -lt 12; $k++) { if ($null -ne (SC-Num ((AM-DRead -317 28 -237 44) -split '\|' | Select-Object -First 1))) { break }; Start-Sleep -Milliseconds 500 }
@@ -467,7 +565,18 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
     $al = AM-AlertText
     if ($al -match 'Stock|Proceed|Alert') { AM-DClick 131 87; AM-Fail 'NO_STOCK' "القطعة $($it.tag): أمارسوفت يقول مش في المخزون" }
     # focus is on the name: 4 x Tab -> Value
-    SC-Keys '{TAB}' 300; SC-Keys '{TAB}' 300; SC-Keys '{TAB}' 300; SC-Keys '{TAB}' 400
+    if ($gen) {
+      # no-barcode piece: Amarsoft leaves الوزن at 0. name -> العدد (left 0, as the employees do: invoice 1088)
+      # -> الوزن (grams) -> Rate -> Value
+      SC-Keys '{TAB}' 300
+      # Amarsoft is still loading the piece here (its 0 total shows at once): wait, then click the weight box itself.
+      Start-Sleep -Milliseconds 2000
+      AM-DClick 294 35; SC-Keys '{END}' 100; SC-Keys '+{HOME}' 100; SC-Keys '{DEL}' 150; SC-TypeDigits (([decimal]$it.grams).ToString('0.###', [Globalization.CultureInfo]::InvariantCulture))
+      SC-Keys '{TAB}' 300; SC-Keys '{TAB}' 400
+      $wtT = ((AM-DRead 262 28 328 44) -split '\|' | Select-Object -First 1) -replace '[Oo]', '0'; $wt = ($wtT -replace '\D', '').TrimStart('0'); $wtWant = (([decimal]$it.grams).ToString('0.000', [Globalization.CultureInfo]::InvariantCulture) -replace '\D', '').TrimStart('0')
+      if (-not $wt -or $wt -ne $wtWant) { AM-Fail 'WEIGHT' "وزن القطعة $($it.tag) في أمارسوفت ($wtT) مش $($it.grams)" }
+      AM-Log "line ${n}: no-barcode piece $($it.tag) as $gen, weight $wtT"
+    } else { SC-Keys '{TAB}' 300; SC-Keys '{TAB}' 300; SC-Keys '{TAB}' 300; SC-Keys '{TAB}' 400 }
     SC-TypeDigits ('{0:0.###}' -f [decimal]$it.price_ld); SC-Keys '{ENTER}' 1200
     $tip = if (AM-ScreenHas 'Rate should') { 'Rate should be more than ...' } else { '' }
     if ($tip -match 'Rate should') { AM-Fail 'FLOOR' "سعر القطعة $($it.tag) تحت الحد الأدنى في أمارسوفت ($tip)" }
@@ -481,7 +590,7 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
     # didn't take: press it once more, then stop (never go on as if it were in).
     for ($k = 0; $k -lt 3; $k++) {
       $codeNow = (AM-DRead 245 -9 345 9) -replace '\D', ''
-      if ($codeNow -notlike "*$($it.tag.Substring(2))*") { break }
+      $keep = if ($gen) { $gen -replace '\D', '' } else { $it.tag.Substring(2) }; if ($codeNow -notlike "*$keep*") { break }
       if ($k -lt 2) { AM-Log "line $n still shows $($it.tag) after «استمرار»: pressing it again"; AM-DClick 226 112; Start-Sleep -Milliseconds 1300 }
     }
     if ($k -ge 3) { AM-Fail 'LINE_NOT_KEPT' "القطعة $($it.tag) ما دخلتش في الفاتورة («استمرار» ما خدمش)" }

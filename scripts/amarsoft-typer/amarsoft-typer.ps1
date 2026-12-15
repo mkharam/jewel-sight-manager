@@ -47,6 +47,10 @@ if ($NoAuto) { $mode = 'review' }
 $script:printAuto = -not ($cfg.PSObject.Properties['print'] -and $cfg.print -eq $false)
 # config.json → print_shortcut: printer «Properties» → «Printing Shortcuts» entry to pick each time (حي الأندلس: 'hey' = A5 ملوّن)
 if ($cfg.print_shortcut) { $script:AM_PrintShortcut = [string]$cfg.print_shortcut }
+# config.json → print_color: true = pick «اللون» in the printer's Properties each time (النوفليين)
+if ($cfg.print_color) { $script:AM_PrintColor = $true }
+# config.json → gen_codes: Amarsoft stock code of no-barcode pieces («18K GEN»), per karat (النوفليين: {"18": "18KGENRAL"})
+if ($cfg.gen_codes) { foreach ($p in $cfg.gen_codes.PSObject.Properties) { $script:AM_GenCodes["$($cfg.branch)|$($p.Name)"] = [string]$p.Value } }
 $script:printWait = $null
 $script:busy = $false
 $script:typing = $false
@@ -245,7 +249,7 @@ function Type-Sale($sale, [bool]$save, $resume = $null) {
     $amMode = if ($save) { 'save' } else { 'type' }
     # the salesman list is recognised by this branch's codes
     $codes = @($script:feed.salesmen | ForEach-Object { [string]$_.code } | Where-Object { $_ -match '^\d\d$' })
-    if ($codes.Count) { $script:AM_SmanCodes = $codes }
+    if ($codes.Count) { $script:AM_SmanCodes = $codes }; $script:AM_Branch = [string]$script:feed.branch
     $r = AM-TypeSale $sale $amMode $resume
     Clear-ResumeFor $sale.id
     if ($r.state -eq 'by_hand') {
@@ -400,7 +404,7 @@ $tick = New-Object Windows.Forms.Timer; $tick.Interval = 20000
 $tick.Add_Tick({
   Refresh-Feed
   if ($mode -eq 'review' -or $script:paused -or $script:busy -or $script:printWait -or -not $script:feed) { return }
-  if ([ATIdle]::IdleMs() -lt 45000) { return }
+  # (owner 2026-12-15: start even if the mouse moved: no idle wait)
   $next = @($script:feed.sales) | Where-Object { -not $_.typer_state -and -not $_.typed_at -and $script:skip -notcontains $_.id } | Select-Object -First 1
   if (-not $next) { return }
   $script:busy = $true

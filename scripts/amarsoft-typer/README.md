@@ -111,3 +111,34 @@ Started from a Claude session, the typer closes when that session restarts: star
 Dry runs pass (credit split, two pieces cash, bank + discount). Not yet done with the owner: the first real save
 (what «حفظ» shows, printing), the sign-in on the shop PC, pieces without barcode (the phone app has no karat/weight
 for them yet → the typer stops and leaves them to the employee).
+
+## Branch settings: one file per branch (`branches/<code>.json`)
+
+Each branch keeps its own settings in its own file; the installer lists the branches from these files and the chosen
+one becomes that PC's `config.json` (plus `"mode": "auto"`). To change one branch, edit only its file and rebuild the zip.
+
+| file | branch | settings |
+|---|---|---|
+| `branches/01.json` | حي الأندلس | `print_shortcut: "hey"` (A5 colour) |
+| `branches/02.json` | القادسية | `print_shortcut: "طباعة يومية عامة"` |
+| `branches/03.json` | الجرابة | — |
+| `branches/05.json` | النوفليين | `print_color: true`, `gen_codes: {"18": "18KGENRAL"}` |
+
+- `print_shortcut`: entry of the printer's «Printing Shortcuts» picked in «Properties» before each print (HP hpPE driver).
+- `print_color`: Amarsoft starts every print in black and white; pick «اللون» in «Properties» each time. That window
+  is a local Remote Desktop (mstsc) dialog: «اللون» is control 1264 («أسود وأبيض» 1262, «موافق» 1), set by window messages.
+- `gen_codes`: Amarsoft stock code for pieces without a barcode (the phone sends «18K GEN»), per karat. Without a code
+  for its branch such a piece is left to the employee, as before.
+
+## Fixes from النوفليين (2026-12-15), all tested on Amarsoft (dry runs, then the real sale → invoice 1089)
+
+- OCR is always English (en-US): with Arabic as the first Windows language the Arabic OCR read «VAT %» as «7ا %» (NO_SCREEN).
+- Remote Desktop window found with any port in its title (النوفليين uses :9389, not :3389).
+- Salesman list recognised even when OCR misses a row (gap up to ~3 rows).
+- No more "untouched for 45 s" wait before a sale starts (owner: keep working even if the mouse moves).
+- «كمّل» with the salesman list still open: the list is closed first. Before, it covered «حفظ», the invoice looked
+  saved and the sale was wrongly marked "saved by hand".
+- No-barcode pieces (`gen_codes`): paste the code, Enter in Amarsoft's code list until the piece loads (النقاء shows),
+  click the weight box and type the grams (العدد stays 0, as the employees do), check the weight by its digits, then the amount.
+- Amarsoft's own print window stays open after printing at النوفليين: closed with its «إلغاء».
+- Installer: the desktop shortcut with an Arabic name is saved under an ASCII name, then renamed (WScript.Shell can't save it).
