@@ -3,6 +3,7 @@
 // والترتيب بأي جايزة. تحت كل موظف: مركزه في الثلاثة، 💪 قوته (ميدالياته)، ⬇️ ضعفه (وين ضاعت نقاطه)، والضغط عليه
 // يورّي «باش يربح» بالأرقام. «شن ناقصه» بالكلام (شن ناقص وشن يدير، و«ضاعت عليه 7 نقاط من 100») مش «الولاء −7». بلا تقييم المشرف (ما يبانش للموظفين؛ يدخل في الاجتماع).
 // المشرفين ما يبانوش للموظفين — المدير العام بس يشوفهم (لحالهم، بيناتهم)، ويشوف الوزن والفلوس تحت كل واحد.
+// والمدير العام في تفاصيل الموظف عنده «فواتيره بالتفصيل» (InvoiceIssues): كل فاتورة بوقتها وشن ناقصها.
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,6 +20,7 @@ import { RACES, buildBoard, ptsWord, raceBoard, toQualityRow, type BoardItem, ty
 import MonthPicker from "@/components/MonthPicker";
 import { usePeriodParam } from "@/hooks/usePeriodParam";
 import { TabLink } from "@/components/PageTabs";
+import InvoiceIssues from "@/components/team/InvoiceIssues";
 import { cn } from "@/lib/utils";
 
 type Row = {
@@ -420,6 +422,7 @@ function EmployeeStats({ item, name, branchName, period, isAdmin, me, nameOf }: 
               {d.mine && i === 0 && <PartsTable it={d.mine} me={me} />}
             </Card>
           ))}
+          {isAdmin && <InvoiceIssues {...rangeOf(period)} branch={item.branch_code} sman={item.sman} />}
           {isAdmin && (
             <Link to={`/shops?tab=invoices&sman=${encodeURIComponent(item.id)}`} className="block text-center text-sm text-primary underline underline-offset-2 py-2">
               كل فواتيره في «المحلات»
