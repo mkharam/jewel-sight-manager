@@ -28,6 +28,40 @@ function AM-ReadBox($a, $b) {
   return ''
 }
 function AM-Read([double]$dx1, [double]$dy1, [double]$dx2, [double]$dy2) { AM-ReadBox (AM-P $dx1 $dy1) (AM-P $dx2 $dy2) }
+# «رقم القيد»: the longest digit run. A new invoice's box reads «1090 1» (its edge as a 1; النوفليين 2026-12-15).
+# Any real amount in an OCR text: numbers with a decimal point, cut to 3 decimals, above 0. A box edge read as an extra
+# «1» («0.0001», or a lone «1») does not count.
+function AM-AnyAmount([string]$t) {
+  foreach ($m in [regex]::Matches(($t -replace '[Oo]', '0'), '\d[\d,]*\.\d+')) {
+    $p = ($m.Value -replace ',', '') -split '\.'; $v = [decimal]::Parse($p[0] + '.' + $p[1].Substring(0, [Math]::Min(3, $p[1].Length)), [Globalization.CultureInfo]::InvariantCulture)
+    if ($v -gt 0) { return $true }
+  }
+  return $false
+}
+if (-not ('ATKeyb' -as [type])) {
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class ATKeyb { [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra); }
+"@
+}
+# Ctrl+V held long enough for Remote Desktop to pass the Ctrl on (SendKeys' fast ^v sometimes arrived as a plain «v»).
+function AM-PasteSlow([string]$s) {
+  if (-not [ATWin]::SetArabicClipboard($s)) { throw 'CLIPBOARD_BUSY' }
+  Start-Sleep -Milliseconds 500
+  SC-Guard
+  [ATKeyb]::keybd_event(0x11, 0x1D, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 120
+  [ATKeyb]::keybd_event(0x56, 0x2F, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60
+  [ATKeyb]::keybd_event(0x56, 0x2F, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 120
+  [ATKeyb]::keybd_event(0x11, 0x1D, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 500
+}
+# Dark columns inside the new-customer card's name box («العميل»), measured from the card's phone word (gx, gy).
+function AM-NameInk([double]$gx, [double]$gy, [double]$K) {
+  $x0 = [int]($gx - 180 * $K); $y0 = [int]($gy + 12 * $K); $w = [int](280 * $K); $h = [int](13 * $K)
+  $b = SC-Grab $x0 $y0 $w $h; $n = 0
+  for ($x = 0; $x -lt $b.Width; $x++) { for ($y = 0; $y -lt $b.Height; $y++) { $c = $b.GetPixel($x, $y); if ($c.R -lt 110 -and $c.G -lt 110 -and $c.B -lt 110) { $n++; break } } }
+  $b.Dispose(); return $n
+}
+function AM-Qayd { $r = @([regex]::Matches((AM-Read 470 -86 552 -64), '\d+') | ForEach-Object { $_.Value } | Sort-Object Length -Descending); if ($r.Count) { return [string]$r[0] }; return '' }
 
 # Amarsoft shows every amount with 3 decimals («250.000»). OCR sometimes drops the dot or reads it as a comma
 # («250000», «250,000»; the net as «24,750000»), and SC-Num then reads 250 thousand. 13 Dec, sale cb5a9b23: the
@@ -186,7 +220,7 @@ function AM-SavedState([string]$no) {
   if (-not $p) { return 'unknown' }
   $script:AM_C = @([double]$p[0], [double]$p[1])
   if (AM-IsEditing) { return 'open' }
-  $shown = (AM-Read 470 -86 552 -64) -replace '\D', ''
+  $shown = (AM-Qayd)
   if ($shown -eq $no) { return 'saved' }
   if ($shown) { return 'gone' }
   return 'unknown'
@@ -389,6 +423,8 @@ function AM-PrintSaved([string]$no) {
     SC-Click ($left.X + $left.W / 2 - 216) ($left.Y + $left.H / 2 + 209); Start-Sleep -Milliseconds 1200
     AM-Log "print ${no}: Amarsoft's print window was still open, closed it («إلغاء»)"
   }
+  # the print windows take a moment to go (النوفليين 2026-12-15: checked after 1.2 s, still closing = false alarm): wait up to 6 s
+  for ($k = 0; $k -lt 12 -and ((AM-WinPrintDialog) -or (AM-PrintPair $no)); $k++) { Start-Sleep -Milliseconds 500 }
   if ((AM-WinPrintDialog) -or (AM-PrintPair $no)) { AM-Fail 'PRINT_LEFT_OPEN' "الفاتورة ${no}: نافذة الطباعة مازالت مفتوحة — كمّلها بيدك" }
   AM-Log "print ${no}: OK pressed, print windows closed"
   return 'printed'
@@ -434,7 +470,7 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
   $from = 'start'
   if ($resume -and $resume.qayd) {
     if (AM-SmanListOpen) { AM-Log 'resume: salesman list open, closing it first'; SC-Keys '{ESC}' 1000; AM-FindAnchor | Out-Null }
-    $shown = (AM-Read 470 -86 552 -64) -replace '\D', ''; $editing = AM-IsEditing
+    $shown = (AM-Qayd); $editing = AM-IsEditing
     AM-Log "resume: screen shows $shown editing=$editing"
     if ($shown -eq [string]$resume.qayd -and -not $editing) {
       if ($resume.step -eq 'saving') {   # it had pressed «حفظ» itself and couldn't see the result: saved = go on (print)
@@ -462,9 +498,9 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
     if (AM-IsEditing) { AM-Fail 'BUSY' 'فيه فاتورة فاضية مفتوحة وما قدرتش نلغيها — اضغط «إلغاء» في أمارسوفت وعاود' }
     AM-Log 'empty open invoice cancelled'
   }
-  $before = SC-Num ((AM-Read 470 -86 552 -64) -replace '\|', '')
+  $before = SC-Num (AM-Qayd)
   AM-Click -150 -40; SC-Keys '{F5}' 1500
-  $qayd = (AM-Read 470 -86 552 -64) -replace '\D', ''
+  $qayd = (AM-Qayd)
   AM-Log "new invoice: before=$before now=$qayd"
   # New = editing AND a number above the one shown before (the screen may show an older invoice, not the last one:
   # 1287 shown, new = 1302). Same number = still browsing / editing an old invoice.
@@ -494,7 +530,21 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
       AM-Log 'guest dialog (new customer)'
       $gx = $guest.X + $guest.W / 2; $gy = $guest.Y + $guest.H / 2; $K = $script:AM_K
       $nm = if ($sale.customer_name) { $sale.customer_name } else { 'زبون' }
-      SC-Click ($gx - 70 * $K) ($gy + 17 * $K); SC-PasteArabic $nm
+      # Paste the name with Ctrl held down slowly, then check the box: over Remote Desktop the Ctrl of Ctrl+V can get lost
+      # and a plain «v» is typed (النوفليين 2026-12-15: the customer was named «V»). Enough text width and no lone v/V =
+      # ok; otherwise clear and paste again; still wrong = stop here, before Enter (the card is open, no customer yet).
+      $nmOk = $false; $need = [Math]::Max(12, 3 * ($nm -replace '\s', '').Length)
+      for ($t = 0; $t -lt 3 -and -not $nmOk; $t++) {
+        # click the name box only while it is empty: a click on a filled name box makes Amarsoft jump to رقم الهوية
+        if (-not $t) { SC-Click ($gx - 70 * $K) ($gy + 17 * $K); Start-Sleep -Milliseconds 400 }
+        else { SC-Keys '{END}' 100; SC-Keys '+{HOME}' 100; SC-Keys '{DEL}' 300 }
+        AM-PasteSlow $nm; Start-Sleep -Milliseconds 400
+        $ink = AM-NameInk $gx $gy $K
+        $lat = ((@(SC-Ocr ([int]($gx - 180 * $K)) ([int]($gy + 10 * $K)) ([int](280 * $K)) ([int](17 * $K)) 3.0) | ForEach-Object { $_.Text }) -join ' ').Trim()
+        $nmOk = ($ink -ge $need) -and -not ($lat -match '^[vV]$')
+        AM-Log "guest card: name try $($t + 1): text width $ink (need $need)$(if ($lat) { ", OCR '$lat'" }) -> $(if ($nmOk) { 'ok' } else { 'again' })"
+      }
+      if (-not $nmOk -and $mode -ne 'dry') { AM-Fail 'GUEST_NAME' "اسم الزبون الجديد ($nm) ما انكتبش صح في البطاقة — اكتبه بيدك واضغط Enter" }
       if ($mode -eq 'dry') { SC-Keys '{ESC}' 1200; AM-Log 'guest dialog closed (dry)' }
       else {
         # The owner: Enter on the customer card continues the invoice (the new customer is added). Enter until the
@@ -557,7 +607,26 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
       }
       if (-not $pur) { AM-Fail 'GEN_LIST' "رمز $gen ما تحمّلش في «تفاصيل الصنف» (قائمة الرموز)" }
       AM-Log "line ${n}: $gen loaded (purity $pur) after $k Enter"
-    } else { SC-TypeDigits $it.tag; SC-Keys '{TAB}' 1500 }
+    } else {
+      SC-TypeDigits $it.tag; SC-Keys '{TAB}' 1500
+      # النوفليين 2026-12-15: here Amarsoft opens its code list (the code picked out) and the piece loads only on
+      # Enter; keys sent before that are lost (the price never reached «Value»). Loaded = purity, weight or total
+      # shows a real number. Not loaded after 4 s = the list is open: Enter (at most 2).
+      $loaded = $false
+      for ($k = 0; $k -lt 3; $k++) {
+        for ($w = 0; $w -lt 8; $w++) {
+          $chk = (AM-DRead 212 28 262 44) + ' ' + (AM-DRead 262 28 328 44) + ' ' + ((AM-DRead -317 28 -237 44) -split '\|' | Select-Object -First 1)
+          if (AM-AnyAmount $chk) { $loaded = $true; break }; Start-Sleep -Milliseconds 500
+        }
+        if ($loaded) { break }
+        if ($k -lt 2) { SC-Keys '{ENTER}' 1000 }
+      }
+      if (-not $loaded) { AM-Fail 'NOT_LOADED' "القطعة $($it.tag) ما تحمّلتش في «تفاصيل الصنف»" }
+      # the right piece? the code box must show this barcode (a list could have picked another code)
+      $codeBox = ((AM-DRead 262 -10 335 10) -replace '\D', '').TrimStart('0'); $tagD = ($it.tag -replace '\D', '').TrimStart('0')
+      if ($codeBox.Length -ge 6 -and $codeBox -ne $tagD) { AM-Fail 'WRONG_CODE' "أمارسوفت حمّل الرمز $codeBox مش $($it.tag) — شيله وكمّل بيدك" }
+      AM-Log "line ${n}: $($it.tag) loaded$(if ($k) { " after $k Enter (code list)" }), code box '$codeBox', read '$chk'"
+    }
     # Wait until Amarsoft has loaded the piece (its own line total appears) before going to the price:
     # keys sent while it loads are lost (Qadisiyah 2026-12-14: the 5,000 never reached «Value»).
     for ($k = 0; $k -lt 12; $k++) { if ($null -ne (SC-Num ((AM-DRead -317 28 -237 44) -split '\|' | Select-Object -First 1))) { break }; Start-Sleep -Milliseconds 500 }
@@ -681,7 +750,7 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
   Start-Sleep -Milliseconds 800
   $problems = @()
   if ((AM-Read 478 -66 540 -50) -ne $dateBefore) { $problems += 'تاريخ الفاتورة تبدّل' }
-  if (((AM-Read 470 -86 552 -64) -replace '\D', '') -ne $qayd) { $problems += 'رقم الفاتورة تبدّل' }
+  if (((AM-Qayd)) -ne $qayd) { $problems += 'رقم الفاتورة تبدّل' }
   if (((AM-Read 362 -67 400 -49) -replace '\D', '') -ne $sale.sman) { $problems += 'البياع مش مضبوط' }
   if ($phone -and -not (((AM-Read 255 -100 390 -84) -replace '\D', '') -like "*$($phone.Substring($phone.Length - 7))*")) { $problems += 'رقم الزبون مش مضبوط' }
   $grid = AM-NumAs ((AM-Read -230 85 -90 115) -split '\|' | Select-Object -First 1) $want
@@ -728,7 +797,7 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
     if (-not (AM-IsEditing)) { $done = $true }
   }
   if (-not $done) { AM-Fail 'SAVE_UNSURE' "ضغطت حفظ وما قدرتش نشوف إذا الفاتورة $qayd انحفظت (الشاشة مش قدامي) — رجّع أمارسوفت قدام واضغط «كمّل» يتأكد ويكمّل" }
-  $shown = (AM-Read 470 -86 552 -64) -replace '\D', ''
+  $shown = (AM-Qayd)
   AM-Log "SAVED: browse mode again, record shows $shown (typed as $qayd)"
   return [pscustomobject]@{ state = 'saved'; invoice_no = $qayd; gold = $gold }
 }

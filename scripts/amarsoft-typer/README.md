@@ -142,3 +142,18 @@ one becomes that PC's `config.json` (plus `"mode": "auto"`). To change one branc
   click the weight box and type the grams (العدد stays 0, as the employees do), check the weight by its digits, then the amount.
 - Amarsoft's own print window stays open after printing at النوفليين: closed with its «إلغاء».
 - Installer: the desktop shortcut with an Arabic name is saved under an ASCII name, then renamed (WScript.Shell can't save it).
+
+### Later the same night: first barcoded sale at النوفليين (tested: dry runs, then the real sale → invoice 1090)
+
+- Barcoded piece: here Amarsoft opens its code list after barcode + Tab (the code picked out) and loads the piece only
+  on Enter. The typer now waits until the piece is really loaded (purity, weight or total shows a real amount: a number
+  with a decimal point, counted to 3 decimals, so a box edge read as «0.0001» doesn't count), presses Enter (at most 2)
+  while it isn't, and checks the code box shows this barcode (WRONG_CODE / NOT_LOADED otherwise).
+- «رقم القيد» of a new invoice read «1090 1» (the box edge as a 1): only the longest digit run is taken (AM-Qayd).
+- New customer card: the Ctrl of Ctrl+V got lost and a «v» was typed (the customer was saved as «V»). The name is now
+  pasted with Ctrl held down slowly (keybd_event), then checked by the width of the text in the name box (at least
+  max(12, 3 × letters) dark columns: «محمود» = 25, a lone «v» ≈ 8) and English OCR must not see a lone v/V. Wrong =
+  cleared with the keyboard and pasted again (a click on a filled name box makes Amarsoft jump to رقم الهوية), max 3;
+  still wrong = stop before Enter, so no customer is created. OCR can't read one short Arabic name there, and Ctrl+C
+  from that box doesn't reach this PC's clipboard.
+- After printing, the print windows can take a moment to close: the check waits up to 6 s before PRINT_LEFT_OPEN.
