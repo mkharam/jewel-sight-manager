@@ -72,10 +72,10 @@ export function howCounted(branches: AwardBranch[], people: AwardPerson[], wa?: 
   {
     const ex: string[] = [];
     const fb = topBottom(bs.filter((b) => b.onTime != null), (b) => b.onTime ?? 0, (b) => b.invoices);
-    if (fb.top) ex.push(`في الفروع: ${fb.top.name} ${Math.round(fb.top.onTime ?? 0)}% في وقتها` + (fb.low ? `، و${fb.low.name} ${Math.round(fb.low.onTime ?? 0)}% بس — الباقي تسجّل بعد ما مشى الزبون.` : "."));
+    if (fb.top) ex.push(`في الفروع: ${fb.top.name} ${Math.round(fb.top.onTime ?? 0)}% في وقتها` + (fb.low ? `، و${fb.low.name} ${Math.round(fb.low.onTime ?? 0)}% بس — الباقي تسجّل في يوم بعده.` : "."));
     const pp = topBottom(ps.filter((p) => p.onTime != null), (p) => p.onTime ?? 0, (p) => p.invoices);
     if (pp.top) ex.push(`في الموظفين: ${who(pp.top)} ${Math.round(pp.top.onTime ?? 0)}%` + (pp.low ? `، و${who(pp.low)} ${Math.round(pp.low.onTime ?? 0)}%.` : "."));
-    out.push({ title: "الفواتير في وقتها", what: "الفاتورة «في وقتها» لو تسجّلت في أمارسوفت نفس يوم البيع وانطبعت للزبون في خلال 10 دقايق. اللي تتكتب في الورق وتدخل بعدين (آخر النهار ولا تاني يوم) ما تنحسبش — الزبون مشى بلا فاتورة مطبوعة.", examples: ex });
+    out.push({ title: "الفواتير في وقتها", what: "الفاتورة «في وقتها» لو تسجّلت في أمارسوفت نفس يوم البيع (من ديسمبر 2026 الطباعة مش شرط — الطابعة توقف مرات في الفروع). اللي تتكتب في الورق وتدخل تاني يوم ما تنحسبش — مبيعات اليوم تبان ناقصة والقطع تقعد «في المخزون».", examples: ex });
   }
 
   // الرد في الواتساب

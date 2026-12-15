@@ -229,7 +229,7 @@ const SECTIONS: { key: string; label: string; intro: string; cols: Col[] }[] = [
   {
     key: "discipline", label: "الانضباط", intro: "يسجّل الفاتورة وقت البيع؟ يبيع بالباركود؟ والمرتجعات والآجل.",
     cols: [
-      { key: "entryPct", label: "في وقتها", explain: "نسبة فواتيره اللي تسجّلت في أمارسوفت يوم البيع وانطبعت للزبون في دقايق. اللي ما انطبعتش ولا تسجّلت في يوم بعده = تسجّلت بعد ما مشى الزبون (من الورق). تحته كم وحدة تسجّلت بعدين.", get: (m) => m.entryPct, fmt: (m) => (m.entryPct === null ? "—" : `${f(m.entryPct)}%`), sub: (m) => (m.entryLater ? `(${m.entryLater} بعدين)` : null) },
+      { key: "entryPct", label: "في وقتها", explain: "نسبة فواتيره اللي تسجّلت في أمارسوفت يوم البيع (من ديسمبر 2026 الطباعة مش شرط؛ قبلها كانت لازم تنطبع في دقايق). اللي تسجّلت في يوم بعده = من الورق. تحته كم وحدة تسجّلت بعدين.", get: (m) => m.entryPct, fmt: (m) => (m.entryPct === null ? "—" : `${f(m.entryPct)}%`), sub: (m) => (m.entryLater ? `(${m.entryLater} بعدين)` : null) },
       { key: "untaggedPct", label: "بلا باركود", explain: "نسبة البيع بالكود العام (18K GEN) بدل باركود القطعة. الأقل أحسن، لأن البيع بلا باركود يخرب الجرد.", get: (m) => m.untaggedPct, fmt: (m) => `${f(m.untaggedPct)}%`, lowerBetter: true },
       { key: "returnPct", label: "المرتجعات", explain: "نسبة الفواتير اللي رجعت. الأقل أحسن.", get: (m) => m.returnPct, fmt: (m) => `${f(m.returnPct)}%`, sub: (m) => `(${m.returns})`, lowerBetter: true },
       { key: "creditInv", label: "آجل", explain: "فواتير بالآجل (الزبون ما دفعش كامل). تحتها القيمة بالدينار. للمعلومة — تتابعها في «الديون».", get: (m) => m.creditInv, fmt: (m) => f(m.creditInv), sub: (m) => (m.creditLyd ? f(m.creditLyd) : null), neutral: true },

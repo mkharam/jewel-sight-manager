@@ -59,8 +59,8 @@ export default function EntryLag() {
         </p>
         <p className="text-[12px] text-muted-foreground">
           <b>كيف نعرفوا؟</b> من سجل أمارسوفت: امتى انضافت الفاتورة وامتى انطبعت. <b className="text-emerald-700 dark:text-emerald-400">في وقتها</b> = تسجّلت
-          يوم البيع وانطبعت للزبون في دقايق. <b className="text-amber-700 dark:text-amber-400">نفس اليوم بعدين</b> = تسجّلت يوم البيع لكن ما انطبعتش — الزبون
-          كان مشى (اللي تتسجّل من الورق عمرها ما تنطبع). <b className="text-red-700 dark:text-red-400">في يوم بعده</b> = تاريخها قبل يوم تسجيلها.
+          يوم البيع (من ديسمبر 2026 الطباعة مش شرط — الطابعة توقف مرات). <b className="text-amber-700 dark:text-amber-400">نفس اليوم بعدين</b> = قبل ديسمبر بس:
+          تسجّلت يوم البيع لكن ما انطبعتش. <b className="text-red-700 dark:text-red-400">في يوم بعده</b> = تاريخها قبل يوم تسجيلها.
           «أوقات البيع» تحسب «في وقتها» بس.
         </p>
         <p className="text-[12px]">

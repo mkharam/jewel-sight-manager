@@ -52,7 +52,8 @@ function Body({ start, end, branch, sman }: Props) {
       <details className="text-muted-foreground">
         <summary className="cursor-pointer">كيف تنحسب «في وقتها»؟</summary>
         <p className="mt-1 leading-relaxed">
-          الفاتورة في وقتها لو دخلت المنظومة نفس يوم البيع، وانطبعت في 10 دقايق من ما دخلت. «دخلت» = وقت ما انحفظت في أمارسوفت
+          الفاتورة في وقتها لو دخلت المنظومة نفس يوم البيع. الطباعة مش شرط من ديسمبر 2026 (الطابعة توقف مرات) — تبان هنا
+          للمعلومة بس؛ قبل ديسمبر كانت لازم تنطبع في 10 دقايق. «دخلت» = وقت ما انحفظت في أمارسوفت
           (ساعة السيرفر ورا بحوالي 7 دقايق). اليوم اللي الإدارة وافقت إن «المنظومة طاحت» فيه، والفاتورة اللي ما لقيناش وقت دخولها،
           ما ينحسبوش لا له لا عليه.
         </p>
@@ -90,7 +91,7 @@ function InvoiceCard({ r }: { r: InvoiceIssueRow }) {
         <dt className="text-muted-foreground">دخلت المنظومة</dt>
         <dd className={r.late_days ? "font-semibold text-red-600" : ""}>{fmtWhen(r.added_at)}{r.machine ? <span className="text-muted-foreground"> ({r.machine})</span> : null}</dd>
         <dt className="text-muted-foreground">انطبعت</dt>
-        <dd className={r.added_at && !r.outage && r.printed_ok === false ? "font-semibold text-red-600" : ""}>{r.printed_at ? fmtWhen(r.printed_at) : "ما انطبعتش"}</dd>
+        <dd className={r.on_time === false && !r.late_days && r.printed_ok === false ? "font-semibold text-red-600" : "text-muted-foreground"}>{r.printed_at ? fmtWhen(r.printed_at) : "ما انطبعتش"}</dd>
       </dl>
       {issues.length > 0 && (
         <ul className="mt-1 space-y-0.5">
