@@ -1,7 +1,7 @@
 ﻿# amarsoft-typer.ps1 — «كاتب الفواتير»: يجيب بيعات التلفون ويكتبها في أمارسوفت (Remote Desktop) زي الموظف.
 # الوضع (config.json → mode):
 #   review = يكتب الفاتورة لما تضغط الزر، ويتأكد منها خانة خانة، ويخليها مفتوحة: الموظف يراجع ويحفظ ويطبع.
-#   autotype = نفس review، لكن يبدا وحده أول ما توصل بيعة والكمبيوتر ما حد لمسه 45 ثانية.
+#   autotype = نفس review، لكن يبدا وحده أول ما توصل بيعة والكمبيوتر ما حد لمسه 20 ثانية (يشيّك كل 5 ثواني).
 #   auto   = نفس الشي، وكان كل خانة مطابقة يحفظها وحده. لو أي فرق: يوقف، يخلي الفاتورة للموظف، ويبلّغ التطبيق.
 # الطباعة (print، مفتوحة إلا لو false): أول ما الفاتورة اللي كتبها تنحفظ، يضغط F8 مرة وحدة، وما يجاوبش على أي نافذة.
 # ما يكتبش في ملفات أمارسوفت أبداً — الشاشة بس. ما يفتحش Remote Desktop: يخدم على النافذة المفتوحة.
@@ -105,7 +105,7 @@ $form.Controls.Add($bar)
 $list.BringToFront()   # the Fill control must dock last, or the status line covers the list's header and first row
 
 function Set-Status([string]$t, [string]$color = 'Black') { $status.Text = $t; $status.ForeColor = [Drawing.Color]::FromName($color); [Windows.Forms.Application]::DoEvents() }
-# status: line 1 = the summary (every 20 s), then the last thing that happened (stays until the next sale / «كمّل»)
+# status: line 1 = the summary (every 5 s), then the last thing that happened (stays until the next sale / «كمّل»)
 $script:summary = ''; $script:note = $null
 function Render-Status { if ($script:note) { Set-Status "$($script:summary)`n$($script:note.t)" $script:note.c } else { Set-Status $script:summary } }
 function Show-Note([string]$t, [string]$color = 'Black') { $script:note = if ($t) { @{ t = $t; c = $color } } else { $null }; Render-Status }
@@ -159,17 +159,22 @@ function Refresh-Feed {
   if ($script:busy) { return }
   try {
     $script:feed = Get-ATFeed
-    $list.Items.Clear()
-    foreach ($s in @($script:feed.sales)) {
-      $it = New-Object Windows.Forms.ListViewItem(($s.at -split ' ')[-1])
-      [void]$it.SubItems.Add([string]$(if ($s.sman_name) { $s.sman_name } else { $s.seller }))
-      [void]$it.SubItems.Add([string]$s.customer_name)
-      [void]$it.SubItems.Add([string](@($s.items).Count))
-      [void]$it.SubItems.Add([string]$s.net_ld)
-      $it.Tag = $s
-      if ($s.typer_state -eq 'needs_employee') { $it.BackColor = [Drawing.Color]::LightYellow }
-      elseif ($s.typed_at) { $it.BackColor = [Drawing.Color]::LightBlue }
-      [void]$list.Items.Add($it)
+    # every 5 s: rebuild the list only when a sale came, went or changed state (keeps the selection for a double click)
+    $sig = (@($script:feed.sales) | ForEach-Object { "$($_.id)|$($_.typed_at)|$($_.typer_state)" }) -join ','
+    if ($sig -ne $script:listSig -or $list.Items.Count -ne @($script:feed.sales).Count) {
+      $script:listSig = $sig
+      $list.Items.Clear()
+      foreach ($s in @($script:feed.sales)) {
+        $it = New-Object Windows.Forms.ListViewItem(($s.at -split ' ')[-1])
+        [void]$it.SubItems.Add([string]$(if ($s.sman_name) { $s.sman_name } else { $s.seller }))
+        [void]$it.SubItems.Add([string]$s.customer_name)
+        [void]$it.SubItems.Add([string](@($s.items).Count))
+        [void]$it.SubItems.Add([string]$s.net_ld)
+        $it.Tag = $s
+        if ($s.typer_state -eq 'needs_employee') { $it.BackColor = [Drawing.Color]::LightYellow }
+        elseif ($s.typed_at) { $it.BackColor = [Drawing.Color]::LightBlue }
+        [void]$list.Items.Add($it)
+      }
     }
     $n = @($script:feed.sales).Count
     if (-not $script:busy) {
@@ -231,7 +236,7 @@ function Select-Sman($sale) {
 # Returns $true when it went all the way.
 function Type-Sale($sale, [bool]$save, $resume = $null) {
   if (-not $sale.sman) {
-    # busy while asking: the 20 s timer keeps ticking under an open dialog and must not ask again
+    # busy while asking: the 5 s timer keeps ticking under an open dialog and must not ask again
     if ($script:busy) { return $false }
     $script:busy = $true
     try { $code = Select-Sman $sale } finally { $script:busy = $false }
@@ -393,14 +398,15 @@ $list.Add_DoubleClick({
 
 # ---------------- automatic modes ----------------
 # autotype = types by itself, the employee checks, saves and prints. auto = types and saves by itself.
-# Starts a sale only when: not paused, nothing running, the PC untouched for 45 s (nobody is working in Amarsoft),
+# Checks every 5 s (a new sale used to wait up to 20 s just to be seen, then 45 s of idle: the customer stood there).
+# Starts a sale only when: not paused, nothing running, the PC untouched for 20 s (nobody is working in Amarsoft),
 # the sale wasn't already typed or stopped once (those wait for the employee), and Amarsoft has no invoice with
 # something typed in it open (someone is working, or the last one still waits to be saved): then it just waits.
-$tick = New-Object Windows.Forms.Timer; $tick.Interval = 20000
+$tick = New-Object Windows.Forms.Timer; $tick.Interval = 5000
 $tick.Add_Tick({
   Refresh-Feed
   if ($mode -eq 'review' -or $script:paused -or $script:busy -or $script:printWait -or -not $script:feed) { return }
-  if ([ATIdle]::IdleMs() -lt 45000) { return }
+  if ([ATIdle]::IdleMs() -lt 20000) { return }
   $next = @($script:feed.sales) | Where-Object { -not $_.typer_state -and -not $_.typed_at -and $script:skip -notcontains $_.id } | Select-Object -First 1
   if (-not $next) { return }
   $script:busy = $true

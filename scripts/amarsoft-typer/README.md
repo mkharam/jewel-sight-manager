@@ -17,7 +17,7 @@ code only when `amarsoft_salesmen.profile_id` links their app account (else the 
 
 | file | what |
 |---|---|
-| `amarsoft-typer.ps1` | the small always-on-top window: pending sales every 20 s; in the automatic modes only «وقّف/كمّل» («اكتب في أمارسوفت», «رجّعها» in review mode) |
+| `amarsoft-typer.ps1` | the small always-on-top window: pending sales every 5 s; in the automatic modes only «وقّف/كمّل» («اكتب في أمارسوفت», «رجّعها» in review mode) |
 | `amarsoft.ps1` | drives Amarsoft: `AM-TypeSale $sale 'dry' \| 'type' \| 'save'`, `AM-Discard` |
 | `screen.ps1` | screen helpers: OCR (Windows.Media.Ocr, en-US), mouse/keys with safety guards, Arabic clipboard |
 | `auth.ps1` | no account: the PC pairs with a 4-digit code the owner approves in the app (`typer_pair_request/poll`, `typer_device_decide`); its device key (sha256 only in the DB, branch-bound) is kept in `device.dat` (DPAPI, this Windows user) and sent as `x-typer-token` |
@@ -31,11 +31,11 @@ code only when `amarsoft_salesmen.profile_id` links their app account (else the 
 - `review` (start here): types the whole invoice, reads every field back, leaves it open. The employee checks,
   saves and prints. The sale shows «⌨️ انكتبت في أمارسوفت — تستنى الحفظ».
 - `autotype` (حي الأندلس since 2026-12-10): like `review`, but starts by itself when a sale arrives and the PC has been
-  untouched for 45 s. If Amarsoft has an invoice with something typed in it open (the last one not saved yet), it
+  untouched for 20 s. If Amarsoft has an invoice with something typed in it open (the last one not saved yet), it
   waits. A sale recorded from a non-salesman account (admin) asks «مين البياع؟» on the PC.
 - `auto`: same, then presses «حفظ» only if every field matches; waits for Amarsoft to return to browse mode.
   Any window after saving (alert, print, question) = stop, leave it to the employee. Only starts a sale when the PC
-  has been untouched for 45 s and Amarsoft is not in the middle of an invoice. Results go back to the app
+  has been untouched for 20 s and Amarsoft is not in the middle of an invoice. Results go back to the app
   (`phone_sale_typer_result`: «🖨️ انحفظت» or «⚠️ الكمبيوتر وقف: <why>»).
 
 ## Data (Supabase, signed in as the app user)
