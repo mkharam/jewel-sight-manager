@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Award, Camera, Check, Copy, Loader2, Printer, ScanLine, Search, Smartphone, Trash2 } from "lucide-react";
+import { Award, Camera, Check, Copy, Loader2, Plus, Printer, ScanLine, Search, Smartphone, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -409,6 +409,13 @@ function NewSale({ code }: { code: string }) {
         <PieceCard key={p.key} p={p} n={i + 1} code={code} floor={floors[i]} rateKnown={goldRate != null}
           onPrice={(v) => patch(p.key, { price: v })} onCode={(v) => patch(p.key, { code: itemCode(v) })} onWeight={(v) => patch(p.key, { weight: v })} onPhoto={() => takePhoto(p.key)} onRemove={() => remove(p.key)} />
       ))}
+      {/* قطعة ثانية في نفس البيعة: يرجع لخانة الباركود فوق. */}
+      {pieces.length > 0 && pieces.length < 20 && (
+        <Button type="button" variant="outline" className="h-11 w-full border-dashed"
+          onClick={() => { const el = document.getElementById("phone-sale-barcode") as HTMLInputElement | null; el?.scrollIntoView({ behavior: "smooth", block: "center" }); el?.focus(); }}>
+          <Plus className="size-4 me-1" /> زيد قطعة ثانية
+        </Button>
+      )}
       {money && (
         <p className="rounded-lg bg-muted/50 p-2 text-sm" data-testid="totals">
           المجموع <b className="tabular-nums">{formatLD(money.gross)}</b>
@@ -685,7 +692,7 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
     <div className="relative space-y-1.5">
       <div className="flex gap-1.5">
         <Input
-          ref={input} aria-label="باركود القطعة" placeholder="الباركود ولا الكود (18K GEN)" inputMode="text" autoCapitalize="characters" autoCorrect="off" spellCheck={false} enterKeyHint="done" dir="ltr" autoComplete="off"
+          ref={input} id="phone-sale-barcode" aria-label="باركود القطعة" placeholder="الباركود ولا الكود (18K GEN)" inputMode="text" autoCapitalize="characters" autoCorrect="off" spellCheck={false} enterKeyHint="done" dir="ltr" autoComplete="off"
           className="h-12 font-mono text-lg placeholder:font-sans placeholder:text-base" value={q} onChange={(e) => onType(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } }} />
         {/* القطعة اللي بلا باركود (ذهب مشكل عيار 18): ضغطة وحدة. */}
