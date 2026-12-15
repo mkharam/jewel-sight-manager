@@ -3,6 +3,9 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+    # pushes that only change the shop-PC scripts (كاتب الفواتير...) don't touch the site: no rebuild
+    paths-ignore:
+      - 'scripts/**'
   workflow_dispatch:
 
 permissions:
