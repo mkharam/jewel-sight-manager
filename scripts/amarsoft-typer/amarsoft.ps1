@@ -297,8 +297,10 @@ function AM-PrintSaved([string]$no) {
   if ($script:AM_PrintShortcut) {
     SC-Click ($okAt.X + 57) ($okAt.Y - 238)   # «Properties», right of the printer name
     AM-PrinterShortcut $script:AM_PrintShortcut
-    Start-Sleep -Milliseconds 800
-    $okAt = AM-WinPrintDialog
+    # Over Remote Desktop the Print window can take several seconds to come back after «Properties» closes
+    # (Qadisiyah 2026-12-14, invoice 1048): keep looking for about 10 s, not just once.
+    $okAt = $null
+    for ($k = 0; $k -lt 12 -and -not $okAt; $k++) { Start-Sleep -Milliseconds 800; $okAt = AM-WinPrintDialog }
     if (-not $okAt) { & $shot 'no-printer-2'; AM-Fail 'PRINT_DIALOG' "الفاتورة ${no}: بعد «Properties» ما لقيتش نافذة الطابعة — كمّلها بيدك" }
   }
   SC-Click $okAt.X $okAt.Y   # OK
@@ -455,7 +457,13 @@ function AM-TypeSale($sale, [string]$mode = 'dry', $resume = $null) {
     if (-not (AM-FindDialog 6)) {
       AM-Fail 'NO_ITEM_DIALOG' $(if ($from -eq 'line' -and $n -eq $first) { 'شاشة «تفاصيل الصنف» تسكّرت وأنا موقوف — ألغي الفاتورة في أمارسوفت، وبعدين دبل كليك على البيعة تنكتب من جديد' } else { 'شاشة «تفاصيل الصنف» ما انفتحتش' })
     }
-    AM-DClick 293 0; SC-Keys '^a' 150; SC-TypeDigits $it.tag; SC-Keys '{TAB}' 1500
+    # Clear the barcode box with End, Shift+Home, Delete: Ctrl+A over Remote Desktop with the Arabic keyboard
+    # sometimes typed a letter (Qadisiyah 2026-12-14: 02000023 arrived as A02000023, price 0).
+    AM-DClick 293 0; SC-Keys '{END}' 100; SC-Keys '+{HOME}' 100; SC-Keys '{DEL}' 150; SC-TypeDigits $it.tag; SC-Keys '{TAB}' 1500
+    # Wait until Amarsoft has loaded the piece (its own line total appears) before going to the price:
+    # keys sent while it loads are lost (Qadisiyah 2026-12-14: the 5,000 never reached «Value»).
+    for ($k = 0; $k -lt 12; $k++) { if ($null -ne (SC-Num ((AM-DRead -317 28 -237 44) -split '\|' | Select-Object -First 1))) { break }; Start-Sleep -Milliseconds 500 }
+    Start-Sleep -Milliseconds 600
     $al = AM-AlertText
     if ($al -match 'Stock|Proceed|Alert') { AM-DClick 131 87; AM-Fail 'NO_STOCK' "القطعة $($it.tag): أمارسوفت يقول مش في المخزون" }
     # focus is on the name: 4 x Tab -> Value

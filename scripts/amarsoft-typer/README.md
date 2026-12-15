@@ -58,6 +58,18 @@ code only when `amarsoft_salesmen.profile_id` links their app account (else the 
 - Safety: every key/click only when Remote Desktop is in front, full screen and not covered at that spot; the
   invoice window must not move; any doubt = stop (and a screenshot goes to `fails\`).
 
+## Status (2026-12-15)
+
+Fixes found at القادسية on 2026-12-14, now in this zip (they were only on that PC before):
+- barcode box cleared with End, Shift+Home, Delete instead of Ctrl+A (over Remote Desktop with the Arabic keyboard
+  Ctrl+A sometimes typed a letter: 02000023 arrived as A02000023);
+- after the barcode, waits for Amarsoft to load the piece before typing the price (keys sent while loading were lost);
+- after the printer «Properties», looks for the Windows «Print» window for about 10 s instead of once;
+- installer pre-fills the printer shortcut for القادسية: «طباعة يومية عامة».
+Not in this zip yet: pieces without a barcode (18K GEN). They were made to work on the القادسية PC on 2026-12-14, but
+that code wasn't saved anywhere else; the typer still stops on such a piece and leaves it to the employee.
+Not yet tested on Amarsoft after these changes: run `dry-run.ps1` on the branch PC first.
+
 ## Status (2026-12-10)
 
 First real sale typed at حي الأندلس (invoice 1301: customer by phone, seller, piece, loyalty discount, cash — all

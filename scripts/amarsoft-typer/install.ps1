@@ -27,8 +27,10 @@ $f.Controls.Add($lb)
 $sl = New-Object Windows.Forms.Label; $sl.Text = 'اختصار الطابعة (Properties) — فاضي لو مش لازم:'; $sl.Location = '12,204'; $sl.Size = '356,26'
 $sl.Font = New-Object Drawing.Font('Segoe UI', 10); $f.Controls.Add($sl)
 $sc = New-Object Windows.Forms.TextBox; $sc.Location = '12,232'; $sc.Size = '356,30'; $sc.RightToLeft = 'No'; $sc.Text = $curShortcut; $f.Controls.Add($sc)
-$lb.Add_SelectedIndexChanged({ if (-not $sc.Text -and $lb.SelectedIndex -ge 0 -and @($branches.Keys)[$lb.SelectedIndex] -eq '01') { $sc.Text = 'hey' } })
-if (-not $sc.Text -and [string]$cur -eq '01') { $sc.Text = 'hey' }
+# known printer shortcuts per branch (حي الأندلس: A5 colour; القادسية: colour, set 2026-12-14)
+$defShortcut = @{ '01' = 'hey'; '02' = 'طباعة يومية عامة' }
+$lb.Add_SelectedIndexChanged({ if ($lb.SelectedIndex -ge 0) { $k = @($branches.Keys)[$lb.SelectedIndex]; if ((-not $sc.Text -or $defShortcut.Values -contains $sc.Text) -and $defShortcut.ContainsKey($k)) { $sc.Text = $defShortcut[$k] } elseif ($defShortcut.Values -contains $sc.Text) { $sc.Text = '' } } })
+if (-not $sc.Text -and $defShortcut.ContainsKey([string]$cur)) { $sc.Text = $defShortcut[[string]$cur] }
 $ok = New-Object Windows.Forms.Button; $ok.Text = 'ركّب'; $ok.Location = '12,280'; $ok.Size = '120,42'; $ok.DialogResult = 'OK'
 $no = New-Object Windows.Forms.Button; $no.Text = 'إلغاء'; $no.Location = '142,280'; $no.Size = '100,42'; $no.DialogResult = 'Cancel'
 $f.Controls.AddRange(@($ok, $no)); $f.AcceptButton = $ok; $f.CancelButton = $no
