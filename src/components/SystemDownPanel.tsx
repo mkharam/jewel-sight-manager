@@ -21,7 +21,8 @@ import { BRANCH_NAMES, formatTripoli } from "@/lib/amarsoft";
 
 type Reason = "down" | "nocode" | "other";
 type Outage = { branch_code: string; day: string; note: string | null; reason: Reason; status: "pending" | "approved" | "rejected"; source: string; invoices: string[] | null };
-type Suspect = { branch_code: string; day: string; trn_no: string; invoice_time: string | null; added_at: string; salesman: string; late: boolean; status: Outage["status"] | null; picked: boolean };
+type Suspect = { branch_code: string; day: string; trn_no: string; invoice_time: string | null; added_at: string; salesman: string; late: boolean; status: Outage["status"] | null; picked: boolean;
+  customer?: string | null; grams?: number | null; net_ld?: number | null };
 type Day = { branch_code: string; day: string; invoices: number; late: number; batched: number; status: Outage["status"] | null; source: string | null; note: string | null; picked: number | null; reason: Reason | null };
 
 const STATUS: Record<Outage["status"], { label: string; cls: string }> = {
@@ -57,7 +58,7 @@ export default function SystemDownPanel() {
   return (
     <Card className="p-3 space-y-3 border-amber-500/40">
       <button type="button" className="flex w-full items-center justify-between gap-2 text-start" onClick={() => setOpen((v) => !v)}>
-        <span className="flex items-center gap-2 font-semibold"><WifiOff className="size-5 text-amber-600" />فواتير تسجّلت بعدين بلا ذنبكم؟</span>
+        <span className="flex items-center gap-2 font-semibold"><WifiOff className="size-5 text-amber-600" />فواتير تسجّلت بعدين — للتبليغ</span>
         <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
@@ -157,6 +158,21 @@ function SupervisorReport() {
   );
 }
 
+/** سطر الفاتورة: رقمها، تاريخها ووقتها، الزبون، الوزن، القيمة، البياع، ووقت دخولها لأمارسوفت. */
+function InvoiceLine({ r }: { r: Suspect }) {
+  return (
+    <span>
+      <span className="font-medium text-foreground">فاتورة {r.trn_no}</span>
+      {" · "}{r.day}{r.invoice_time ? ` ${r.invoice_time.slice(0, 5)}` : ""}
+      {" · "}{r.customer ?? "بلا اسم زبون"}
+      {r.grams != null && <> · <span className="tabular-nums">{Number(r.grams).toLocaleString("en-US", { maximumFractionDigits: 2 })} جم</span></>}
+      {r.net_ld != null && <> · <span className="tabular-nums">{Number(r.net_ld).toLocaleString("en-US")} د.ل</span></>}
+      {" · "}{r.salesman} · دخلت {formatTripoli(r.added_at)} ·{" "}
+      <span className="text-amber-700 dark:text-amber-400">{r.late ? "بعد يومها" : "دفعة"}</span>
+    </span>
+  );
+}
+
 function SuspectDay({ day, list }: { day: string; list: Suspect[] }) {
   const qc = useQueryClient();
   const today = businessToday();
@@ -192,11 +208,7 @@ function SuspectDay({ day, list }: { day: string; list: Suspect[] }) {
         <label key={r.trn_no} className={`flex items-start gap-2 text-xs ${editable ? "cursor-pointer" : "opacity-70"}`}>
           <Checkbox className="mt-0.5" disabled={!editable} checked={editable ? sel.has(r.trn_no) : r.picked}
             onCheckedChange={(v) => toggle(r.trn_no, v === true)} />
-          <span>
-            <span className="font-medium text-foreground">فاتورة {r.trn_no}</span>
-            {r.invoice_time ? ` (${r.invoice_time.slice(0, 5)})` : ""} · {r.salesman} · دخلت {formatTripoli(r.added_at)} ·{" "}
-            <span className="text-amber-700 dark:text-amber-400">{r.late ? "بعد يومها" : "دفعة"}</span>
-          </span>
+          <InvoiceLine r={r} />
         </label>
       ))}
       {editable && (
@@ -270,6 +282,15 @@ function AdminReview() {
       return (data ?? []) as Day[];
     },
   });
+  // فواتير كل دفعة بتفاصيلها (نفس فواتير المشرف).
+  const inv = useQuery({
+    queryKey: ["entry-outages", "suspects-admin", from, to],
+    queryFn: async () => {
+      const { data, error } = await db.rpc("entry_outage_suspects", { p_from: from, p_to: to });
+      if (error) throw error;
+      return (data ?? []) as Suspect[];
+    },
+  });
   const decide = useMutation({
     mutationFn: async (v: { branch: string; day: string; ok: boolean }) => {
       const { error } = await db.rpc("entry_outage_decide", { p_branch: v.branch, p_day: v.day, p_approve: v.ok });
@@ -295,6 +316,17 @@ function AdminReview() {
         {r.status && <> · {r.picked != null ? `ما تنحسبش: ${r.picked} فاتورة بس` : "ما ينحسبش: اليوم كامل"}</>}
         {r.note && <> — «{r.note}»</>}
       </p>
+      {(() => {
+        const list = (inv.data ?? []).filter((x) => x.branch_code === r.branch_code && x.day === r.day);
+        return list.length > 0 && (
+          <details className="rounded-md bg-muted/40 px-2 py-1 text-xs">
+            <summary className="cursor-pointer font-medium">الفواتير ({list.length}) — التاريخ، الزبون، الوزن</summary>
+            <div className="mt-1 space-y-1">
+              {list.map((x) => <p key={x.trn_no} className={r.picked != null && !x.picked ? "opacity-60" : ""}><InvoiceLine r={x} />{r.picked != null && x.picked ? " ✓ مختارة" : ""}</p>)}
+            </div>
+          </details>
+        );
+      })()}
       <div className="flex gap-2">
         <Button size="sm" variant={r.status === "approved" ? "default" : "outline"} disabled={decide.isPending} onClick={() => decide.mutate({ branch: r.branch_code, day: r.day, ok: true })}>
           <Check className="size-4" />صحيح — {r.picked != null || !r.status ? "المختارة ما تنحسبش" : "ما تنحسبش"}

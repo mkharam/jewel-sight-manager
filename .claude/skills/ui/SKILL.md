@@ -15,6 +15,8 @@ through many tabs and asked that the structure stay put. Keep pages calm: few pl
    update the `searchOnly` entries in `src/lib/nav.ts` (page search) and any `<Link>` to it.
 
 ## Overview first, details on demand
+- **Every number opens to its items**: a count/batch/day lists each item with invoice no., date + time, customer
+  name, weight, value, seller (closed `<details>` or tap). Staff ask by date, name or weight — show it before they ask.
 - Top of a view: 4–6 numbers at most, each with its comparison (vs last month / period) and a word, not a bare figure.
 - Anything important is clickable → its detail (row expands, `Sheet`/`Drawer` on phone). Rankings best → worst.
 - Long explanations: one visible line + a closed `<details>` («كيف تنقرا الأرقام؟»).
