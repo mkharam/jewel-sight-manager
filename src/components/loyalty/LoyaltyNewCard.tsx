@@ -8,7 +8,7 @@ import { Copy, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { sb } from "@/lib/amarsoft";
+import { BRANCH_NAMES, sb } from "@/lib/amarsoft";
 import { WALLET_CARDS, cardInstallUrl, cardPhone } from "@/lib/loyalty";
 import { issueLoyaltyCard } from "@/lib/loyaltyIssue";
 
@@ -198,7 +198,8 @@ function IssueCard({ branch, recent, onIssued }: { branch: string; recent: Recen
   );
 }
 
-type NoInvoice = { customer_id: string; full_name: string | null; phone9: string; created_at: string; branch_code: string; issued_here: boolean };
+type NoInvoice = { customer_id: string; full_name: string | null; phone9: string; created_at: string; branch_code: string | null; issued_here: boolean;
+  /** منين طلعت: من البرنامج، QR الفرع، أول مسح، الإدارة… */ how: string | null; /** مين طلّعها من البرنامج. */ issuer: string | null };
 
 // بطاقات جديدة (آخر 7 أيام) وصاحبها ما عندهش فاتورة في أمارسوفت برقمه.
 function NoInvoiceCards() {
@@ -217,9 +218,15 @@ function NoInvoiceCards() {
       <p className="text-xs text-muted-foreground">زبون طلّع بطاقة وما فيش فاتورة أمارسوفت برقمه. لو شرا، حط رقمه في الفاتورة باش تنحسبله.</p>
       <ul className="text-sm divide-y">
         {data.map((r) => (
-          <li key={r.customer_id} className="py-1.5 flex justify-between gap-2">
-            <span>{r.full_name ?? "—"} <span dir="ltr" className="text-xs text-muted-foreground">0{r.phone9}</span></span>
-            <span className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleDateString("ar-LY")}</span>
+          <li key={r.customer_id} className="py-1.5 space-y-0.5">
+            <div className="flex justify-between gap-2">
+              <span>{r.full_name ?? "—"} <span dir="ltr" className="text-xs text-muted-foreground">0{r.phone9}</span></span>
+              <span className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString("ar-LY", { timeZone: "Africa/Tripoli", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
+            </div>
+            {/* منين طلعت البطاقة: الفرع، الطريقة، ومين طلّعها. */}
+            <p className="text-xs text-muted-foreground">
+              📍 {r.branch_code ? BRANCH_NAMES[r.branch_code] ?? r.branch_code : "بلا فرع"} · {r.how ?? "غير معروف"}{r.issuer ? ` · طلّعها ${r.issuer}` : ""}
+            </p>
           </li>
         ))}
       </ul>
