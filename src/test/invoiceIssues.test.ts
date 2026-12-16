@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtGap, issuesOf, lateReasons, matches, summaryOf, type InvoiceIssueRow } from "@/lib/invoiceIssues";
+import { fmtGap, fmtSale, issuesOf, lateReasons, matches, summaryOf, type InvoiceIssueRow } from "@/lib/invoiceIssues";
 
 const base: InvoiceIssueRow = {
   invoice_no: "100", invoice_date: "2026-12-03", sold_at: "2026-12-03T12:00:00Z", grams: 10, customer: "زبون", phone: "0912345678",
@@ -38,6 +38,12 @@ describe("invoiceIssues", () => {
   it("summary counts match the filters", () => {
     const s = summaryOf([base, row({ has_card: false }), row({ on_time: false, late_days: 1 }), row({ outage: true, on_time: null, repeat_customer: false, old_pcs: 2 })]);
     expect(s).toMatchObject({ total: 4, known: 3, late: 1, card: 1, rec: 0, skip: 1, bad: 2, old: 1, repeat: 3, fresh: 1 });
+  });
+
+  it("late invoice: sale hour is the entry hour, so only the day is shown", () => {
+    expect(fmtSale(row({ late_days: 5, sold_at: "2026-12-01T11:00:00Z" }))).toContain("الساعة مش معروفة");
+    expect(fmtSale(row({ late_days: 5, sold_at: "2026-12-01T11:00:00Z" }))).not.toContain("13:00");
+    expect(fmtSale(base)).toContain("14:00");
   });
 
   it("gap words", () => {

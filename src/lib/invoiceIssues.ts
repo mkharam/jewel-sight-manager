@@ -23,6 +23,16 @@ export function fmtWhen(iso: string | null): string {
   return `${day} ${dm} · ${hm}`;
 }
 
+/** وقت البيع: أمارسوفت ياخذ التاريخ من الورقة لكن الساعة من وقت التسجيل — فالفاتورة اللي تسجّلت بعد يومها
+ *  ساعتها مش ساعة البيع: نكتبوا اليوم بس. */
+export function fmtSale(r: Pick<InvoiceIssueRow, "sold_at" | "late_days">): string {
+  if (!r.late_days) return fmtWhen(r.sold_at);
+  const d = new Date(r.sold_at);
+  const day = d.toLocaleDateString("ar-LY-u-nu-latn", { timeZone: TZ, weekday: "long" });
+  const dm = d.toLocaleDateString("en-GB", { timeZone: TZ, day: "numeric", month: "numeric" });
+  return `${day} ${dm} · الساعة مش معروفة (تكتبت في الورق)`;
+}
+
 /** المدة بالكلام: «25 دقيقة»، «3 ساعات و10 دقايق»، «يومين». */
 export function fmtGap(min: number): string {
   const m = Math.round(Math.abs(min));

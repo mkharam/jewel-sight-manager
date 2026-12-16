@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { sb } from "@/lib/amarsoft";
-import { FILTERS, fmtWhen, issuesOf, matches, summaryOf, type InvoiceIssueRow, type IssueFilter } from "@/lib/invoiceIssues";
+import { FILTERS, fmtSale, fmtWhen, issuesOf, matches, summaryOf, type InvoiceIssueRow, type IssueFilter } from "@/lib/invoiceIssues";
 import { cn } from "@/lib/utils";
 
 type Props = { start: string; end: string; branch: string; sman: string };
@@ -87,7 +87,7 @@ function InvoiceCard({ r }: { r: InvoiceIssueRow }) {
         {r.repeat_customer === true ? " · 🔁 راجع" : r.repeat_customer === false ? " · 🆕 جديد" : ""}
       </p>
       <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 tabular-nums">
-        <dt className="text-muted-foreground">البيع</dt><dd>{fmtWhen(r.sold_at)}</dd>
+        <dt className="text-muted-foreground">البيع</dt><dd>{fmtSale(r)}</dd>
         <dt className="text-muted-foreground">دخلت المنظومة</dt>
         <dd className={r.late_days ? "font-semibold text-red-600" : ""}>{fmtWhen(r.added_at)}{r.machine ? <span className="text-muted-foreground"> ({r.machine})</span> : null}</dd>
         <dt className="text-muted-foreground">انطبعت</dt>
