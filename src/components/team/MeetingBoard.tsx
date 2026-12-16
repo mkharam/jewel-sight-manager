@@ -20,7 +20,7 @@ import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
-  AWARD_KEYS, AWARD_SHARES, recPts, REC_NAME_SHARE, REC_PHONE_SHARE, CLOSE_RATIO, CRIT_POINTS, MGR_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
+  AWARD_KEYS, AWARD_SHARES, IMP_POINTS, recPts, REC_NAME_SHARE, REC_PHONE_SHARE, CLOSE_RATIO, CRIT_POINTS, MGR_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
   awardMoney, computeAwards, everyone, ratesOf, extraSellerIds, extrasPay, improvements, jointShares, lentShares, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson, type RiseMap,
 } from "@/lib/awards";
@@ -87,8 +87,12 @@ export default function MeetingBoard() {
       }));
       // بالفرع (الفواتير قبل نوفمبر 2026 بلا بائع): نفس القواعد للشهر هذا وللثلاث شهور اللي قبل.
       type TR = { branch_code: string; invoices: number; rec: number; cards: number; on_time: number; entry_known: number; rec_name?: number; rec_phone?: number };
-      const [teamNow, teamBase] = await Promise.all([daysToRange(from, to), daysToRange(pm3.from, pm.to)].map(async (r) => {
-        const { data, error } = await sb.rpc("manager_team_rates", { p_start: r.start, p_end: r.end, p_rule: from });
+      // teamNow/teamBase = فريق المشرف (بلا فواتيره)؛ brNow/brBase = الفرع كامل («أكثر فرع تطوّر»).
+      const [teamNow, teamBase, brNow, brBase] = await Promise.all([
+        [daysToRange(from, to), false], [daysToRange(pm3.from, pm.to), false], [daysToRange(from, to), true], [daysToRange(pm3.from, pm.to), true],
+      ].map(async ([r, all]) => {
+        const { start, end } = r as { start: string; end: string };
+        const { data, error } = await sb.rpc("manager_team_rates", { p_start: start, p_end: end, p_rule: from, p_all: all as boolean });
         if (error) throw error;
         return new Map(((data ?? []) as TR[]).map((x) => [x.branch_code, ratesOf({
           invoices: N(x.invoices), rec: N(x.rec), cards: N(x.cards), on_time: N(x.on_time), entry_known: N(x.entry_known),
@@ -96,7 +100,7 @@ export default function MeetingBoard() {
       }));
       // نسبة القديم في مخزون كل فرع أول الشهر — القديم «على قد المخزون».
       const oldShare = new Map(cur.filter((r) => r.stock_old_share != null).map((r) => [r.branch_code, r.stock_old_share]));
-      return { rise: riseFrom(prev, cur), oldShare, cur, teamNow, teamBase };
+      return { rise: riseFrom(prev, cur), oldShare, cur, teamNow, teamBase, brNow, brBase };
     },
   });
   const weights = useMemo(loadWeights, []);
@@ -132,7 +136,8 @@ export default function MeetingBoard() {
         rows: ((rows.data ?? []) as Row[]).map((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, typeof v === "string" && !["branch_code", "sman", "salesman_name"].includes(k) ? N(v) : v])) as Row),
         stamps: new Map(((stamps.data ?? []) as Stamps[]).map((s) => [s.branch_code, s])),
         tiers,
-        trend: new Map(((trend.data ?? []) as { branch_code: string; grams: number; prev_grams: number }[]).map((t) => [t.branch_code, { grams: N(t.grams), prev: N(t.prev_grams) }])),
+        trend: new Map(((trend.data ?? []) as { branch_code: string; grams: number; prev_grams: number; prev_invoices: number }[])
+          .map((t) => [t.branch_code, { grams: N(t.grams), prev: N(t.prev_grams), prevInv: N(t.prev_invoices) }])),
         shared: new Set(((shared.data ?? []) as { branch_code: string; sman: string }[]).map((s) => `${s.branch_code}|${s.sman}`)),
         lent: ((lent.data ?? []) as { branch_code: string; sman: string; invoice_no: string; tag: string; grams: number; lender: string }[])
           .map((l) => ({ ...l, grams: N(l.grams) })),
@@ -253,6 +258,9 @@ export default function MeetingBoard() {
     old: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + (q.data?.oldAward.get(p.id) ?? 0), 0),
     pieces: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.pieces, 0),
     oldShare: riseQ.data?.oldShare.get(b.code) ?? null,
+    // «أكثر فرع تطوّر»: فواتيره على قد عادته، ونسب الفرع كامل الشهر هذا والثلاث شهور اللي قبل.
+    prevInvoices: q.data?.trend.get(b.code)?.prevInv ?? 0,
+    ratesNow: riseQ.data?.brNow.get(b.code) ?? null, ratesBase: riseQ.data?.brBase.get(b.code) ?? null,
   }));
   const gramsOf = (id: string) => staff.who.find((w) => w.id === id)?.m.grams ?? 0;
   // «اشرف و محمد»: البيعة المشتركة اللي فيها أسماء — نصيب كل واحد يبان معاه لحاله (مش في وزنه ولا في الجوايز:
@@ -460,7 +468,8 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
       <PaperFold title="📜 قواعد الجوايز" note="كيف ينحسب كل شي: الفرع، المشرف، الموظف، الوزن، الولاء، الزبائن، والبضاعة القديمة — اضغط تقرا">
         <div className="space-y-2">
           <p className="text-xs leading-relaxed text-muted-foreground">
-            قواعد ثابتة: الفرع ينقارن بعادته (نصيبه من بيع الفروع الشهر هذا قدام نصيبه المعتاد في السنة اللي فاتت — الموسم ونص الشهر يجوا على الكل فما يظلموش حد؛ كل بيع الفرع حتى المشترك، بلا المسبوك والكسر)؛ «أكثر فرع تطوّر» لازم يسجّل الزبون في {MIN_REC * 100}% من فواتيره؛
+            قواعد ثابتة: الفرع ينقارن بعادته (نصيبه من بيع الفروع الشهر هذا قدام نصيبه المعتاد في السنة اللي فاتت — الموسم ونص الشهر يجوا على الكل فما يظلموش حد؛ كل بيع الفرع حتى المشترك، بلا المسبوك والكسر)؛ «أكثر فرع تطوّر» من 100 والفرع قدام نفسه: الوزن قدام عادته {IMP_POINTS.grams}، الفواتير قدام عادتها {IMP_POINTS.invoices}، وتحسّنه قدام الثلاث شهور اللي قبل في تسجيل الزبون {IMP_POINTS.rec}
+            والولاء {IMP_POINTS.cards} و«في وقتها» {IMP_POINTS.onTime} — باش الشهر اللي ما فيهش خدمة ما يظلمش حد، ولازم يسجّل الزبون في {MIN_REC * 100}% من فواتيره؛
             النقاط دايماً أرقام كاملة: في «أحسن فرع» الأحسن في كل بند ياخذ {CRIT_POINTS} والباقي على قد رقمه من رقم الأحسن
             (الفرق الصغير ياخذ نقاط قليلة)، والموظفين من 100 — واللي يتعادلوا القاعدة مكتوبة جنبهم؛ وكل موظف جايزة وحدة بس، والتوزيع من الأكبر للأصغر (أحسن موظف، بعدها المبيعات، بعدها أكثر واحد تحسّن) باش الأعلى نتيجة ياخذ الأكبر.
             عدد الفواتير {Math.round(EMP_INV_SHARE * 100)}% من «أحسن موظف» (قدام الأكثر فواتير بين الموظفين).
@@ -473,12 +482,14 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
             🧭 <b>«أحسن مشرف» من 100، ومش نسخة من «أحسن فرع»</b>: فريقه يتقاس قدام نفسه في الثلاث شهور اللي قبل — تسجيل الزبون {MGR_POINTS.rec}،
             بطاقة الولاء {MGR_POINTS.cards}، الفاتورة في وقتها {MGR_POINTS.onTime} (كم سكّر من الفرق اللي كان ناقصه، فالفرع الضعيف اللي تحسّن ياخذ زي القوي اللي تحسّن)؛
             موظفينه تحسّنوا على الشهر اللي فات {MGR_POINTS.rise}؛ أضعف موظف عنده {MGR_POINTS.floor} (ما يخليش حد يطيح)؛ القديم على قد مخزون فرعه {MGR_POINTS.old}؛
-            وتقييم موظفينه ليه {MGR_POINTS.eval}. <b>ينحسب على فريقه بس</b>: بيعه هو ما يدخلش في النقاط ولا في نسب فريقه.
+            تقييم موظفينه ليه {MGR_POINTS.eval}؛ وبيعه هو {MGR_POINTS.ownGrams + MGR_POINTS.ownInv + MGR_POINTS.ownRec + MGR_POINTS.ownCards}
+            (الوزن {MGR_POINTS.ownGrams}، الفواتير {MGR_POINTS.ownInv}، تسجيل الزبون {MGR_POINTS.ownRec}، الولاء {MGR_POINTS.ownCards}) — المشرف اللي ما يبيعش ياخذ صفر فيها.
+            فواتيره هو ما تدخلش في نسب فريقه (تنحسب في بيعه بس).
             البند اللي ما عندهش رقم (موظفينه ما قيّموهش لين توا، ولا ما فيش أرقام قبل) ما ينحسبش عليه. البيعة المشتركة واللي برا الجوايز ما يدخلوش في فريقه.
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
-            📝 <b>تسجيل الزبون بنسبة</b> (في كل الجوايز): الاسم والرقم مع بعض = الفاتورة كاملة، الرقم بس = {REC_PHONE_SHARE * 100}%، الاسم بس = {REC_NAME_SHARE * 100}%، ولا حاجة = صفر —
-            باش ما يتظلمش اللي الزبون رفض يعطيه رقمه، لكن الرقم يقعد هو المهم (بيه بطاقة الولاء والواتساب ونعرفوا الزبون لو رجع). جنب كل واحد مكتوب كم فاتورة فيها الاسم بس — جيب رقمها.
+            📝 <b>تسجيل الزبون بنسبة</b> (في كل الجوايز): الاسم والرقم مع بعض = الفاتورة كاملة، الاسم بس = {REC_NAME_SHARE * 100}%، الرقم بس = {REC_PHONE_SHARE * 100}%، ولا حاجة = صفر —
+            باش ما يتظلمش اللي الزبون رفض يعطيه رقمه. لكن الرقم مهم (بيه بطاقة الولاء والواتساب ونعرفوا الزبون لو رجع). جنب كل واحد مكتوب كم فاتورة فيها الاسم بس — جيب رقمها.
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             ⚖️ <b>الوزن وعدد الفواتير داخلين في «أحسن فرع»</b>: {VOLUME_POINTS} نقاط لكل واحد زي باقي البنود
