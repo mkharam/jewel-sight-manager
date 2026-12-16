@@ -27,7 +27,7 @@ Gold/jewellery shops management app (4 branches, Tripoli). React + Vite + TypeSc
 
 ## Pages (the owner doesn't want tabs reshuffled again)
 - Hubs use `PageTabs`: 5 tabs max. Something new that belongs to an existing tab goes in its `sections`
-  («تفاصيل أكثر», closed, loads on click), never a new tab/page unless he asks. Old `?tab=` keys stay as section
+  (a small button in the row under the tabs, loads when picked — phone friendly), never a new tab/page unless he asks. Old `?tab=` keys stay as section
   keys; tabs moved to another page go in `moved`. Map: header comment of each `src/pages/*Hub.tsx`.
 - Every count or group (a batch, «5 فواتير», a day, a customer list) must open to its items with the details staff ask
   about: invoice no., date + time, customer name, weight, value, seller. The owner answers his staff from the app —

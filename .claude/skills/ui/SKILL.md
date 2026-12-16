@@ -7,8 +7,8 @@ The owner (general manager of 4 gold shops) reads the app on his phone, in Libya
 through many tabs and asked that the structure stay put. Keep pages calm: few places, clear words.
 
 ## Where a new view goes
-1. Find its hub (`src/pages/*Hub.tsx`; the map is the header comment). Add it as a `sections` entry («تفاصيل أكثر»)
-   under the tab it belongs to: `label`, a one-line `hint`, `count` if it is work waiting. Closed by default, loads on click.
+1. Find its hub (`src/pages/*Hub.tsx`; the map is the header comment). Add it as a `sections` entry (a small button in the row under the
+   tabs — the owner uses the phone) under the tab it belongs to: `label`, a one-line `hint`, `count` if it is work waiting. Closed by default, loads on click.
 2. New tab or page only if the owner asks. Hubs keep 5 tabs max.
 3. If it repeats numbers a view already shows, don't add it: make that number clickable to the detail instead.
 4. Moving something: its old `?tab=` key stays as a section key (links keep working) or goes in `moved`;

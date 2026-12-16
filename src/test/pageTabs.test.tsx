@@ -36,25 +36,26 @@ function setup(url: string, withDefault = false) {
 }
 
 describe("PageTabs", () => {
-  it("بلا tab: الخانة الأولى، والأقسام مسكّرة (ما تتحمّلش)", () => {
+  it("بلا tab: الخانة الأولى، والأقسام أزرار فوق (ما تتحمّلش)", () => {
     setup("/team");
     expect(screen.getByText("report:month")).toBeTruthy();
-    expect(screen.getByText("كل أرقام البائعين")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /تسجيل الزبائن/ })).toBeTruthy();
     expect(screen.queryByText(/^numbers:/)).toBeNull();
     expect(screen.queryByText("customers-body")).toBeNull();
   });
 
-  it("السطر يفتح القسم بالضغط", () => {
+  it("زر القسم فوق يفتحه مكان المحتوى الأساسي", () => {
     setup("/team");
-    fireEvent.click(screen.getByText("تسجيل الزبائن"));
+    fireEvent.click(screen.getByRole("button", { name: /تسجيل الزبائن/ }));
     expect(screen.getByText("customers-body")).toBeTruthy();
+    expect(screen.queryByText("report:month")).toBeNull();
   });
 
   it("رابط قديم بمفتاح قسم: خانته مختارة والقسم مفتوح", () => {
     setup("/team?tab=numbers");
     expect(screen.getByRole("tab", { selected: true }).textContent).toContain("أرقام الشهر");
     expect(screen.getByText("numbers:month")).toBeTruthy();
-    expect(screen.getByText("report:month")).toBeTruthy();
+    expect(screen.getByText("كل أرقام البائعين")).toBeTruthy();
   });
 
   it("عدد الأقسام يتجمّع على الخانة", () => {
@@ -70,6 +71,7 @@ describe("PageTabs", () => {
   it("الشهر واحد: يتبدّل في جزء ويقعد وقت ما تبدّل الخانة", () => {
     setup("/team?tab=numbers");
     fireEvent.click(screen.getByText("numbers-oct"));
+    fireEvent.click(screen.getByRole("button", { name: /أرقام الشهر/ }));
     expect(screen.getByText("report:m:2026-10")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: /الاجتماع/ }));
     expect(screen.getByText("meeting:m:2026-10")).toBeTruthy();

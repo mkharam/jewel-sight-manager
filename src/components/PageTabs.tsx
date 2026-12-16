@@ -1,11 +1,11 @@
 // صفحة تلمّ عدة صفحات لها نفس الغرض في خانات (?tab=…) بدل ما كل وحدة تاخذ زر لروحها في القائمة.
 // القاعدة (راجع CLAUDE.md): 5 خانات بالكثير، والخانة = حاجة يدوّر عليها المدير. اللي يعاود نفس الأرقام ولا تفاصيل
-// زيادة ما ياخذش خانة: يصير «تفاصيل أكثر» تحت خانته — سطر بعنوان وشرح، يتفتح بالضغط ويتحمّل وقتها بس.
-// رابط قسم (?tab=<مفتاح القسم>، زي الروابط القديمة والبحث) يفتح خانته والقسم مفتوح فوق.
+// زيادة ما ياخذش خانة: يصير قسم تحت خانته — زر صغير في صف فوق تحت الخانات (سهل من التلفون)، يتحمّل وقت ما تختاره.
+// رابط قسم (?tab=<مفتاح القسم>، زي الروابط القديمة والبحث) يفتح خانته والقسم مختار.
 // الشهر (?period=) يقعد وقت ما تبدّل خانة — كل أجزاء الصفحة على نفس الشهر (usePeriodParam).
-import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, type ReactNode } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
-import { ChevronDown, Loader2, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type PageSection = {
@@ -28,7 +28,7 @@ export type PageTab = {
   hint?: string;
   /** عدد اللي يستنى شغل في هذه الخانة (يظهر بالأحمر). بلاه = مجموع أعداد أقسامها. */
   count?: number;
-  /** «تفاصيل أكثر» تحت المحتوى الأساسي. */
+  /** الأقسام: أزرار صغيرة في صف تحت الخانات، كل واحد يفتح مكان المحتوى الأساسي. */
   sections?: PageSection[];
 };
 
@@ -72,7 +72,6 @@ export default function PageTabs({ tabs, moved }: { tabs: PageTab[]; moved?: Rec
   const asked = params.get("tab");
   const { tab, section: focused } = resolveTab(tabs, asked);
   const activeRef = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState<Record<string, boolean>>({});
   // الخانة المفتوحة تكون ظاهرة في الشريط حتى لو الخانات كثيرة على شاشة التلفون.
   useEffect(() => { activeRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [tab?.key]);
 
@@ -87,13 +86,16 @@ export default function PageTabs({ tabs, moved }: { tabs: PageTab[]; moved?: Rec
     return n;
   }, { replace: true });
 
+  // الأقسام: صف أزرار صغيرة فوق تحت الخانات (سهل من التلفون) — زر الخانة نفسها أول، وكل قسم زر بعدده.
+  // القسم المختار يتحط في الرابط (?tab=<مفتاح القسم>) ويتحمّل وقتها بس، ومكانه مكان المحتوى الأساسي.
   const sections = tab.sections ?? [];
-  const rest = sections.filter((s) => s.key !== focused?.key);
-  const toDetails = () => document.getElementById("page-details")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  const shown: PageSection | null = focused ?? (!tab.render && sections.length ? sections[0] : null);
+  const activeSub = shown?.key ?? tab.key;
+  const hint = shown?.hint ?? tab.hint;
 
   return (
     <div className="space-y-3">
-      {(tabs.length > 1 || tab.hint) && (
+      {(tabs.length > 1 || hint || sections.length > 0) && (
         <div className="mx-auto max-w-5xl space-y-1.5 print:hidden">
           {tabs.length > 1 && (
             <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist">
@@ -118,63 +120,28 @@ export default function PageTabs({ tabs, moved }: { tabs: PageTab[]; moved?: Rec
               })}
             </div>
           )}
-          {(tab.hint || (tab.render && rest.length > 0)) && (
-            <p className="px-1 text-xs text-muted-foreground">
-              {tab.hint}
-              {tab.render && rest.length > 0 && (
-                <button type="button" onClick={toDetails} className="ms-1.5 font-semibold text-primary underline-offset-2 hover:underline">
-                  تفاصيل أكثر ({rest.length}) ↓
-                </button>
-              )}
-            </p>
+          {sections.length > 0 && (
+            <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="أقسام الخانة">
+              {[...(tab.render ? [{ key: tab.key, label: tab.label, count: undefined as number | undefined }] : []), ...sections].map((x) => {
+                const active = activeSub === x.key;
+                return (
+                  <button key={x.key} type="button" aria-pressed={active} onClick={() => go(x.key)}
+                    className={cn("flex shrink-0 items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors",
+                      active ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-muted-foreground hover:bg-secondary")}>
+                    {x.label}
+                    <CountBadge n={x.count} />
+                  </button>
+                );
+              })}
+            </div>
           )}
+          {hint && <p className="px-1 text-xs text-muted-foreground">{hint}</p>}
         </div>
       )}
       {/* hub-content: عنوان الصفحة الداخلي (hub-title) يتخبّى على الهاتف — اسم الخانة فوقه واسم الصفحة في الرأس. */}
       <div className="hub-content space-y-3">
-        {focused && (
-          // القسم اللي جا من الرابط: فوق، مفتوح، وبزر يسكّره (يرجع لسطره تحت).
-          <section className="space-y-2">
-            <div className="mx-auto flex max-w-5xl items-start gap-2 rounded-xl border border-primary/40 bg-primary/5 px-3 py-2">
-              <div className="min-w-0 flex-1">
-                <h2 className="text-sm font-bold">{focused.label}</h2>
-                {focused.hint && <p className="text-xs text-muted-foreground">{focused.hint}</p>}
-              </div>
-              <button type="button" onClick={() => go(tab.key)} aria-label="سكّر" className="rounded-full p-1 text-muted-foreground hover:bg-secondary">
-                <X className="size-4" />
-              </button>
-            </div>
-            <Suspense fallback={<Spinner />}>{focused.render()}</Suspense>
-          </section>
-        )}
-        {tab.render && <Suspense fallback={<Spinner />}>{tab.render()}</Suspense>}
-        {rest.length > 0 && (
-          <section id="page-details" className="scroll-mt-20 space-y-1.5">
-            {tab.render && <h2 className="mx-auto max-w-5xl px-1 pt-2 text-sm font-bold text-muted-foreground">تفاصيل أكثر</h2>}
-            {rest.map((s) => {
-              const isOpen = !!open[s.key];
-              return (
-                <div key={s.key} className="space-y-2">
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => setOpen((o) => ({ ...o, [s.key]: !o[s.key] }))}
-                    className={cn("mx-auto flex w-full max-w-5xl items-center gap-2 rounded-xl border bg-card px-3 py-2.5 text-start transition-colors hover:bg-secondary",
-                      isOpen && "border-primary/40")}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-bold">{s.label}</span>
-                      {s.hint && <span className="block text-xs text-muted-foreground">{s.hint}</span>}
-                    </span>
-                    <CountBadge n={s.count} />
-                    <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", isOpen && "rotate-180")} />
-                  </button>
-                  {isOpen && <Suspense fallback={<Spinner />}>{s.render()}</Suspense>}
-                </div>
-              );
-            })}
-          </section>
-        )}
+        {shown ? <Suspense fallback={<Spinner />}>{shown.render()}</Suspense>
+          : tab.render ? <Suspense fallback={<Spinner />}>{tab.render()}</Suspense> : null}
       </div>
     </div>
   );
