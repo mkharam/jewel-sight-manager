@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { sharePhotos } from "@/lib/sharePhotos";
+import { sharePhotos, supabaseImageUrl } from "@/lib/sharePhotos";
 import { NOTEBOOK_ENABLED } from "@/lib/notebook";
 import { Link, useSearchParams, useNavigationType } from "react-router-dom";
 import { monthName, prevMonth, tripoliToday } from "@/lib/amarsoft";
@@ -998,7 +998,7 @@ export default function ProductSearch() {
             {selectedIds.size} قطعة محدّدة
           </span>
           <Button size="sm" variant="outline" onClick={() => void sharePhotos((products ?? []).filter((p: { id: string }) => selectedIds.has(p.id))
-            .flatMap((p: { name: string; images?: { storage_path: string }[] }) => (p.images ?? []).map((im) => ({ url: getImageUrl(im.storage_path), name: p.name }))))}>
+            .flatMap((p: { name: string; images?: { storage_path: string }[] }) => (p.images ?? []).map((im) => ({ url: getImageUrl(im.storage_path)!, alt: supabaseImageUrl(im.storage_path), name: p.name }))))}>
             <Download className="size-4 ml-1" /> حفظ الصور ولا ابعتها
           </Button>
           {canBulkEdit && (<>

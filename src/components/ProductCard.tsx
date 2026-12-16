@@ -24,7 +24,7 @@ import { PRODUCT_STATUS, formatCurrency, formatWeight, getThumbUrl, getImageUrl,
 import { GOLD_COLORS } from "@/lib/luxury";
 import { supabase } from "@/integrations/supabase/client";
 import { invalidateInventoryAndSales } from "@/lib/queryInvalidation";
-import { sharePhotos } from "@/lib/sharePhotos";
+import { sharePhotos, supabaseImageUrl } from "@/lib/sharePhotos";
 import { toast } from "sonner";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -160,7 +160,7 @@ export default function ProductCard({
         {/* حفظ صور القطعة ولا بعثها للزبون (كل صورها، أصلية مش المصغّرة). */}
         {!!product.images?.length && !selectable && (
           <button type="button" aria-label="حفظ الصورة ولا ابعتها للزبون"
-            onClick={(e) => { e.preventDefault(); e.stopPropagation(); void sharePhotos((product.images ?? []).map((im) => ({ url: getImageUrl(im.storage_path), name: product.name }))); }}
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); void sharePhotos((product.images ?? []).map((im) => ({ url: getImageUrl(im.storage_path)!, alt: supabaseImageUrl(im.storage_path), name: product.name }))); }}
             className="absolute bottom-1.5 start-1.5 z-10 flex size-9 items-center justify-center rounded-full bg-background/85 shadow-sm backdrop-blur hover:bg-background">
             <Download className="size-4" />
           </button>
