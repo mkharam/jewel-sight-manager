@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Award, Camera, Check, Copy, Loader2, Plus, Printer, ScanLine, Search, Smartphone, Trash2 } from "lucide-react";
+import { Award, Camera, Check, Copy, Download, Loader2, Plus, Printer, ScanLine, Search, Smartphone, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -202,7 +202,7 @@ function CustomerSuggest({ term, onPick }: { term: string; onPick: (p: Person) =
 /** كل اللي يلزم البياع باش يدخّل الفاتورة في أمارسوفت، بنفس ترتيب شاشة أمارسوفت. */
 type Sheet = {
   seller: string | null; name: string | null; phone: string;
-  items: { tag: string | null; code?: string | null; type_name?: string | null; karat?: string | null; grams?: number | null }[];
+  items: { tag: string | null; code?: string | null; type_name?: string | null; karat?: string | null; grams?: number | null; photo?: string | null }[];
   money: ReturnType<typeof invoiceMoney>; pct: number; payment: PhonePayment; paid: number | null; note: string | null;
   hasCard: boolean | null;
 };
@@ -626,10 +626,16 @@ function InvoiceSheet({ s, onNext }: { s: Sheet; onNext: () => void }) {
         </Row>
         <Row n={++n} label={`القطع (${s.items.length}) — اكتب الباركود في أمارسوفت`}>
           <div className="space-y-1">
+            {s.items.filter((x) => x.photo).length > 1 && (
+              <Button size="sm" variant="outline" className="h-8" onClick={() => void savePiecePhotos(s.items)}>
+                <Download className="me-1 size-4" /> احفظ كل الصور ({s.items.filter((x) => x.photo).length}) ولا ابعتها للزبون
+              </Button>
+            )}
             {s.items.map((it, i) => (
               <div key={i} className="flex flex-wrap items-baseline gap-x-2">
                 <span className="font-mono text-2xl font-bold tracking-wider" dir="ltr">{it.tag ?? (it.code || "بلا باركود")}</span>
                 <span className="text-xs text-muted-foreground">{[it.type_name, it.karat, it.grams != null ? `${it.grams} جم` : null].filter(Boolean).join(" · ")}</span>
+                <SavePhotoButton item={it} />
               </div>
             ))}
           </div>
@@ -815,12 +821,65 @@ function usePhoto(path: string) {
     queryFn: async () => (await sb.storage.from("sale-photos").createSignedUrl(path, 3600)).data?.signedUrl as string | undefined,
   });
 }
+/**
+ * صورة القطعة للزبون: على التلفون تنفتح قائمة المشاركة (واتساب للزبون، ولا «حفظ الصورة» في الاستوديو)،
+ * وعلى الكمبيوتر تتنزّل.
+ */
+type PhotoRef = { photo?: string | null; tag?: string | null; code?: string | null };
+const photoLabel = (it: PhotoRef) => `قطعة-${it.tag ?? it.code ?? "مخرم"}`;
+
+/** صور القطع (وحدة ولا أكثر) مع بعض: قائمة مشاركة وحدة على التلفون، ولا تنزيل كل وحدة على الكمبيوتر. */
+export async function savePiecePhotos(items: PhotoRef[]) {
+  const list = items.filter((x): x is PhotoRef & { photo: string } => !!x.photo);
+  if (!list.length) return;
+  try {
+    const files = await Promise.all(list.map(async (it, i) => {
+      const { data } = await sb.storage.from("sale-photos").createSignedUrl(it.photo, 600);
+      if (!data?.signedUrl) throw new Error("url");
+      const blob = await (await fetch(data.signedUrl)).blob();
+      const ext = blob.type.includes("png") ? "png" : "jpg";
+      return new File([blob], `${photoLabel(it).replace(/[^\w\u0600-\u06FF-]+/g, "_")}${list.length > 1 ? `-${i + 1}` : ""}.${ext}`, { type: blob.type || "image/jpeg" });
+    }));
+    if (navigator.canShare?.({ files })) { await navigator.share({ files }); return; }
+    for (const f of files) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(f);
+      a.download = f.name;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+  } catch (e) {
+    if ((e as Error)?.name !== "AbortError") toast.error("ما قدرتش نحفظ الصور");
+  }
+}
+function SavePhotoButton({ item, className }: { item: PhotoRef; className?: string }) {
+  if (!item.photo) return null;
+  return (
+    <button type="button" onClick={() => void savePiecePhotos([item])}
+      className={`flex items-center justify-center gap-1 rounded-md border px-1.5 py-1 text-[11px] font-semibold hover:bg-muted ${className ?? ""}`} aria-label="حفظ الصورة ولا ابعتها للزبون">
+      <Download className="size-3.5" /> الصورة
+    </button>
+  );
+}
+/** كل صور البيعة مع بعض (لما فيها أكثر من صورة). */
+function SaveAllPhotos({ items }: { items: PhotoRef[] }) {
+  const n = items.filter((x) => x.photo).length;
+  if (n < 2) return null;
+  return (
+    <button type="button" onClick={() => void savePiecePhotos(items)} className="flex shrink-0 flex-col items-center justify-center gap-1 rounded-md border border-dashed px-2 text-[11px] font-semibold hover:bg-muted" aria-label="حفظ كل الصور">
+      <Download className="size-4" /> كل الصور ({n})
+    </button>
+  );
+}
 function Photo({ item }: { item: PhoneItem }) {
   const url = usePhoto(item.photo).data;
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="block size-16 shrink-0 overflow-hidden rounded-md bg-muted" aria-label={`صورة ${item.tag ?? "قطعة بلا باركود"}`}>
-      {url && <img src={url} alt="" className="size-full object-cover" />}
-    </a>
+    <div className="flex shrink-0 flex-col gap-1">
+      <a href={url} target="_blank" rel="noreferrer" className="block size-16 overflow-hidden rounded-md bg-muted" aria-label={`صورة ${item.tag ?? "قطعة بلا باركود"}`}>
+        {url && <img src={url} alt="" className="size-full object-cover" />}
+      </a>
+      <SavePhotoButton item={item} className="w-16" />
+    </div>
   );
 }
 
@@ -909,6 +968,7 @@ function SalesList({ branch: picked, showSeller, canCancelAll }: { branch: strin
               </div>
               <div className="flex gap-2 overflow-x-auto">
                 {r.items.map((it, i) => <Photo key={i} item={it} />)}
+                <SaveAllPhotos items={r.items} />
               </div>
               <p className="text-sm">
                 <span className="font-mono" dir="ltr">{r.items.map((it) => {
