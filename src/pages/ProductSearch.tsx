@@ -17,7 +17,6 @@ import { businessToday, daysBetween } from "@/lib/dates";
 import ImageSearchButton from "@/components/ImageSearchButton";
 import AiAssistantSheet from "@/components/AiAssistantSheet";
 import MissingWeightsBanner from "@/components/MissingWeightsBanner";
-import MySalesCard from "@/components/MySalesCard";
 import MyWorkCard from "@/components/MyWorkCard";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { invalidateInventoryAndSales } from "@/lib/queryInvalidation";
@@ -823,7 +822,7 @@ export default function ProductSearch() {
       {isOwner && <Suspense fallback={null}><OwnerToday /></Suspense>}
       <MissingWeightsBanner />
       {!isOwner && NOTEBOOK_ENABLED && <NotebookTodayCard />}
-      {!isOwner && <MySalesCard />}
+      {/* «مبيعاتي» مقفولة للموظف (طلب المالك). */}
       <MyWorkCard />
 
       {/* فلاتر سريعة Chips */}
