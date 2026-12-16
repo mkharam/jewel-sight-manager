@@ -5,7 +5,7 @@
 //   «فواتير الفرع الآن» تتحدّث كل 10 ثواني: الخصم تسجّل؟ وصلت لبطاقته؟ فيها رقم الزبون؟
 //   والفاتورة اللي تسجّلت بلا رقم الزبون تقعد في مربع أحمر فوق لين تتعدّل في أمارسوفت (MissingCustomerAlert).
 // المستوى والخصم من بطاقة MSTRMND، والخصم يدوي في أمارسوفت. بطاقة الولاء وبطاقة الأختام بطاقتين منفصلتين.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   CircleCheck, CircleX, Clock, Gift, Info, Loader2, QrCode, Receipt, Search, Smartphone, Sparkles, TrendingUp, UserRound, X,
@@ -258,10 +258,12 @@ export function LoyaltyBranchInvoices() {
   const navigate = useNavigate();
   const toBoard = (i: Inv) => navigate(`/loyalty?tab=discount&inv=${i.invoice_id}${branch !== "all" ? `&b=${branch}` : ""}`);
   // الضغط على فاتورة يفتح كل فواتير الزبون هذا (نفس الرقم) فوق — باش يبان أنهي وحدة تحتاج خصم.
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
   const keyOf = (i: Inv) => i.phone9 ?? `inv${i.invoice_id}`;
-  const mine = openKey ? (invoices ?? []).filter((i) => keyOf(i) === openKey) : [];
-  const open = (i: Inv) => { setOpenKey(keyOf(i)); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const opened = (invoices ?? []).find((i) => i.invoice_id === openId);
+  const mine = opened ? (invoices ?? []).filter((i) => keyOf(i) === keyOf(opened)) : [];
+  // الضغط على فاتورة يفتح تحتها كل فواتير الزبون؛ ضغطة ثانية تسكّرها.
+  const open = (i: Inv) => setOpenId((cur) => (cur === i.invoice_id ? null : i.invoice_id));
   const missing = (invoices ?? []).filter((i) => discountDue(i) > 0);
   // للإدارة بس: سعر الجرام في الفاتورة قدام العادي في الفرع — عطاه سعر أقل بدل الخصم؟
   const { roles } = useAuth();
@@ -289,40 +291,35 @@ export function LoyaltyBranchInvoices() {
         <BranchPicker branches={branches} branch={branch} onPick={setPickedBranch} />
       </div>
       {missing.length > 0 && (
-        <Card className="space-y-1.5 border-destructive/50 bg-destructive/5 p-3" data-testid="discount-alert">
-          <p className="font-bold text-destructive">⚠️ {missing.length === 1 ? "فاتورة تحتاج خصم الولاء" : `${missing.length} فواتير تحتاج خصم الولاء`} — عدّلها في أمارسوفت</p>
-          {missing.map((i) => (
-            <button key={i.invoice_id} onClick={() => open(i)} className="block w-full text-start text-xs hover:underline">
-              #{i.invoice_no} · {when(i.sold_at)} · {i.customer_name || "زبون"}{i.phone9 ? ` 0${i.phone9}` : ""} · {n0(Number(i.net_ld))} د.ل
-              {i.salesman ? ` · ${i.salesman}` : ""} — <b>{advice(i).short}</b>
-              {why(i) && <span className="block text-muted-foreground">🔎 {why(i)}</span>}
-            </button>
-          ))}
-        </Card>
-      )}
-      {mine.length > 0 && (
-        <Card className="space-y-2 border-primary/50 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-bold">فواتير {mine[0].customer_name || "الزبون"}{mine[0].phone9 ? <span dir="ltr" className="text-xs font-normal text-muted-foreground"> 0{mine[0].phone9}</span> : null} ({mine.length})</p>
-            <button onClick={() => setOpenKey(null)} className="text-muted-foreground"><X className="size-4" /></button>
-          </div>
-          {mine.map((i) => {
-            const a = advice(i);
-            return (
-              <div key={i.invoice_id} className={`rounded-lg border p-2 text-xs ${TONE[a.tone]}`}>
-                <p className="font-semibold">#{i.invoice_no} · {when(i.sold_at)} · {i.kind === "return" ? "مرتجع " : ""}{n0(Math.abs(Number(i.net_ld)))} د.ل · {Number(i.grams).toLocaleString("en-US", { maximumFractionDigits: 2 })} جم{i.salesman ? ` · ${i.salesman}` : ""}</p>
-                <p>{a.title}{a.text ? ` — ${a.text}` : ""}</p>
-                {why(i) && <p className="mt-0.5 font-medium">🔎 {why(i)}</p>}
-              </div>
-            );
-          })}
-          <Button size="sm" variant="outline" onClick={() => toBoard(mine[0])}>افتحه في «لوحة الولاء»</Button>
-        </Card>
+        <p className="rounded-lg border border-destructive/50 bg-destructive/5 px-3 py-2 text-sm font-bold text-destructive" data-testid="discount-alert">
+          ⚠️ {missing.length === 1 ? "فاتورة تحتاج خصم الولاء" : `${missing.length} فواتير تحتاج خصم الولاء`} — معلّمة بالأحمر في القائمة، عدّلها في أمارسوفت
+        </p>
       )}
       {branches && <MissingCustomerAlert branch={branch === "all" ? null : branch} />}
       <TodayStats invoices={invoices} />
       <LiveFeed invoices={invoices} loading={isLoading || !branches} noBranch={branches?.length === 0} allBranches={branch === "all"}
-        pickedId={null} onPick={open} />
+        pickedId={openId} onPick={open}
+        rowNote={(i) => discountDue(i) > 0 ? (
+          <p className="rounded bg-destructive/10 px-2 py-1 text-[11px] font-semibold text-destructive">
+            ⚠️ تحتاج خصم الولاء: {advice(i).short}{why(i) ? <span className="block font-normal text-muted-foreground">🔎 {why(i)}</span> : null}
+          </p>
+        ) : null}
+        below={(i) => i.invoice_id === openId && mine.length > 0 ? (
+          <div className="space-y-1.5 bg-muted/30 p-3">
+            <p className="text-xs font-bold">كل فواتير {i.customer_name || "الزبون"} ({mine.length})</p>
+            {mine.map((x) => {
+              const a = advice(x);
+              return (
+                <div key={x.invoice_id} className={`rounded-lg border p-2 text-xs ${TONE[a.tone]}`}>
+                  <p className="font-semibold">#{x.invoice_no} · {when(x.sold_at)} · {x.kind === "return" ? "مرتجع " : ""}{n0(Math.abs(Number(x.net_ld)))} د.ل · {Number(x.grams).toLocaleString("en-US", { maximumFractionDigits: 2 })} جم{x.salesman ? ` · ${x.salesman}` : ""}</p>
+                  <p>{a.title}{a.text ? ` — ${a.text}` : ""}</p>
+                  {discountDue(x) > 0 && why(x) && <p className="mt-0.5 font-medium">🔎 {why(x)}</p>}
+                </div>
+              );
+            })}
+            <Button size="sm" variant="outline" onClick={() => toBoard(i)}>افتحه في «لوحة الولاء»</Button>
+          </div>
+        ) : null} />
     </div>
   );
 }
@@ -649,8 +646,10 @@ function InvoiceVerdict({ i }: { i: Inv }) {
 }
 
 // كل فاتورة باسم فرعها ورقمها، باش لو فيها مشكلة (بلا رقم زبون، خصم ما تسجّلش…) يبان وين صارت.
-function LiveFeed({ invoices, loading, noBranch, allBranches, pickedId, onPick }: {
+function LiveFeed({ invoices, loading, noBranch, allBranches, pickedId, onPick, rowNote, below }: {
   invoices?: Inv[]; loading: boolean; noBranch: boolean; allBranches: boolean; pickedId: number | null; onPick: (i: Inv) => void;
+  /** سطر زيادة جوا الفاتورة (تنبيه الخصم وسببه). */ rowNote?: (i: Inv) => ReactNode;
+  /** تحت الفاتورة المفتوحة: كل فواتير الزبون. */ below?: (i: Inv) => ReactNode;
 }) {
   return (
     <Card className="overflow-hidden lg:sticky lg:top-4">
@@ -668,7 +667,8 @@ function LiveFeed({ invoices, loading, noBranch, allBranches, pickedId, onPick }
               const a = advice(i);
               const st = cardState(i);
               return (
-                <button key={i.invoice_id} onClick={() => onPick(i)}
+                <Fragment key={i.invoice_id}>
+                <button onClick={() => onPick(i)}
                   className={`w-full text-right p-3 space-y-1 hover:bg-muted/40 transition-colors ${pickedId === i.invoice_id ? "bg-primary/10" : ""} ${i.is_deleted ? "opacity-60" : ""}`}>
                   <div className="flex items-center gap-1.5">
                     <p className="text-sm font-bold truncate flex-1">{i.customer_name || "زبون"}</p>
@@ -692,7 +692,10 @@ function LiveFeed({ invoices, loading, noBranch, allBranches, pickedId, onPick }
                       {i.issuer_sold === false && <span> · الشرية هذي لبايع ثاني</span>}
                     </p>
                   )}
+                  {rowNote?.(i)}
                 </button>
+                {below?.(i)}
+                </Fragment>
               );
             })}
           </div>
