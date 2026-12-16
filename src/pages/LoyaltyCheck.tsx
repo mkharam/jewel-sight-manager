@@ -22,6 +22,7 @@ import { discountNow, tierAt } from "@/lib/loyaltyDiscount";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { STAMP_REWARD, SYNC_REASON_AR, TIERS, Tier, tierOfLevel } from "@/lib/loyalty";
 import MissingCustomerAlert from "@/components/loyalty/MissingCustomerAlert";
+import { useAuth } from "@/hooks/useAuth";
 import { BranchQr } from "@/components/loyalty/BranchQr";
 
 type Branch = { code: string; name: string; mine: boolean };
@@ -93,6 +94,16 @@ function advice(i: Inv): { tone: Tone; title: string; text?: string; short: stri
   if (given >= due * 0.9) return { tone: "ok", short: "الخصم مسجّل", title: `الخصم مسجّل: ${n0(given)} د.ل`, text: `${pct}% من ${n0(net + given)} د.ل` };
   if (given > 0) return { tone: "bad", short: `باقي ${n0(due - given)}`, title: `لازم يكون الخصم ${n0(due)} د.ل`, text: `المسجّل ${n0(given)} بس، باقي ${n0(due - given)} د.ل.` };
   return { tone: "bad", short: `لازم خصم ${n0(due)}`, title: `لازم تخصم ${n0(due)} د.ل`, text: `${pct}% من ${n0(net)} د.ل. الخصم مش مسجّل في أمارسوفت: عدّل الفاتورة وحطه في خانة الخصم.` };
+}
+
+type Reason = { invoice_id: number; rate_ld: number | null; usual_ld: number | null; below_pct: number | null };
+/** سبب الخصم الناقص (للإدارة): سعر الجرام قدام العادي في الفرع لنفس الصنف، آخر 30 يوم. */
+function reasonTxt(r: Reason, pct: number): string | null {
+  if (r.rate_ld == null || r.usual_ld == null || r.below_pct == null) return null;
+  const below = Number(r.below_pct), p = `سعر الجرام ${n0(Number(r.rate_ld))} والعادي في الفرع ${n0(Number(r.usual_ld))}`;
+  if (pct > 0 && below >= pct * 0.6) return `${p} — أقل ${n0(below)}%: غالباً عطاه السعر بدل الخصم (${pct}%)`;
+  if (below > 0) return `${p} — أقل ${n0(below)}% بس، والخصم ${pct}%: ناقص`;
+  return `${p} — السعر مش أقل من العادي: الخصم ما تعطاش`;
 }
 
 /** قداش لازم يتزاد خصم على الفاتورة (0 = ما تحتاجش): عنده بطاقة بخصم والمسجّل أقل من المستحق. */
@@ -252,6 +263,20 @@ export function LoyaltyBranchInvoices() {
   const mine = openKey ? (invoices ?? []).filter((i) => keyOf(i) === openKey) : [];
   const open = (i: Inv) => { setOpenKey(keyOf(i)); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const missing = (invoices ?? []).filter((i) => discountDue(i) > 0);
+  // للإدارة بس: سعر الجرام في الفاتورة قدام العادي في الفرع — عطاه سعر أقل بدل الخصم؟
+  const { roles } = useAuth();
+  const isAdmin = roles.includes("admin");
+  const ids = missing.map((i) => i.invoice_id);
+  const reasons = useQuery({
+    queryKey: ["loyalty-discount-reasons", ids.join(",")],
+    enabled: isAdmin && ids.length > 0,
+    queryFn: async () => {
+      const { data, error } = await sb.rpc("loyalty_discount_reasons", { p_ids: ids });
+      if (error) throw error;
+      return new Map(((data ?? []) as Reason[]).map((r) => [r.invoice_id, r]));
+    },
+  });
+  const why = (i: Inv) => { const r = isAdmin ? reasons.data?.get(i.invoice_id) : undefined; return r ? reasonTxt(r, Number(i.pct_due ?? 0)) : null; };
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -270,6 +295,7 @@ export function LoyaltyBranchInvoices() {
             <button key={i.invoice_id} onClick={() => open(i)} className="block w-full text-start text-xs hover:underline">
               #{i.invoice_no} · {when(i.sold_at)} · {i.customer_name || "زبون"}{i.phone9 ? ` 0${i.phone9}` : ""} · {n0(Number(i.net_ld))} د.ل
               {i.salesman ? ` · ${i.salesman}` : ""} — <b>{advice(i).short}</b>
+              {why(i) && <span className="block text-muted-foreground">🔎 {why(i)}</span>}
             </button>
           ))}
         </Card>
@@ -286,6 +312,7 @@ export function LoyaltyBranchInvoices() {
               <div key={i.invoice_id} className={`rounded-lg border p-2 text-xs ${TONE[a.tone]}`}>
                 <p className="font-semibold">#{i.invoice_no} · {when(i.sold_at)} · {i.kind === "return" ? "مرتجع " : ""}{n0(Math.abs(Number(i.net_ld)))} د.ل · {Number(i.grams).toLocaleString("en-US", { maximumFractionDigits: 2 })} جم{i.salesman ? ` · ${i.salesman}` : ""}</p>
                 <p>{a.title}{a.text ? ` — ${a.text}` : ""}</p>
+                {why(i) && <p className="mt-0.5 font-medium">🔎 {why(i)}</p>}
               </div>
             );
           })}
