@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { sharePhotos } from "@/lib/sharePhotos";
 import { NOTEBOOK_ENABLED } from "@/lib/notebook";
 import { Link, useSearchParams, useNavigationType } from "react-router-dom";
 import { monthName, prevMonth, tripoliToday } from "@/lib/amarsoft";
@@ -9,7 +10,7 @@ import { isLead, roleLabel as roleLabelOf, useAuth, isManagerOrAdmin } from "@/h
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Search as SearchIcon, Plus, SlidersHorizontal, X, Sparkles, Store, CheckSquare, Trash2, Loader2, ArrowUpDown, ChevronDown, Coins, LayoutGrid, Square } from "lucide-react";
+import { Search as SearchIcon, Plus, SlidersHorizontal, X, Sparkles, Store, CheckSquare, Trash2, Loader2, ArrowUpDown, ChevronDown, Coins, LayoutGrid, Square, Download } from "lucide-react";
 import ProductCard, { MATCH_TIER_META, type PhotoMatchTier } from "@/components/ProductCard";
 import { useLatestQuotes } from "@/hooks/useLatestQuotes";
 import { useGoldPrices } from "@/hooks/useGoldPrices";
@@ -20,7 +21,7 @@ import MissingWeightsBanner from "@/components/MissingWeightsBanner";
 import MyWorkCard from "@/components/MyWorkCard";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { invalidateInventoryAndSales } from "@/lib/queryInvalidation";
-import { PRODUCT_STATUS, KARAT_OPTIONS, ProductStatus, formatCurrency } from "@/lib/constants";
+import { PRODUCT_STATUS, KARAT_OPTIONS, ProductStatus, formatCurrency, getImageUrl } from "@/lib/constants";
 import { GOLD_COLORS, STONE_COLORS } from "@/lib/luxury";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Label } from "@/components/ui/label";
@@ -969,7 +970,8 @@ export default function ProductSearch() {
             <option value="heavy">الأثقل أولاً</option>
             <option value="light">الأخف أولاً</option>
           </select>
-          {canBulkEdit && (
+          {/* التحديد المتعدد للكل: حفظ صور برشا قطع مع بعض (التعديل الجماعي للمشرفين بس). */}
+          {(
             <Button
               size="sm"
               variant={selectionMode ? "default" : "outline"}
@@ -995,6 +997,11 @@ export default function ProductSearch() {
           <span className="text-sm font-semibold px-2">
             {selectedIds.size} قطعة محدّدة
           </span>
+          <Button size="sm" variant="outline" onClick={() => void sharePhotos((products ?? []).filter((p: { id: string }) => selectedIds.has(p.id))
+            .flatMap((p: { name: string; images?: { storage_path: string }[] }) => (p.images ?? []).map((im) => ({ url: getImageUrl(im.storage_path), name: p.name }))))}>
+            <Download className="size-4 ml-1" /> حفظ الصور ولا ابعتها
+          </Button>
+          {canBulkEdit && (<>
           <Select value={bulkStatus} onValueChange={(v) => setBulkStatus(v as ProductStatus)}>
             <SelectTrigger className="h-9 w-40">
               <SelectValue placeholder="تغيير الحالة إلى…" />
@@ -1024,6 +1031,7 @@ export default function ProductSearch() {
               <Trash2 className="size-4 ml-1" /> حذف
             </Button>
           )}
+          </>)}
           <Button size="sm" variant="ghost" onClick={clearSelection} disabled={bulkBusy}>
             مسح التحديد
           </Button>
