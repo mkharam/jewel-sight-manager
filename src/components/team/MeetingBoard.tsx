@@ -80,14 +80,15 @@ export default function MeetingBoard() {
       // «أحسن مشرف»: فريقه قدام الثلاث شهور اللي قبل (من نفس المصدر).
       const pm3 = periodDays(`m:${prevMonth(prevMonth(prevMonth(from.slice(0, 7))))}`);
       const [cur, prev] = await Promise.all([daysToRange(from, to), daysToRange(pm.from, pm.to)].map(async (r) => {
-        const { data, error } = await sb.rpc("leaderboard_quality", { p_start: r.start, p_end: r.end });
+        // p_rule: الشهر اللي فات بنفس قاعدة «في وقتها» متاع الشهر هذا (من ديسمبر 2026 بلا طباعة) — المقارنة عادلة.
+        const { data, error } = await sb.rpc("leaderboard_quality", { p_start: r.start, p_end: r.end, p_rule: from });
         if (error) throw error;
         return ((data ?? []) as Record<string, unknown>[]).map(toQualityRow);
       }));
       // بالفرع (الفواتير قبل نوفمبر 2026 بلا بائع): نفس القواعد للشهر هذا وللثلاث شهور اللي قبل.
       type TR = { branch_code: string; invoices: number; rec: number; cards: number; on_time: number; entry_known: number; rec_name?: number; rec_phone?: number };
       const [teamNow, teamBase] = await Promise.all([daysToRange(from, to), daysToRange(pm3.from, pm.to)].map(async (r) => {
-        const { data, error } = await sb.rpc("manager_team_rates", { p_start: r.start, p_end: r.end });
+        const { data, error } = await sb.rpc("manager_team_rates", { p_start: r.start, p_end: r.end, p_rule: from });
         if (error) throw error;
         return new Map(((data ?? []) as TR[]).map((x) => [x.branch_code, ratesOf({
           invoices: N(x.invoices), rec: N(x.rec), cards: N(x.cards), on_time: N(x.on_time), entry_known: N(x.entry_known),
@@ -472,8 +473,7 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
             🧭 <b>«أحسن مشرف» من 100، ومش نسخة من «أحسن فرع»</b>: فريقه يتقاس قدام نفسه في الثلاث شهور اللي قبل — تسجيل الزبون {MGR_POINTS.rec}،
             بطاقة الولاء {MGR_POINTS.cards}، الفاتورة في وقتها {MGR_POINTS.onTime} (كم سكّر من الفرق اللي كان ناقصه، فالفرع الضعيف اللي تحسّن ياخذ زي القوي اللي تحسّن)؛
             موظفينه تحسّنوا على الشهر اللي فات {MGR_POINTS.rise}؛ أضعف موظف عنده {MGR_POINTS.floor} (ما يخليش حد يطيح)؛ القديم على قد مخزون فرعه {MGR_POINTS.old}؛
-            تقييم موظفينه ليه {MGR_POINTS.eval}؛ وبيعه هو {MGR_POINTS.ownGrams + MGR_POINTS.ownInv + MGR_POINTS.ownRec + MGR_POINTS.ownCards}
-            (الوزن {MGR_POINTS.ownGrams}، الفواتير {MGR_POINTS.ownInv}، تسجيل الزبون {MGR_POINTS.ownRec}، الولاء {MGR_POINTS.ownCards}) — المشرف اللي ما يبيعش ياخذ صفر فيها.
+            وتقييم موظفينه ليه {MGR_POINTS.eval}. <b>ينحسب على فريقه بس</b>: بيعه هو ما يدخلش في النقاط ولا في نسب فريقه.
             البند اللي ما عندهش رقم (موظفينه ما قيّموهش لين توا، ولا ما فيش أرقام قبل) ما ينحسبش عليه. البيعة المشتركة واللي برا الجوايز ما يدخلوش في فريقه.
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">

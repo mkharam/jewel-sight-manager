@@ -50,14 +50,15 @@ async function fetchNumbers(period: Period) {
   return ((data ?? []) as Row[]).filter((r) => isSoloSeller(shared, r));
 }
 
-/** أعداد كل بائع للشهر (leaderboard_quality — تنفتح للموظفين، بلا فلوس ولا بيانات زباين). */
-async function fetchRows(period: Period): Promise<QualityRow[]> {
+/** أعداد كل بائع للشهر (leaderboard_quality — تنفتح للموظفين، بلا فلوس ولا بيانات زباين).
+ *  rule = الشهر اللي نحكموا عليه: قاعدة «في وقتها» متاعه تنطبّق (الشهر اللي فات لـ«أكثر واحد تحسّن» بنفس قاعدة الشهر هذا). */
+async function fetchRows(period: Period, rule: Period = period): Promise<QualityRow[]> {
   const { start, end } = rangeOf(period);
-  const { data, error } = await sb.rpc("leaderboard_quality", { p_start: start, p_end: end });
+  const { data, error } = await sb.rpc("leaderboard_quality", { p_start: start, p_end: end, p_rule: periodDays(rule).from });
   if (error) throw error;
   return ((data ?? []) as Record<string, unknown>[]).map(toQualityRow);
 }
-const rowsKey = (period: Period) => ["leaderboard-rows", period] as const;
+const rowsKey = (period: Period, rule: Period = period) => ["leaderboard-rows", period, rule] as const;
 
 const scoreCls = (s: number | null) => (s == null ? "text-muted-foreground" : s >= 60 ? "text-emerald-600" : s < 35 ? "text-red-600" : "text-amber-600");
 
@@ -114,7 +115,7 @@ export default function Leaderboard() {
 
   const rowsQ = useQuery({ queryKey: rowsKey(period), queryFn: () => fetchRows(period) });
   // الشهر اللي فات: لـ«أكثر واحد تحسّن» (نفس الحسبة للشهرين).
-  const prevQ = useQuery({ queryKey: rowsKey(prevOf(period)), queryFn: () => fetchRows(prevOf(period)) });
+  const prevQ = useQuery({ queryKey: rowsKey(prevOf(period), period), queryFn: () => fetchRows(prevOf(period), period) });
   const numbers = useQuery({ queryKey: ["amarsoft-leaderboard-v2", period, ALL], queryFn: () => fetchNumbers(period) });
   const tagging = useQuery({
     queryKey: ["amarsoft-branch-tagging", period],

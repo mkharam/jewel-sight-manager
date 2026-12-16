@@ -41,24 +41,25 @@ describe("جوايز الشهر", () => {
     expect(a.branch.winner).toBe("حي الأندلس");
     expect(a.improved.winner).toBe("النوفليين");
   });
-  it("أحسن مشرف من 100: تحسّن فريقه على نفسه، أضعف موظف، التقييم، وبيعه هو — مش وين واقف فرعه", () => {
+  it("أحسن مشرف من 100: على فريقه بس — تحسّن فريقه على نفسه، أضعف موظف، التقييم (بيعه هو ما يدخلش)", () => {
     expect(a.manager.winner).toBe("عبدالله");
-    expect(a.manager.why).toMatch(/^79 نقطة من 100\./);
-    expect(a.manager.why).toContain("تسجيل الزبون 50% ← 65%");
+    expect(a.manager.why).toMatch(/^90 نقطة من 100\./);
+    // فريقه = موظفينه بلا فواتيره هو.
+    expect(a.manager.why).toContain("تسجيل الزبون 50% ← 70%");
     expect(a.manager.why).toContain("أضعف موظف عنده 52 من 100");
-    expect(a.manager.runnerUp).toBe("اشرف (48 نقطة)");
+    expect(a.manager.runnerUp).toBe("اشرف (49 نقطة)");
     // فريق عبدالله ما تحسّنش (نفس شهوره اللي فاتت) واشرف طلّع فريقه: اشرف ياخذها حتى لو فرع عبدالله أحسن فرع.
     const flat = people.map((p) => (p.id === "01|عبدالله" ? { ...p, teamBase: { rec: 65, cards: 5.3, onTime: 88 }, teamFloor: 30 } : p));
     const f = computeAwards(branches, flat, { rise });
     expect(f.find((x) => x.key === "branch")!.winner).toBe("حي الأندلس");
     expect(f.find((x) => x.key === "manager")!.winner).toBe("اشرف");
-    // المشرف اللي ما باعش (0 فواتير): ياخذ صفر في «بيعه هو» (المالك: يفرّق بين المشرف القاعد واللي يبيع) — كان 46 (وزنه المشترك بس يقعدله).
+    // المشرف اللي ما باعش (0 فواتير): نقاطه ما تنقصش (المالك: ينحسب على فريقه بس) — 51 زي ما هو بالبيع (49 + فريقه بلا فواتيره).
     const idle = people.map((p) => (p.id === "05|اشرف" ? { ...p, invoices: 0, rec: 0, cards: 0, grams: 0 } : p));
     const ev = everyone(branches, idle, computeAwards(branches, idle, { rise }));
-    expect(ev.find((x) => x.name === "اشرف")!.score).toBe("42 نقطة من 100");
-    // بيعه هو: نصيبه من البيعة المشتركة («اشرف و محمد» 679 جم) يتحسب في وزنه، وتحسّن موظفينه داخل (متوسط الزيادة).
+    expect(ev.find((x) => x.name === "اشرف")!.score).toBe("51 نقطة من 100");
+    // بيعه هو يبان للمعلومة (مع نصيبه من البيعة المشتركة)، وتحسّن موظفينه داخل (متوسط الزيادة).
     const w = computeAwards(branches, flat, { rise }).find((x) => x.key === "manager")!.why;
-    expect(w).toContain("وباع هو 7 فواتير و800 جم");
+    expect(w).toMatch(/باع هو \d+ فواتير و[\d,]+ جم — بيعه ما يدخلش في النقاط/);
     expect(w).toMatch(/موظفينه (زادوا|ما فيش مقارنة)/);
     // ما فيش نص نقطة في أي مكان.
     for (const x of computeAwards(branches, people, { rise })) expect(`${x.why} ${x.runnerUp ?? ""} ${x.close.map((c) => c.note).join(" ")}`).not.toMatch(/\d\.\d+ نقط/);
@@ -133,8 +134,9 @@ describe("جوايز الشهر", () => {
     expect(ali.branch).toBe("الجرابة");
     // البيعة المشتركة («اشرف و محمد») مش في وزن محمد.
     expect(ali.notes).toEqual(["🏋️ أكثر وزن الشهر هذا: 2,391 جم في 32 فاتورة (بعده محمد 1,645 جم)"]);
-    expect(ali.problems.join(" ")).toContain("فريقه ولا فاتورة لزبون عنده بطاقة الولاء (0 من 84)");
-    expect(ali.problems.join(" ")).toContain("فواتيره هو (32 فاتورة): سجّل الزبون في 0 منها، ولا وحدة لزبون عنده بطاقة الولاء");
+    // فريقه = موظفينه بس (84 فاتورة للفرع، منهم 32 متاعه هو).
+    expect(ali.problems.join(" ")).toContain("فريقه ولا فاتورة لزبون عنده بطاقة الولاء (0 من 52)");
+    expect(ali.problems.join(" ")).not.toContain("فواتيره هو");
     expect(ali.toWin[0]).toContain("أضعف موظف عنده يوصل");
     // بلا people ما فيش «أكثر وزن».
     expect(thanksList(all).thanks.map((x) => x.name)).not.toContain("علي عمورة");
@@ -189,7 +191,7 @@ describe("جوايز الشهر", () => {
     expect(ev.length).toBe(branches.length + people.length);
     // الفروع والمشرفين بنفس ترتيب الجوايز.
     expect(ev.filter((x) => x.kind === "branch").map((x) => x.name)).toEqual(["حي الأندلس", "النوفليين", "الجرابة", "القادسية"]);
-    expect(ev.filter((x) => x.kind === "manager").map((x) => x.name)).toEqual(["عبدالله", "اشرف", "علي عمورة", "غازي"]);
+    expect(ev.filter((x) => x.kind === "manager").map((x) => x.name)).toEqual(["عبدالله", "اشرف", "غازي", "علي عمورة"]);
     // الموظفين: متوسط «أحسن موظف» و«أحسن موظف مبيعات» — الجودة والكمية مع بعض (محمد الأول في المبيعات و84% من احمد في الموظف).
     expect(ev.filter((x) => x.kind === "employee").map((x) => x.name)).toEqual(["محمد", "احمد", "مهيمن", "امحمد الهمالي", "امحمد", "مالك", "معاد", "القمودي", "سراج"]);
     expect(by["احمد"].score).toBe("84 من 100 (موظف 100 · مبيعات 68)");
@@ -197,10 +199,11 @@ describe("جوايز الشهر", () => {
     // سراج (3 فواتير): ما دخلش الترتيب، لكن موجود بأرقامه.
     expect(by["سراج"].rank).toBeNull();
     expect(by["سراج"].note).toContain("فواتيره قليلة (3 فواتير)");
-    // اللي ما ربحوش ينشكروا على اللي داروه: الجرابة (أكثر وزن وفواتير وتطوّر)، علي (فواتير ووزن وقطع قديمة)، الهمالي (ثاني أكثر فواتير).
+    // اللي ما ربحوش ينشكروا على اللي داروه: الجرابة (أكثر وزن وفواتير وتطوّر)، الهمالي (ثاني أكثر فواتير).
     expect(by["الجرابة"].won).toEqual([]);
     expect(by["الجرابة"].medals).toEqual(["🥇 أكثر وزن: 3,257 جم", "🥇 أكثر فواتير: 84 فاتورة", "🥇 التطوّر: +49%"]);
-    expect(by["علي عمورة"].medals).toContain("🥇 باع من البضاعة القديمة: 18 قطعة");
+    // المشرف: ميدالياته من فريقه بس — بيعه هو (فواتير، وزن، قطع قديمة) ما يجيبلوش ميدالية.
+    expect(by["علي عمورة"].medals.join(" ")).not.toMatch(/باع من البضاعة القديمة|عدد الفواتير|الوزن/);
     expect(by["امحمد الهمالي"].medals).toContain("🥈 عدد الفواتير: 38 فاتورة");
     // البيعة المشتركة لحالها: مش في وزن محمد ولا ميدالياته، ومكتوبة معاه ومع اشرف.
     expect(by["محمد"].medals).toContain("🥇 الوزن: 1,645 جم");
