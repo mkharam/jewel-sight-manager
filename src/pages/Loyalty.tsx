@@ -17,6 +17,7 @@ import { sb, formatLD } from "@/lib/amarsoft";
 import { TIERS, Tier, cardUrl, waPhone } from "@/lib/loyalty";
 import LoyaltyCheck, { LoyaltyBranchInvoices } from "@/pages/LoyaltyCheck";
 import { BranchQrPrint } from "@/components/loyalty/BranchQr";
+import RemoteCard from "@/components/loyalty/RemoteCard";
 import { WalletCards } from "@/pages/WalletCustomers";
 import LoyaltyBranches from "@/components/loyalty/LoyaltyBranches";
 import LoyaltyLevels from "@/components/loyalty/LoyaltyLevels";
@@ -50,7 +51,8 @@ export default function Loyalty() {
     { key: "discount", label: "لوحة الولاء", render: () => <LoyaltyCheck /> },
     { key: "branchinv", label: "فواتير الفرع", render: () => <LoyaltyBranchInvoices /> },
     { key: "newcard", label: "بطاقة جديدة", render: () => narrow(<LoyaltyNewCard />),
-      sections: [{ key: "qrprint", label: "QR كل فرع (للطباعة)", hint: "ستيكر على الكاونتر: الزبون اللي يركّب منه ينحسب للفرع حتى قبل الفاتورة.", render: () => narrow(<BranchQrPrint />) }] },
+      sections: [{ key: "remote", label: "بطاقة عن بعد", hint: "الزبونة مش في المحل: اسمها ورقمها، وتوصلها رسالة واتساب برابط إضافة البطاقة.", render: () => narrow(<RemoteCard />) },
+        { key: "qrprint", label: "QR كل فرع (للطباعة)", hint: "ستيكر على الكاونتر: الزبون اللي يركّب منه ينحسب للفرع حتى قبل الفاتورة.", render: () => narrow(<BranchQrPrint />) }] },
     { key: "customers", label: "الزباين", render: () => narrow(<LoyaltyBranchCustomers />),
       sections: [
         ...(isManager ? [{ key: "members", label: "أعضاء الولاء", hint: "كل اللي عندهم بطاقة، بنقاطهم ومستواهم.", render: () => narrow(<Members />) }] : []),
