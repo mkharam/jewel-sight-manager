@@ -12,6 +12,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { normalizeAr } from "@/lib/arabic-search";
+import { NOTEBOOK_ENABLED } from "@/lib/notebook";
 
 export type Role = "admin" | "supervisor" | "manager" | "staff" | "evalRecorder";
 /** requests = التحويلات + إعادة الطلب (صفحة وحدة). */
@@ -126,7 +127,7 @@ export const NAV: NavSection[] = [
       { to: "/pieces?tab=sets", label: "الأطقم الناقصة", hint: "أطقم بيعت منها قطعة", icon: Layers, roles: ALL, searchOnly: true, keywords: "طقم طاقم" },
       { to: "/pieces?tab=link", label: "ربط القطع بأمارسوفت", hint: "قطع التطبيق بلا رقم أمارسوفت", icon: Link2, roles: A, searchOnly: true, keywords: "باركود تاق" },
       { to: "/pieces?tab=manage", label: "إدارة القطع", hint: "تعديل وأرشفة القطع بالجملة", icon: ListChecks, roles: AS, searchOnly: true, keywords: "ارشيف تعديل بالجملة" },
-      { to: "/notebook", label: "الكراسة", hint: "صوّر صفحة الكراسة كل يوم (المصروفات ودفعات الديون)", icon: NotebookPen, roles: ALL, keywords: "كراسة دفتر مصروفات مصروف ديون سداد دفعة صورة صوّر" },
+      ...(NOTEBOOK_ENABLED ? [{ to: "/notebook", label: "الكراسة", hint: "صوّر صفحة الكراسة كل يوم (المصروفات ودفعات الديون)", icon: NotebookPen, roles: ALL, keywords: "كراسة دفتر مصروفات مصروف ديون سداد دفعة صورة صوّر" }] : []),
       { to: "/check", label: "شيّك قطعة", hint: "القطعة ما تتباعش في أمارسوفت؟ اعرف ليش وبلّغ الإدارة", icon: ScanLine, roles: ALL, keywords: "مفيش فستوك no stock باركود ما تتباعش موجودة امارسوفت" },
       { to: "/transfers", label: "التحويلات والطلبات", hint: "نقل قطع بين الفروع، وطلب قطعة نفدت", icon: ArrowLeftRight, roles: ALL, badgeKey: "requests", keywords: "تحويل نقل" },
       { to: "/transfers?tab=reorders", label: "إعادة الطلب", hint: "طلب قطعة نفدت من المورد", icon: PackagePlus, roles: ALL, badgeKey: "reorders", searchOnly: true, keywords: "مورد نفدت" },

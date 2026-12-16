@@ -25,6 +25,7 @@ const PiecesHub = lazy(() => import("@/pages/PiecesHub"));
 const StockHub = lazy(() => import("@/pages/StockHub"));
 const CheckPiece = lazy(() => import("@/pages/CheckPiece"));
 const Notebook = lazy(() => import("@/pages/Notebook"));
+import { NOTEBOOK_ENABLED } from "@/lib/notebook";
 const PhoneSale = lazy(() => import("@/pages/PhoneSale"));
 const PhoneSaleInvoice = lazy(() => import("@/pages/PhoneSaleInvoice"));
 const SendNotice = lazy(() => import("@/pages/SendNotice"));
@@ -183,7 +184,7 @@ const App = () => (
                 <Route path="/count" element={<CountRedirect />} />
                 <Route path="/stock" element={<RequireRole allow={["admin", "manager", "supervisor"]}><StockHub /></RequireRole>} />
                 <Route path="/check" element={<CheckPiece />} />
-                <Route path="/notebook" element={<Notebook />} />
+                <Route path="/notebook" element={NOTEBOOK_ENABLED ? <Notebook /> : <Navigate to="/" replace />} />
                 <Route path="/phone-sale" element={<PhoneSale />} />
                 <Route path="/phone-sale/:id/invoice" element={<PhoneSaleInvoice />} />
                 <Route path="/send" element={<RequireRole allow={["admin", "supervisor"]}><SendNotice /></RequireRole>} />

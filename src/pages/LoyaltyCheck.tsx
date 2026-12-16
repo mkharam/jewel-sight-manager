@@ -95,6 +95,15 @@ function advice(i: Inv): { tone: Tone; title: string; text?: string; short: stri
   return { tone: "bad", short: `لازم خصم ${n0(due)}`, title: `لازم تخصم ${n0(due)} د.ل`, text: `${pct}% من ${n0(net)} د.ل. الخصم مش مسجّل في أمارسوفت: عدّل الفاتورة وحطه في خانة الخصم.` };
 }
 
+/** قداش لازم يتزاد خصم على الفاتورة (0 = ما تحتاجش): عنده بطاقة بخصم والمسجّل أقل من المستحق. */
+function discountDue(i: Inv): number {
+  if (i.is_deleted || i.kind !== "sale" || !i.phone9 || !i.has_card) return 0;
+  const pct = Number(i.pct_due ?? 0), given = Number(i.discount_ld), net = Number(i.net_ld);
+  if (!pct) return 0;
+  const due = ((net + given) * pct) / 100;
+  return given >= due * 0.9 ? 0 : due - given;
+}
+
 // وصلت الشرية لبطاقته في MSTRMND؟ (اللي عنده بطاقة أختام بس: وصل الختم؟)
 function cardState(i: Inv): { icon: LucideIcon; cls: string; text: string; short: string } | null {
   if (!i.phone9 || i.is_deleted) return null;
@@ -236,7 +245,13 @@ export default function LoyaltyCheck() {
 export function LoyaltyBranchInvoices() {
   const { branches, branch, branchName, setPickedBranch, invoices, isLoading } = useCounter();
   const navigate = useNavigate();
-  const open = (i: Inv) => navigate(`/loyalty?tab=discount&inv=${i.invoice_id}${branch !== "all" ? `&b=${branch}` : ""}`);
+  const toBoard = (i: Inv) => navigate(`/loyalty?tab=discount&inv=${i.invoice_id}${branch !== "all" ? `&b=${branch}` : ""}`);
+  // الضغط على فاتورة يفتح كل فواتير الزبون هذا (نفس الرقم) فوق — باش يبان أنهي وحدة تحتاج خصم.
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const keyOf = (i: Inv) => i.phone9 ?? `inv${i.invoice_id}`;
+  const mine = openKey ? (invoices ?? []).filter((i) => keyOf(i) === openKey) : [];
+  const open = (i: Inv) => { setOpenKey(keyOf(i)); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const missing = (invoices ?? []).filter((i) => discountDue(i) > 0);
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -248,6 +263,35 @@ export function LoyaltyBranchInvoices() {
         </div>
         <BranchPicker branches={branches} branch={branch} onPick={setPickedBranch} />
       </div>
+      {missing.length > 0 && (
+        <Card className="space-y-1.5 border-destructive/50 bg-destructive/5 p-3" data-testid="discount-alert">
+          <p className="font-bold text-destructive">⚠️ {missing.length === 1 ? "فاتورة تحتاج خصم الولاء" : `${missing.length} فواتير تحتاج خصم الولاء`} — عدّلها في أمارسوفت</p>
+          {missing.map((i) => (
+            <button key={i.invoice_id} onClick={() => open(i)} className="block w-full text-start text-xs hover:underline">
+              #{i.invoice_no} · {when(i.sold_at)} · {i.customer_name || "زبون"}{i.phone9 ? ` 0${i.phone9}` : ""} · {n0(Number(i.net_ld))} د.ل
+              {i.salesman ? ` · ${i.salesman}` : ""} — <b>{advice(i).short}</b>
+            </button>
+          ))}
+        </Card>
+      )}
+      {mine.length > 0 && (
+        <Card className="space-y-2 border-primary/50 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-bold">فواتير {mine[0].customer_name || "الزبون"}{mine[0].phone9 ? <span dir="ltr" className="text-xs font-normal text-muted-foreground"> 0{mine[0].phone9}</span> : null} ({mine.length})</p>
+            <button onClick={() => setOpenKey(null)} className="text-muted-foreground"><X className="size-4" /></button>
+          </div>
+          {mine.map((i) => {
+            const a = advice(i);
+            return (
+              <div key={i.invoice_id} className={`rounded-lg border p-2 text-xs ${TONE[a.tone]}`}>
+                <p className="font-semibold">#{i.invoice_no} · {when(i.sold_at)} · {i.kind === "return" ? "مرتجع " : ""}{n0(Math.abs(Number(i.net_ld)))} د.ل · {Number(i.grams).toLocaleString("en-US", { maximumFractionDigits: 2 })} جم{i.salesman ? ` · ${i.salesman}` : ""}</p>
+                <p>{a.title}{a.text ? ` — ${a.text}` : ""}</p>
+              </div>
+            );
+          })}
+          <Button size="sm" variant="outline" onClick={() => toBoard(mine[0])}>افتحه في «لوحة الولاء»</Button>
+        </Card>
+      )}
       {branches && <MissingCustomerAlert branch={branch === "all" ? null : branch} />}
       <TodayStats invoices={invoices} />
       <LiveFeed invoices={invoices} loading={isLoading || !branches} noBranch={branches?.length === 0} allBranches={branch === "all"}

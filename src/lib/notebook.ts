@@ -1,5 +1,8 @@
 // «الكراسة»: سطور الصفحة اللي يقراها الذكاء، وشن منها يبي مراجعة قبل التسجيل.
 
+/** الكراسة مقفولة مؤقتاً (المالك): ما تبانش في القائمة ولا في الرئيسية، والرابط يرجع للرئيسية. رجّعها بـ true. */
+export const NOTEBOOK_ENABLED = false;
+
 export type Line = {
   kind: "expense" | "personal" | "payment" | "debt" | "sale" | "other"; amount: number | null; name: string | null; phone?: string | null; note?: string | null;
   raw?: string; cat?: string; invoice_id?: number | null;

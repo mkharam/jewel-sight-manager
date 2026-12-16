@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { NOTEBOOK_ENABLED } from "@/lib/notebook";
 import { Link, useSearchParams, useNavigationType } from "react-router-dom";
 import { monthName, prevMonth, tripoliToday } from "@/lib/amarsoft";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -821,7 +822,7 @@ export default function ProductSearch() {
       {isOwner && <MonthReportLink />}
       {isOwner && <Suspense fallback={null}><OwnerToday /></Suspense>}
       <MissingWeightsBanner />
-      {!isOwner && <NotebookTodayCard />}
+      {!isOwner && NOTEBOOK_ENABLED && <NotebookTodayCard />}
       {!isOwner && <MySalesCard />}
       <MyWorkCard />
 
