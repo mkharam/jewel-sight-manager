@@ -121,7 +121,7 @@ one becomes that PC's `config.json` (plus `"mode": "auto"`). To change one branc
 |---|---|---|
 | `branches/01.json` | حي الأندلس | `print_shortcut: "hey"` (A5 colour) |
 | `branches/02.json` | القادسية | `print_shortcut: "طباعة يومية عامة"` |
-| `branches/03.json` | الجرابة | — |
+| `branches/03.json` | الجرابة | `print_shortcut: "jaraba color"` (A5 colour; the HP shortcut «جرابة» is A5 black) |
 | `branches/05.json` | النوفليين | `print_color: true`, `gen_codes: {"18": "18KGENRAL"}` |
 
 - `print_shortcut`: entry of the printer's «Printing Shortcuts» picked in «Properties» before each print (HP hpPE driver).
