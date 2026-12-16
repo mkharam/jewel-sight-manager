@@ -315,7 +315,10 @@ function NewSale({ code }: { code: string }) {
   const total = prices.every((x) => x != null && x > 0) ? prices.reduce<number>((a, x) => a + (x as number), 0) : null;
   const paidNum = payment === "credit" ? num(paid) : null;
   const disc = person?.has_card && loyalty.settings ? discountNow(person, total ?? 0, loyalty.settings) : null;
-  const pct = disc?.pct ?? (person?.has_card ? Number(person.card_pct ?? 0) : 0);
+  const cardPct = disc?.pct ?? (person?.has_card ? Number(person.card_pct ?? 0) : 0);
+  // خصم الولاء اختياري: البياع يختار يزيده ولا لا (مرات يساعد الزبون في السعر بدل الخصم).
+  const [useDisc, setUseDisc] = useState(true);
+  const pct = useDisc ? cardPct : 0;
   const money = pieces.length ? piecesMoney(prices, pct) : null;
   const custName = name.trim() || person?.name?.trim() || "";
   const splitRows = split.map((r) => ({ account: r.account, ld: num(r.amount) }));
@@ -374,7 +377,7 @@ function NewSale({ code }: { code: string }) {
         gross_dirhams: money?.gross ?? null,
         loyalty_pct: pct > 0 ? pct : null,
         paid_dirhams: paidDirhams,
-        note: note.trim() || null,
+        note: [note.trim(), !useDisc && cardPct > 0 ? `بلا خصم الولاء (${cardPct}%) — اختيار البياع` : ""].filter(Boolean).join(" · ") || null,
         items,
       });
       if (error) throw error;
@@ -455,6 +458,13 @@ function NewSale({ code }: { code: string }) {
       )}
       {phone9 && <LoyaltyStrip loading={loyalty.loading} person={person} pct={pct} why={disc?.why ?? null} tier={disc?.tier ?? null} money={money} phone9={phone9} name={custName} code={code}
         onIssued={(url) => { setIssued({ phone9: phone9!, url }); void qc.invalidateQueries({ queryKey: ["phone-sale-loyalty", phone9] }); }} />}
+      {phone9 && cardPct > 0 && (
+        <label className="flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm" data-testid="use-discount">
+          <input type="checkbox" className="size-5" checked={useDisc} onChange={(e) => setUseDisc(e.target.checked)} />
+          <span className="flex-1">زيد خصم الولاء {cardPct}% على الفاتورة</span>
+          {!useDisc && <span className="text-xs text-muted-foreground">بلا خصم (ساعدته في السعر)</span>}
+        </label>
+      )}
       {issued && issued.phone9 === phone9 && issued.url && (
         <div className="flex flex-col items-center gap-2 rounded-lg border p-3 text-center" data-testid="new-card-qr">
           <div className="rounded-xl bg-white p-2"><QRCodeSVG value={issued.url} size={180} /></div>
