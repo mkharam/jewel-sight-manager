@@ -412,6 +412,8 @@ function NewSale({ code }: { code: string }) {
         <PieceCard key={p.key} p={p} n={i + 1} code={code} floor={floors[i]} rateKnown={goldRate != null}
           onPrice={(v) => patch(p.key, { price: v })} onCode={(v) => patch(p.key, { code: itemCode(v) })} onWeight={(v) => patch(p.key, { weight: v })} onPhoto={() => takePhoto(p.key)} onRemove={() => remove(p.key)} />
       ))}
+      {pieces.length >= 2 && <SplitTotal pieces={pieces} gramsOf={(p) => (p.tag ? p.info?.grams ?? null : gramsOf(p.weight))}
+        onSplit={(vals) => setPieces((ps) => ps.map((p, i) => ({ ...p, price: String(vals[i]) })))} />}
       {/* قطعة ثانية في نفس البيعة: يرجع لخانة الباركود فوق. */}
       {pieces.length > 0 && pieces.length < 20 && (
         <Button type="button" variant="outline" className="h-11 w-full border-dashed"
@@ -944,5 +946,37 @@ function SalesList({ branch: picked, showSeller, canCancelAll }: { branch: strin
           );
         })}
     </Card>
+  );
+}
+
+/**
+ * القيمة كاملة لأكثر من قطعة: البياع يكتب المجموع اللي اتفق عليه، ويتقسم على القطع على قد وزن كل وحدة
+ * (لو وزن ناقص: بالتساوي) — كل قطعة رقم كامل بلا كسور، والباقي على آخر قطعة باش المجموع يقعد نفسه بالضبط.
+ */
+export function splitByWeight(total: number, grams: (number | null | undefined)[]): number[] {
+  const n = grams.length;
+  if (!n || !(total > 0)) return grams.map(() => 0);
+  const w = grams.every((g) => g != null && g > 0) ? (grams as number[]) : grams.map(() => 1);
+  const sum = w.reduce((a, x) => a + x, 0);
+  const out = w.map((x) => Math.floor((total * x) / sum));
+  out[n - 1] += Math.round(total) - out.reduce((a, x) => a + x, 0);
+  return out;
+}
+
+function SplitTotal<P>({ pieces, gramsOf, onSplit }: { pieces: P[]; gramsOf: (p: P) => number | null | undefined; onSplit: (vals: number[]) => void }) {
+  const [v, setV] = useState("");
+  const total = Number(v.replace(/[,\s]/g, ""));
+  const byWeight = pieces.every((p) => (gramsOf(p) ?? 0) > 0);
+  return (
+    <div className="space-y-1.5 rounded-lg border border-dashed p-2.5" data-testid="split-total">
+      <p className="text-sm font-semibold">القيمة كاملة للقطع كلها</p>
+      <div className="flex gap-1.5">
+        <Input value={v} onChange={(e) => setV(e.target.value)} inputMode="numeric" dir="ltr" placeholder="المجموع د.ل" className="h-11 text-lg" />
+        <Button type="button" className="h-11 shrink-0" disabled={!(total > 0)} onClick={() => { onSplit(splitByWeight(total, pieces.map(gramsOf))); toast.success("اتقسمت القيمة على القطع"); }}>
+          قسّم
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">تتقسم {byWeight ? "على قد وزن كل قطعة" : "بالتساوي (فيه قطعة بلا وزن)"}، كل قطعة رقم كامل بلا كسور، والمجموع نفسه بالضبط. تقدر تعدّل أي قطعة بعدها.</p>
+    </div>
   );
 }
