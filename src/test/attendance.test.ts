@@ -2,8 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import {
-  DEFAULT_SETTINGS, dayResult, guessBranch, guessSeller, notPunching, parsePersonLine, parseTimecard, personMonth, punchesOf, readXlsx,
-  type AttPerson, type SellerRef,
+  DEFAULT_SETTINGS, dayResult, guessBranch, guessSeller, notPunching, parsePersonLine, parseTimecard, payrollRow, personMonth, punchesOf, readXlsx,
+  type AttPerson, type PersonMonth, type SellerRef,
 } from "@/lib/attendance";
 
 /** xlsx صغير: كل الخلايا نصوص من sharedStrings. */
@@ -139,5 +139,26 @@ describe("حسبة اليوم والشهر", () => {
     expect(m).toMatchObject({ work: 6, present: 2, nopunch: 3, absent: 1, late: 1, lateMin: 30, punchPct: 33, fee: 5 + 30 + 50, manual: 15, total: 100 });
     expect(m.days.map((d) => d.day)).toContain("2026-11-10");
     expect(notPunching(m)).toBe(true);
+  });
+});
+
+describe("payrollRow — كشف المرتبات", () => {
+  const base = { work: 26, present: 24, nopunch: 0, absent: 2, leave: 0, excused: 0, late: 3, lateMin: 60, early: 0, missing: 0, offWorked: 0, hours: 200, punchPct: 92, days: [] };
+  const person = { id: "x", branch_code: "01", device_name: "a", device_id: null, name: "عبد الرحمن", seller: null, salary: 5000, shift_start: null, shift_end: null, active: true };
+  const s = { ...DEFAULT_SETTINGS, absent_fee: 300, late_fee: 0 };
+  it("زي ملف Excel: المرتب − الغياب × 300 − الاستقطاعات − السلفة + الإضافي", () => {
+    const m = { ...base, person, fee: 600, manual: 0, total: 600 } as unknown as PersonMonth;
+    const p = payrollRow(m, s, { extra: 200, deduct: 900, advance: 100, note: null });
+    expect(p.absentDed).toBe(600);
+    expect(p.other).toBe(0);
+    expect(p.net).toBe(5000 - 600 + 200 - 900 - 100);
+  });
+  it("اللي ما يبصمش: غيابه ما ينخصمش آلي، والخصم اليدوي يقعد", () => {
+    const m = { ...base, punchPct: 20, person, fee: 600, manual: 50, total: 650 } as unknown as PersonMonth;
+    const p = payrollRow(m, s, undefined);
+    expect(p.absentSure).toBe(false);
+    expect(p.absentDed).toBe(0);
+    expect(p.other).toBe(50);
+    expect(p.net).toBe(4950);
   });
 });

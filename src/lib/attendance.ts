@@ -288,3 +288,26 @@ export function personMonth(person: AttPerson, days: AttDay[], s: AttSettings, s
 
 /** ما يبصمش: أقل من نص أيام الشغل فيها بصمة. */
 export const notPunching = (m: PersonMonth) => m.work >= 5 && (m.punchPct ?? 0) < 50;
+
+// ───────────── كشف المرتبات (زي ملف «اجور ومرتبات الموظفين») ─────────────
+// الصافي = المرتب − خصم الغياب − خصم التأخير − باقي الخصم (خروج بدري، بصمة ناقصة، يدوي) + الإضافي − الاستقطاعات − السلفة.
+// اللي ما يبصمش (notPunching): غيابه مش مأكد، فما ينخصمش آلي — الإدارة تحط خصم يدوي لو تبي.
+
+export type PayEntry = { extra: number; deduct: number; advance: number; note: string | null };
+export type PayRow = {
+  salary: number; absentDays: number; absentDed: number; absentSure: boolean;
+  lateDays: number; lateDed: number; other: number; extra: number; deduct: number; advance: number; net: number;
+};
+
+export function payrollRow(m: PersonMonth, s: AttSettings, e: PayEntry | undefined): PayRow {
+  const salary = m.person.salary ?? 0;
+  const dayPay = s.absent_fee > 0 ? s.absent_fee : salary / Math.max(1, s.work_days);
+  const absentFee = m.absent * dayPay;
+  const lateDed = m.late * s.late_fee;
+  const sure = !notPunching(m);
+  const absentDed = sure ? absentFee : 0;
+  const other = Math.max(0, Math.round((m.total - absentFee - lateDed) * 100) / 100);
+  const extra = e?.extra ?? 0, deduct = e?.deduct ?? 0, advance = e?.advance ?? 0;
+  const net = Math.round((salary - absentDed - lateDed - other + extra - deduct - advance) * 100) / 100;
+  return { salary, absentDays: m.absent, absentDed, absentSure: sure, lateDays: m.late, lateDed, other, extra, deduct, advance, net };
+}

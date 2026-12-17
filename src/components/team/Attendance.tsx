@@ -3,15 +3,17 @@
 // وتقدر تحط لأي يوم: إجازة، مرضية، عطلة، عذر (يلغي خصم اليوم)، خصم بمبلغ، ولا ملاحظة.
 import { Fragment, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Fingerprint, Loader2, Save, Trash2, Upload, X } from "lucide-react";
+import { ChevronDown, Fingerprint, Loader2, Printer, Save, Trash2, Upload, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import MonthPicker from "@/components/MonthPicker";
+import { useAuth } from "@/hooks/useAuth";
 import { periodDays, periodLabel, prevMonth, sb, tripoliToday, type Period } from "@/lib/amarsoft";
 import {
-  ADJ_LABEL, DAY_LABEL, DEFAULT_SETTINGS, guessBranch, guessSeller, notPunching, parseTimecard, personMonth, readXlsx,
+  ADJ_LABEL, DAY_LABEL, DEFAULT_SETTINGS, guessBranch, guessSeller, notPunching, parseTimecard, payrollRow, personMonth, readXlsx,
+  type PayEntry,
   type AdjKind, type Adjust, type AttDay, type AttPerson, type AttSettings, type BranchRef, type DayResult, type PersonMonth,
   type SellerRef, type Timecard,
 } from "@/lib/attendance";
@@ -74,6 +76,8 @@ export default function Attendance() {
   }, [setup.data, data.data]);
   const withData = rows?.filter((r) => r.days.length) ?? [];
   const branchName = (code: string) => short(setup.data?.branches.find((b) => b.code === code)?.name ?? code);
+  const { roles } = useAuth();
+  const month = from.slice(0, 7) === to.slice(0, 7) ? from.slice(0, 7) : null;
 
   return (
     <div className="mx-auto max-w-6xl space-y-3">
@@ -92,6 +96,9 @@ export default function Attendance() {
       {[...new Set(withData.map((r) => r.person.branch_code))].sort().map((code) => (
         <BranchTable key={code} title={branchName(code)} rows={withData.filter((r) => r.person.branch_code === code)} />
       ))}
+      {roles.includes("admin") && rows && setup.data && month && (
+        <Payroll rows={rows.filter((r) => r.days.length || r.person.salary)} settings={setup.data.settings} month={month} label={periodLabel(period)} branchName={branchName} />
+      )}
       {setup.data && <PeopleCard setup={setup.data} />}
       {setup.data && <SettingsCard settings={setup.data.settings} />}
     </div>
@@ -112,6 +119,103 @@ function Summary({ rows, branchName, label }: { rows: PersonMonth[]; branchName:
       {absent.length > 0 && <p>🚫 <b>غياب بلا بصمة ولا فواتير</b>: {absent.map((r) => `${who(r)} ${r.absent} يوم`).join("، ")}.</p>}
       {late.length > 0 && <p>⏰ <b>تأخير</b>: {late.map((r) => `${who(r)} ${r.late} مرة (${mins(Math.round(r.lateMin / r.late))} في المتوسط)`).join("، ")}.</p>}
       <p>💸 الخصم كامل: <b>{money(total)}</b>{total === 0 && " — حط مبالغ الخصم في «قواعد الخصم» تحت، ولا خصم يدوي لكل يوم."}</p>
+    </Card>
+  );
+}
+
+/** كشف المرتبات للإدارة بس: نفس ملف Excel اللي كانوا يعبّوه باليد — الغياب والتأخير من البصمات، والإضافي
+ *  والاستقطاعات والسلفة تتكتب هنا لكل شهر. اضغط على موظف تشوف أيامه (منين جا الغياب والتأخير). */
+function Payroll({ rows, settings, month, label, branchName }: {
+  rows: PersonMonth[]; settings: AttSettings; month: string; label: string; branchName: (c: string) => string;
+}) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState<string | null>(null);
+  const entries = useQuery({
+    queryKey: ["att-payroll", month],
+    queryFn: async () => {
+      const { data, error } = await sb.from("att_payroll").select("person_id, extra, deduct, advance, note").eq("month", month);
+      if (error) throw error;
+      const m = new Map<string, PayEntry>();
+      for (const r of (data ?? []) as (PayEntry & { person_id: string })[]) m.set(r.person_id, { extra: Number(r.extra), deduct: Number(r.deduct), advance: Number(r.advance), note: r.note });
+      return m;
+    },
+  });
+  const save = useMutation({
+    mutationFn: async (v: { person_id: string } & PayEntry) => {
+      const { error } = await sb.from("att_payroll").upsert({ ...v, month, updated_at: new Date().toISOString() });
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["att-payroll", month] }),
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const list = [...rows].sort((a, b) => a.person.branch_code.localeCompare(b.person.branch_code) || a.person.name.localeCompare(b.person.name, "ar"));
+  const pays = list.map((r) => ({ r, p: payrollRow(r, settings, entries.data?.get(r.person.id)) }));
+  const sum = (k: "salary" | "absentDed" | "lateDed" | "other" | "extra" | "deduct" | "advance" | "net") => pays.reduce((a, x) => a + x.p[k], 0);
+  const noSalary = pays.filter((x) => !x.p.salary).map((x) => x.r.person.name);
+  const num = (v: string) => Math.max(0, Number(v.replace(/[^\d.]/g, "")) || 0);
+  const edit = (r: PersonMonth, k: "extra" | "deduct" | "advance", v: number) => {
+    const cur = entries.data?.get(r.person.id) ?? { extra: 0, deduct: 0, advance: 0, note: null };
+    if (cur[k] !== v) save.mutate({ person_id: r.person.id, ...cur, [k]: v });
+  };
+  const TH = "px-1.5 py-1.5 text-center text-[11px] font-semibold text-muted-foreground";
+  const TD = "px-1.5 py-1.5 text-center tabular-nums";
+  const cell = (r: PersonMonth, k: "extra" | "deduct" | "advance", v: number) => (
+    <td className="p-1" onClick={(e) => e.stopPropagation()}>
+      <Input key={`${r.person.id}-${k}-${v}`} defaultValue={v || ""} inputMode="decimal" placeholder="0" className="mx-auto h-8 w-20 text-center text-xs"
+        onBlur={(e) => edit(r, k, num(e.target.value))} />
+    </td>
+  );
+  return (
+    <Card className="min-w-0 overflow-hidden p-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2">
+        <h3 className="flex items-center gap-1.5 font-bold"><Wallet className="size-4 text-primary" />كشف المرتبات — {label}</h3>
+        <Button size="sm" variant="outline" className="h-8 gap-1 print:hidden" onClick={() => window.print()}><Printer className="size-4" />طباعة</Button>
+      </div>
+      <p className="px-3 pt-2 text-xs text-muted-foreground">
+        للإدارة بس. خصم يوم الغياب <b>{money(settings.absent_fee) === "—" ? "يوم من المرتب" : money(settings.absent_fee)}</b>، وخصم التأخير <b>{settings.late_fee ? money(settings.late_fee) + " للمرة" : "ما فيش"}</b> (تتبدّل من «قواعد الخصم» تحت).
+        الغياب والتأخير من البصمات، والإضافي والاستقطاعات والسلفة اكتبهم هنا لكل شهر. اللي ما يبصمش غيابه مش مأكد فما ينخصمش آلي.
+        اضغط على أي موظف تشوف أيامه.
+      </p>
+      {noSalary.length > 0 && <p className="px-3 pt-1 text-xs font-semibold text-amber-700 dark:text-amber-400">ناقص المرتب: {noSalary.join("، ")} — حطه في «الموظفين في الجهاز» تحت.</p>}
+      <div className="overflow-x-auto p-2">
+        <table className="w-full min-w-[900px] text-sm">
+          <thead><tr className="border-b">
+            <th className={`${TH} text-right`}>الموظف</th><th className={TH}>المرتب</th><th className={TH}>أيام الغياب</th><th className={TH}>خصم الغياب</th>
+            <th className={TH}>مرات التأخير</th><th className={TH}>خصم التأخير</th><th className={TH}>خصم ثاني</th>
+            <th className={TH}>إضافي</th><th className={TH}>استقطاعات</th><th className={TH}>سلفة</th><th className={TH}>الصافي</th>
+          </tr></thead>
+          <tbody>
+            {pays.map(({ r, p }) => (
+              <Fragment key={r.person.id}>
+                <tr className="cursor-pointer border-b hover:bg-muted/30" onClick={() => setOpen(open === r.person.id ? null : r.person.id)}>
+                  <td className="px-2 py-1.5 text-right">
+                    <span className="flex items-center gap-1 font-semibold"><ChevronDown className={`size-3.5 shrink-0 transition-transform ${open === r.person.id ? "rotate-180" : ""}`} />{r.person.name}</span>
+                    <span className="block text-[10px] text-muted-foreground">{branchName(r.person.branch_code)}</span>
+                  </td>
+                  <td className={TD}>{money(p.salary)}</td>
+                  <td className={TD}>{p.absentDays || "—"}</td>
+                  <td className={`${TD} ${p.absentDed ? "text-destructive" : ""}`}>{p.absentSure ? money(p.absentDed) : p.absentDays ? <span className="text-[10px] text-muted-foreground">مش مأكد — ما انخصمش</span> : "—"}</td>
+                  <td className={TD}>{p.lateDays || "—"}</td>
+                  <td className={TD}>{money(p.lateDed)}</td>
+                  <td className={TD}>{money(p.other)}</td>
+                  {cell(r, "extra", p.extra)}
+                  {cell(r, "deduct", p.deduct)}
+                  {cell(r, "advance", p.advance)}
+                  <td className={`${TD} font-bold`}>{p.salary ? money(p.net) : "—"}</td>
+                </tr>
+                {open === r.person.id && <tr><td colSpan={11} className="bg-muted/20 p-2"><DaysList m={r} /></td></tr>}
+              </Fragment>
+            ))}
+            <tr className="border-t-2 font-bold">
+              <td className="px-2 py-1.5 text-right">الإجمالي ({pays.length})</td>
+              <td className={TD}>{money(sum("salary"))}</td><td className={TD} /><td className={TD}>{money(sum("absentDed"))}</td>
+              <td className={TD} /><td className={TD}>{money(sum("lateDed"))}</td><td className={TD}>{money(sum("other"))}</td>
+              <td className={TD}>{money(sum("extra"))}</td><td className={TD}>{money(sum("deduct"))}</td><td className={TD}>{money(sum("advance"))}</td>
+              <td className={TD}>{money(sum("net"))}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </Card>
   );
 }
