@@ -20,7 +20,7 @@ import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import {
-  AWARD_KEYS, AWARD_SHARES, IMP_POINTS, recPts, REC_NAME_SHARE, REC_PHONE_SHARE, CLOSE_RATIO, CRIT_POINTS, MGR_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
+  AWARD_KEYS, AWARD_SHARES, IMP_POINTS, LOYALTY_TARGET, recPts, REC_NAME_SHARE, REC_PHONE_SHARE, CLOSE_RATIO, CRIT_POINTS, MGR_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
   awardMoney, computeAwards, everyone, ratesOf, extraSellerIds, extrasPay, improvements, jointShares, lentShares, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson, type RiseMap,
 } from "@/lib/awards";
@@ -499,7 +499,9 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             💳 <b>بطاقة الولاء داخلة في كل الجوايز</b> (فاتورة لزبون عنده بطاقة المستويات ولا الخمس شريات): نقطة من نقاط «أحسن فرع» و«أحسن مشرف»،
             جزء من «أحسن موظف»، و{Math.round(SALES_LOYALTY_SHARE * 100)}% من «أحسن موظف مبيعات»
-            ({Math.round(SALES_INV_SHARE * 100)}% عدد الفواتير و{Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن). اللي ما يبيعش ببطاقة الولاء يخسر نقاط في كل جايزة.
+            ({Math.round(SALES_INV_SHARE * 100)}% عدد الفواتير و{Math.round(SALES_WEIGHT_SHARE * 100)}% الوزن).
+            تنحسب من الفواتير اللي فيها رقم الزبون بس (اسم بس ما يدخلش لا ليه ولا عليه)، واللي يوصل {LOYALTY_TARGET}% ببطاقة ياخذها كاملة —
+            يعني الولاء ينقص بس على اللي ما يقدّمش البطاقة، وما يفرّقش بين اللي يشتغلوا عليها. اللي ما عنده ولا فاتورة برقم، ما تنحسبش عليه.
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             👥 <b>كم زبون رجع وكم زبون جديد</b> داخلين بنسبة صغيرة: {CUSTOMER_POINTS} نقاط لكل واحد (بدل {CRIT_POINTS}) في «أحسن فرع»،

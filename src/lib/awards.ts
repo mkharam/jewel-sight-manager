@@ -13,18 +13,18 @@
 //  * النقاط دايماً أرقام كاملة (بلا نص نقطة)، وبالنسبة للأحسن: في كل بند الأحسن ياخذ 10، والباقي على قد رقمه من رقم
 //    الأحسن (مقرّب) — الفرق الصغير ياخذ نقاط قليلة، والكبير كثيرة (مش 4-3-2-1 اللي يعطي فرق 5% نقطة كاملة).
 //  * أحسن فرع: 10 نقاط لكل وحدة من: التطوّر، تسجيل الزبون،
-//    الفواتير في وقتها، بطاقة الولاء، الوزن (كم جرام باع الفرع) وعدد الفواتير — و5 للزباين اللي رجعوا
-//    و5 للجدد و5 للقطع القديمة و4 للرد في الواتساب (4 من 79 = 5% — ديسمبر 2026: كانت 10 من 85). الرد بالفرع: أول واحد يرد من الفرع
+//    الفواتير في وقتها، الوزن (كم جرام باع الفرع) وعدد الفواتير، و7 لبطاقة الولاء (17 ديسمبر 2026: كانت 10) — و5 للزباين اللي رجعوا
+//    و5 للجدد و5 للقطع القديمة و4 للرد في الواتساب (4 من 76 = 5% — ديسمبر 2026: كانت 10 من 85). الرد بالفرع: أول واحد يرد من الفرع
 //    ينحسب للفرع خلاص، واللي ما ردش من زملاءه ما ينقصش عليه شي (الواتساب مش في نقاط الموظفين).
 //  * أكثر فرع تطوّر (المالك، 16 ديسمبر 2026 — مش الوزن بس، الشهر اللي ما فيهش خدمة ما يظلمش): من 100، الفرع قدام نفسه:
 //    30 الوزن قدام عادته، 20 عدد الفواتير قدام عادته (نصيبه من الفروع قدام نصيبه المعتاد في الـ12 شهر)، و«كم سكّر من
-//    اللي كان ناقصه» قدام الثلاث شهور اللي قبل (الفرع كامل، بنفس القاعدة): تسجيل الزبون 20، بطاقة الولاء 15، في وقتها 15.
+//    اللي كان ناقصه» قدام الثلاث شهور اللي قبل (الفرع كامل، بنفس القاعدة): تسجيل الزبون 25، بطاقة الولاء 10، في وقتها 15 (17 ديسمبر 2026: كانت 20/15/15).
 //    الأحسن في كل بند ياخذه كامل، والباقي على قده. غير اللي خذا أحسن فرع، وبشرط يسجّل الزبون في 20% من فواتيره على الأقل
 //    (البيع بلا تسجيل الزباين ما يتكافأش).
 //  * أحسن مشرف (من 100، ديسمبر 2026 — المالك: ما يمشيش ديما مع «أحسن فرع»): 80 لفريقه و20 لبيعه هو.
 //    «فريقه» = موظفينه بلا المشرف نفسه (فواتيره ما تدخلش في نسب فريقه — تنحسب في الـ20 متاعه بس).
 //    45 تحسّن فريقه على نفسه (الشهر قدام الثلاث شهور اللي قبل، بنفس قاعدة «في وقتها» للزوز: كم سكّر من اللي كان
-//    ناقصه في تسجيل الزبون 15، بطاقة الولاء 15، الفواتير في وقتها 15)، 10 موظفينه تحسّنوا (متوسط زيادة نقاطهم في
+//    ناقصه في تسجيل الزبون 20، بطاقة الولاء 10، الفواتير في وقتها 15 — 17 ديسمبر 2026: كانت 15/15/15)، 10 موظفينه تحسّنوا (متوسط زيادة نقاطهم في
 //    «أحسن موظف» على الشهر اللي فات)، 15 أضعف موظف عنده (يرفع الكل)، 5 القديم على قد مخزون فرعه، 5 تقييم موظفينه ليه،
 //    و20 بيعه هو (المالك: باش المشرف اللي يبيع يحس إن بيعه محسوب): وزنه 5 وفواتيره 5 (قدام أحسن مشرف)، يسجّل الزبون 5
 //    والبطاقة 5 (أقل من 5 فواتير تنحسب على 5). اللي ما باعش ياخذ صفر فيها.
@@ -32,10 +32,10 @@
 //    التطوّر والزباين والقديم في «أحسن فرع» بس.
 //  * الموظفين (بلا المشرفين، 5 فواتير على الأقل)، وكل واحد جايزة وحدة بس — والتوزيع من الجايزة الأكبر للأصغر
 //    (أحسن موظف، بعدها المبيعات، بعدها أكثر واحد تحسّن)، باش الأعلى نتيجة ياخذ الأكبر (ديسمبر 2026):
-//    أحسن موظف (كل شي) = 60% متوسط (سجّل الزبون، بطاقة الولاء، في وقتها) + 5% تقييم مشرفه (اللي ما اتقيّمش: نصيبه
+//    أحسن موظف (كل شي) = 60% جودة (سجّل الزبون 25، في وقتها 20، بطاقة الولاء 15 — 17 ديسمبر 2026، كانت بالتساوي) + 5% تقييم مشرفه (اللي ما اتقيّمش: نصيبه
 //      يرجع للمتوسط، والاجتماع ينبّه عليه) + 10% عدد الفواتير + 10% الوزن + 5% كم زبون رجعله + 5% كم زبون جديد
 //      + 5% قطع قديمة (قدام الأكبر بين الموظفين) — الجودة هي الأساس، والبيعات الكبيرة غالباً ياخذها المشرف.
-//    أحسن موظف مبيعات = 50% عدد الفواتير + 20% الوزن + 10% بطاقة الولاء + 10% تسجيل الزبون + 5% زباين رجعوا + 5% جدد
+//    أحسن موظف مبيعات = 55% عدد الفواتير + 20% الوزن + 5% بطاقة الولاء + 10% تسجيل الزبون + 5% زباين رجعوا + 5% جدد
 //      (المالك، ديسمبر 2026: الفواتير أول، بعدها الوزن — ما يربحش بالوزن العالي بس).
 //      (كلهم قدام الأحسن بين الموظفين).
 //      البطاقة والزباين يقعدوا فيها (قرار المالك، ديسمبر 2026): باش يحس إنهم ضروريات حتى في جايزة المبيعات.
@@ -72,6 +72,16 @@ export type AwardBranch = {
 /** تسجيل الزبون بنسبة (المالك، 16 ديسمبر 2026): اسم ورقم = فاتورة كاملة، الاسم بس = نص، الرقم بس = ربع —
  *  باش ما يتظلمش اللي الزبون رفض يعطيه رقمه (قبل كان الرقم بس نص والاسم بس ربع). */
 export const REC_NAME_SHARE = 0.5, REC_PHONE_SHARE = 0.25;
+/**
+ * بطاقة الولاء (المالك، 17 ديسمبر 2026 — لحالها، ما تفرّقش بين اللي يشتغلوا، وما تعاقبش على التسجيل مرتين):
+ * من الفواتير اللي فيها رقم الزبون بس (البطاقة ما تنعرفش بلا رقم؛ «اسم بس» ما يدخلش لا ليه ولا عليه)،
+ * أقل من 5 فواتير برقم تنحسب على 5، واللي يوصل 20% ببطاقة ياخذ الولاء كامل (100). ما عندهش ولا فاتورة برقم = null
+ * (البند ما ينحسبش عليه — الباقي يتكبّر).
+ */
+export const LOYALTY_TARGET = 20;
+export const phoneInv = (x: { rec: number; recPhone?: number }) => x.rec + (x.recPhone ?? 0);
+export const loyaltyScore = (cards: number, phones: number): number | null =>
+  phones <= 0 ? null : Math.min(100, ((cards / Math.max(phones, MIN_INV)) * 100 * 100) / LOYALTY_TARGET);
 export const recPts = (x: { rec: number; recName?: number; recPhone?: number }) => x.rec + REC_NAME_SHARE * (x.recName ?? 0) + REC_PHONE_SHARE * (x.recPhone ?? 0);
 /** «37 من 57 (و9 اسم بس)». */
 export const recTxt = (x: { rec: number; invoices: number; recName?: number; recPhone?: number }) =>
@@ -81,7 +91,7 @@ export type TeamRates = { rec: number | null; cards: number | null; onTime: numb
 export function ratesOf(r: { invoices: number; rec: number; cards: number; on_time: number; entry_known: number; rec_name?: number; rec_phone?: number } | null | undefined): TeamRates | null {
   if (!r) return null;
   const pct = (n: number, d: number) => (d >= MIN_INV ? (n / d) * 100 : null);
-  return { rec: pct(recPts({ rec: r.rec, recName: r.rec_name, recPhone: r.rec_phone }), r.invoices), cards: pct(r.cards, r.invoices), onTime: pct(r.on_time, r.entry_known) };
+  return { rec: pct(recPts({ rec: r.rec, recName: r.rec_name, recPhone: r.rec_phone }), r.invoices), cards: loyaltyScore(r.cards, r.rec + (r.rec_phone ?? 0)), onTime: pct(r.on_time, r.entry_known) };
 }
 export type AwardPerson = {
   id: string; name: string; code: string; manager: boolean; invoices: number; grams: number;
@@ -168,7 +178,7 @@ export const EMP_EVAL_SHARE = 0.05;
 /** «أحسن موظف مبيعات» (المالك، ديسمبر 2026): الفواتير أول (50%)، بعدها الوزن (20%) — ما يربحش بالوزن العالي بس. */
 export const SALES_WEIGHT_SHARE = 0.2;
 /** نصيب بطاقة الولاء في «أحسن موظف مبيعات». */
-export const SALES_LOYALTY_SHARE = 0.1;
+export const SALES_LOYALTY_SHARE = 0.05;
 /** نصيب تسجيل الزبون (بنسبة — recPts) في «أحسن موظف مبيعات»: نسبته قدام أحسن نسبة بين الموظفين. */
 export const SALES_REC_SHARE = 0.1;
 /** نقاط «تقييم موظفينه ليه» في «أحسن مشرف»: نص البند (5) — التقييم بنسبة صغيرة. */
@@ -182,7 +192,7 @@ export const CUSTOMER_POINTS = 5;
 /** نقاط الرد في قروب الواتساب في «أحسن فرع»: 4 من 79 = 5% (بالفرع — يكفي حد من الفرع يرد). */
 export const WA_POINTS = 4;
 /** «أحسن مشرف» من 100: 80 لفريقه (تحسّنه، موظفينه، أضعف موظف، القديم، التقييم) و20 لبيعه هو (الوزن، الفواتير، التسجيل، البطاقة). */
-export const MGR_POINTS = { rec: 15, cards: 15, onTime: 15, rise: 10, floor: 15, old: 5, eval: 5, ownGrams: 5, ownInv: 5, ownRec: 5, ownCards: 5 } as const;
+export const MGR_POINTS = { rec: 20, cards: 10, onTime: 15, rise: 10, floor: 15, old: 5, eval: 5, ownGrams: 5, ownInv: 5, ownRec: 5, ownCards: 5 } as const;
 /**
  * كم سكّر من اللي كان ناقصه (0–1، والسالب = نزل): (الشهر − قبل) ÷ (100 − قبل). باش الفريق اللي كان 90% ويطلع 95%
  * (سكّر النص) يتحاسب زي اللي كان 40% وطلع 70% — مش اللي تحت ديما يربح لأن عنده وين يطلع. أقل مساحة 5 نقاط.
@@ -202,7 +212,7 @@ const VOLUME_LABELS = ["الوزن", "عدد الفواتير"];
 /** نصيب عدد الفواتير في «أحسن موظف مبيعات» (الباقي: الوزن، بطاقة الولاء، التسجيل، الزباين) = 50%. */
 export const SALES_INV_SHARE = 1 - SALES_WEIGHT_SHARE - SALES_LOYALTY_SHARE - SALES_REC_SHARE - 2 * CUSTOMER_SHARE;
 /** «أكثر فرع تطوّر» من 100: الفرع قدام نفسه — الوزن والفواتير قدام عادته، والجودة قدام الثلاث شهور اللي قبل. */
-export const IMP_POINTS = { grams: 30, invoices: 20, rec: 20, cards: 15, onTime: 15 } as const;
+export const IMP_POINTS = { grams: 30, invoices: 20, rec: 25, cards: 10, onTime: 15 } as const;
 /** أقل نسبة تسجيل للزبون باش الفرع يدخل «أكثر فرع تطوّر». */
 export const MIN_REC = 0.2;
 
@@ -267,7 +277,7 @@ export function employeeScorer(pool: AwardPerson[]) {
   const quality = (p: AwardPerson): [EmpPartKey, number | null][] => [
     // «نسبة الزباين الراجعين» طلعت من هنا (ديسمبر 2026): واطية عند الكل (زبون الذهب ما يرجعش كل شهر)، وكانت تدخل
     // على اللي سجّل 5 زباين وفوق بس — يعني تعاقب اللي يسجّل الزباين. الراجعين يقعدوا بالعدد (5%) تحت.
-    ["rec", rate(recPts(p), p.invoices)], ["cards", rate(p.cards, p.invoices)],
+    ["rec", rate(recPts(p), p.invoices)], ["cards", (() => { const v = loyaltyScore(p.cards, phoneInv(p)); return v == null ? null : v / 100; })()],
     ["onTime", p.onTime == null ? null : p.onTime / 100],
   ];
   const evalOf = (p: AwardPerson) => (p.evalFinal == null ? null : p.evalFinal / 5);
@@ -275,8 +285,15 @@ export function employeeScorer(pool: AwardPerson[]) {
   const qShare = (p: AwardPerson) => QUALITY + (evalOf(p) == null ? EMP_EVAL_SHARE : 0);
   const custPart = (ret: number, nw: number) => CUSTOMER_SHARE * Math.min(1, ret / maxRet) + CUSTOMER_SHARE * Math.min(1, nw / maxNew);
   const oldPart = (p: AwardPerson) => OLD_SHARE * oldV(p);
+  // الجودة موزونة (17 ديسمبر 2026): التسجيل 25، في وقتها 20، الولاء 15 (من 60) — البند الناقص يتوزع على الباقي.
+  const QW: Record<string, number> = { rec: 25, onTime: 20, cards: 15 };
+  const wavg = (xs: [EmpPartKey, number | null][]) => {
+    const h = xs.filter((x): x is [EmpPartKey, number] => x[1] != null);
+    const sw = h.reduce((a, [k]) => a + QW[k], 0);
+    return sw ? h.reduce((a, [k, v]) => a + QW[k] * v, 0) / sw : null;
+  };
   const score = (p: AwardPerson) => {
-    const b = avg(quality(p).map(([, v]) => v));
+    const b = wavg(quality(p));
     const e = evalOf(p);
     return b == null ? null
       : qShare(p) * b + (e == null ? 0 : EMP_EVAL_SHARE * e)
@@ -286,8 +303,9 @@ export function employeeScorer(pool: AwardPerson[]) {
     const have = quality(p).filter((x): x is [EmpPartKey, number] => x[1] != null);
     if (!have.length) return null;
     const e = evalOf(p);
+    const sw = have.reduce((a, [k]) => a + QW[k], 0);
     return [
-      ...have.map(([key, v]): EmpPart => ({ key, share: qShare(p) / have.length, v })),
+      ...have.map(([key, v]): EmpPart => ({ key, share: (qShare(p) * QW[key]) / sw, v })),
       ...(e == null ? [] : [{ key: "eval" as const, share: EMP_EVAL_SHARE, v: e }]),
       { key: "invoices", share: EMP_INV_SHARE, v: p.invoices / maxI },
       { key: "grams", share: EMP_WEIGHT_SHARE, v: p.grams / maxG },
@@ -356,8 +374,8 @@ function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseM
       goal: (b, top) => `يسجّل الزبون في ${Math.min(b.invoices, Math.floor((top / 100) * b.invoices) + 1)} من ${b.invoices} فاتورة (بدل ${b.rec})` },
     { label: "الفواتير في وقتها", val: (b) => b.onTime, max: 100, fmt: pc, goal: (b, top) => `${moreThan(top, 100, (v) => `${Math.round(v)}%`)} من فواتيره تتسجّل وقت البيع (بدل ${pc(b.onTime)})` },
     { label: "الرد في الواتساب", val: (b) => b.waPct, max: 100, w: WA_POINTS, fmt: pc, goal: (b, top) => `يرد على ${moreThan(top, 100, (v) => `${Math.round(v)}%`)} من طلبات القروب (بدل ${pc(b.waPct)})` },
-    { label: "بطاقة الولاء", val: (b) => pctOf(b.cards, b.invoices), max: 100, fmt: pc,
-      goal: (b, top) => `يبيع لزباين عندهم بطاقة الولاء في ${Math.min(b.invoices, Math.floor((top / 100) * b.invoices) + 1)} من ${b.invoices} فاتورة (بدل ${b.cards})` },
+    { label: "بطاقة الولاء", val: (b) => loyaltyScore(b.cards, phoneInv(b)), max: 100, w: 7, fmt: (v) => (v == null ? "—" : `${Math.round(v)} من 100`),
+      goal: (b) => `يبيع لزباين عندهم بطاقة الولاء في ${LOYALTY_TARGET}% من فواتيره اللي فيها رقم (بدل ${b.cards} من ${phoneInv(b)})` },
     { label: "زباين رجعوا", val: (b) => b.returners, w: CUSTOMER_POINTS, fmt: (v) => String(v ?? "—"),
       goal: (b, top) => `يرجعله ${custTxt(Math.floor(top) + 1)} على الأقل (بدل ${b.returners})` },
     { label: "زباين جدد", val: newOf, w: CUSTOMER_POINTS, fmt: (v) => String(v ?? "—"),
@@ -393,7 +411,7 @@ function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseM
   const brOf = (p: AwardPerson) => branches.find((x) => x.code === p.code) ?? null;
   const brGrowth = (p: AwardPerson) => { const b = brOf(p); return b ? growthOf(b) : null; };
   const teamRecPct = (p: AwardPerson) => pctOf(teamRecN(p), teamInv(p));
-  const teamCardPct = (p: AwardPerson) => pctOf(teamCardsN(p), teamInv(p));
+  const teamCardPct = (p: AwardPerson) => loyaltyScore(teamCardsN(p), team(p).reduce((a, x) => a + phoneInv(x), 0));
   const closedTxt = (v: number | null) => (v == null ? "—" : v >= 0 ? `سكّر ${Math.round(v * 100)}% من الناقص` : `نزل ${Math.round(-v * 100)}%`);
   /** الهدف: النسبة اللي يوصلها فريقه باش يسكّر top من الناقص. */
   const reach = (base: number | null | undefined, top: number) => (base == null ? "—" : `${Math.min(100, Math.ceil(base + top * Math.max(5, 100 - base)))}%`);
@@ -427,8 +445,8 @@ function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseM
       goal: (p, top) => `يبيع هو ${invTxt(Math.floor(top) + 1)} على الأقل (بدل ${p.invoices})` },
     { label: "يسجّل الزبون في فواتيره هو", val: (p) => ownPct(recPts(p), p), max: 100, w: MGR_POINTS.ownRec, fmt: pc,
       goal: (p, top) => `يسجّل الزبون في ${Math.min(p.invoices, Math.floor((top / 100) * p.invoices) + 1)} من فواتيره (${p.invoices})` },
-    { label: "يبيع ببطاقة الولاء هو", val: (p) => ownPct(p.cards, p), max: 100, w: MGR_POINTS.ownCards, fmt: pc,
-      goal: (p, top) => `يبيع لزباين عندهم البطاقة في ${Math.min(p.invoices, Math.floor((top / 100) * p.invoices) + 1)} من فواتيره (${p.invoices})` },
+    { label: "يبيع ببطاقة الولاء هو", val: (p) => loyaltyScore(p.cards, phoneInv(p)), max: 100, w: MGR_POINTS.ownCards, fmt: (v) => (v == null ? "—" : `${Math.round(v)} من 100`),
+      goal: () => `يبيع لزباين عندهم البطاقة في ${LOYALTY_TARGET}% من فواتيره اللي فيها رقم` },
   ];
   const mRaw = totalOf(mgrs, managerCrits);
   const mMax = maxPts(managerCrits);
@@ -472,7 +490,7 @@ function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseM
   const maxRR = Math.max(0, ...pool.map((p) => rate(recPts(p), p.invoices) ?? 0)) || 1;
   const salesScoreWith = (x: AwardPerson, inv: number, cards: number, mi: number, mc: number) =>
     SALES_INV_SHARE * (inv / mi) + SALES_WEIGHT_SHARE * (x.grams / maxG)
-    + SALES_LOYALTY_SHARE * Math.min(1, (inv > 0 ? cards / inv : 0) / mc)
+    + SALES_LOYALTY_SHARE * (mc >= 0 ? (loyaltyScore(cards, phoneInv(x) + Math.max(0, inv - x.invoices)) ?? 0) / 100 : 0)
     + SALES_REC_SHARE * Math.min(1, (inv > 0 ? recPts(x) / inv : 0) / maxRR) + custPart(x.returners, newOf(x));
   const salesScore = (p: AwardPerson) => salesScoreWith(p, p.invoices, p.cards, maxI, maxCR);
   /**
