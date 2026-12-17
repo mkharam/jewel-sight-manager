@@ -24,6 +24,7 @@ import { STAMP_REWARD, SYNC_REASON_AR, TIERS, Tier, tierOfLevel } from "@/lib/lo
 import MissingCustomerAlert from "@/components/loyalty/MissingCustomerAlert";
 import { useAuth } from "@/hooks/useAuth";
 import { BranchQr } from "@/components/loyalty/BranchQr";
+import { CustomerInvoices } from "@/components/loyalty/CustomerInvoices";
 
 type Branch = { code: string; name: string; mine: boolean };
 type Inv = {
@@ -474,6 +475,7 @@ function CustomerDashboard({ p, value, inv, s }: { p: Person; value: number; inv
       {!inv && p.has_card && <DiscountBox d={discountNow(p, value, s)} cardPct={Number(p.card_pct ?? 0)} value={value} />}
       {!p.has_card && <JoinBox p={p} value={inv ? 0 : value} s={s} />}
       {p.has_card && s && <LevelProgress p={p} s={s} adding={inv ? 0 : value} />}
+      {p.phone9 && <CustomerInvoices key={p.phone9} phone9={p.phone9} highlight={inv?.invoice_id} />}
 
       {!!p.rewards_unused && (
         <div className={`rounded-xl border p-3 flex gap-2 text-sm ${TONE.ok}`}>
