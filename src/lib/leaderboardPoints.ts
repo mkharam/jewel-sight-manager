@@ -261,3 +261,28 @@ export function teamFloor(rows: QualityRow[], code: string, skip: (id: string) =
   const scores = buildBoard(rows).employees.filter((x) => x.branch_code === code && !skip(x.id) && x.score != null).map((x) => x.score!);
   return scores.length ? Math.min(...scores) : null;
 }
+
+/**
+ * الفروع في المتصدرين (للإدارة بس): نفس حسبة «أحسن فرع» من أرقام الشهر هذا — الوزن والتطوّر من meeting_branch_trend
+ * (كل بيع الفرع)، والتسجيل والولاء والوقت والزباين من فواتير الفرع كلها. الواتساب ما يدخلش هنا (ملفه في الاجتماع).
+ */
+export type BranchTrend = { branch_code: string; grams: number; prev_grams: number; invoices: number };
+export function branchBoard(rows: QualityRow[], trend: BranchTrend[], branchName: (code: string) => string) {
+  const codes = [...new Set([...rows.map((r) => r.branch_code), ...trend.map((t) => t.branch_code)])];
+  const branches: AwardBranch[] = codes.map((code) => {
+    const rs = rows.filter((r) => r.branch_code === code);
+    const t = trend.find((x) => x.branch_code === code);
+    const sum = (f: (r: QualityRow) => number) => rs.reduce((a, r) => a + (f(r) || 0), 0);
+    const known = sum((r) => r.entry_known);
+    return {
+      code, name: branchName(code), grams: Number(t?.grams ?? sum((r) => r.grams)), prevGrams: Number(t?.prev_grams ?? 0),
+      invoices: Number(t?.invoices ?? sum((r) => r.invoices)), rec: sum((r) => r.rec), recName: sum((r) => r.rec_name ?? 0), recPhone: sum((r) => r.rec_phone ?? 0),
+      onTime: known > 0 ? Math.round((sum((r) => r.on_time) / known) * 100) : null, waPct: null, team: rs.filter((r) => !r.is_manager).map((r) => r.salesman_name ?? r.sman),
+      cards: sum((r) => r.cards), customers: sum((r) => r.customers), returners: sum((r) => r.returners), old: sum((r) => r.old_pieces),
+    };
+  });
+  const people: AwardPerson[] = rows.map(personOf);
+  const awards = computeAwards(branches, people);
+  return everyone(branches, people, awards).filter((x) => x.kind === "branch")
+    .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
+}

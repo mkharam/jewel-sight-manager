@@ -16,7 +16,7 @@ import { useAuth, hasRole } from "@/hooks/useAuth";
 import { sb, periodDays, periodLabel, daysToRange, type Period, sharedSalesmen, isSoloSeller, isMonthPeriod, prevMonth, tripoliToday, DATA_START_MONTH } from "@/lib/amarsoft";
 import { MIN_INV, extraSellerIds, type RaceKey } from "@/lib/awards";
 import { useAwardExtras } from "@/components/team/AwardExtras";
-import { RACES, buildBoard, ptsWord, raceBoard, toQualityRow, type BoardItem, type QualityRow, type RaceView } from "@/lib/leaderboardPoints";
+import { RACES, branchBoard, buildBoard, ptsWord, raceBoard, toQualityRow, type BranchTrend, type BoardItem, type QualityRow, type RaceView } from "@/lib/leaderboardPoints";
 import MonthPicker from "@/components/MonthPicker";
 import { usePeriodParam } from "@/hooks/usePeriodParam";
 import { TabLink } from "@/components/PageTabs";
@@ -144,6 +144,19 @@ export default function Leaderboard() {
     (a.races[race].rank ?? Infinity) - (b.races[race].rank ?? Infinity)
     || (b.races[race].score ?? -1) - (a.races[race].score ?? -1) || b.invoices - a.invoices);
   const managers = isAdmin ? inBranch(view?.managers ?? []) : [];
+  // الفروع: للإدارة بس — نفس حسبة «أحسن فرع».
+  const trendQ = useQuery({
+    queryKey: ["leaderboard-branch-trend", period],
+    enabled: isAdmin,
+    queryFn: async () => {
+      const { start, end } = rangeOf(period);
+      const { data, error } = await sb.rpc("meeting_branch_trend", { p_start: start, p_end: end });
+      if (error) throw error;
+      return (data ?? []) as BranchTrend[];
+    },
+  });
+  const branchRows = useMemo(() => (isAdmin && rowsQ.data && trendQ.data
+    ? branchBoard(rowsQ.data, trendQ.data, (c) => bName(c).replace(/^\d+\s*-\s*/, "")) : []), [isAdmin, rowsQ.data, trendQ.data, bName]);
   // المشرف المريض (غازي، award_extras.manager): يقعد في قايمة المشرفين، واللي مكانه في فرعه (سراج) «بدله — مؤقت».
   const sick = (useAwardExtras().data ?? []).filter((x) => x.manager && x.sman);
   const sickIds = extraSellerIds(sick);
@@ -266,6 +279,27 @@ export default function Leaderboard() {
               );
             })}
           </div>
+
+          {/* الفروع: للمدير العام بس — بحسبة «أحسن فرع» (بلا الواتساب). */}
+          {branchRows.length > 0 && (
+            <div className="space-y-2 pt-2">
+              <p className="px-1 text-sm font-bold">الفروع — ليك انت بس <span className="text-xs font-normal text-muted-foreground">(نقاط «أحسن فرع» لين توا، بلا الرد في الواتساب)</span></p>
+              {branchRows.map((b) => (
+                <Card key={b.name} className="space-y-1.5 p-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 shrink-0 text-center text-base text-muted-foreground">{b.rank ?? "—"}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-bold">{b.name}</div>
+                      {b.won.length > 0 && <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">ماشي ياخذ: {b.won.join("، ")}</div>}
+                    </div>
+                    <div className="shrink-0 text-lg font-black tabular-nums">{b.score}</div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">{b.line}</p>
+                  {b.medals.length > 0 && <p className="flex flex-wrap gap-1">{b.medals.map((m) => <span key={m} className="rounded-md bg-muted px-1.5 py-0.5 text-[11px]">{m}</span>)}</p>}
+                </Card>
+              ))}
+            </div>
+          )}
 
           {/* المشرفين: للمدير العام بس — ما يتقارنوش بالموظفين قدامهم. */}
           {managers.length > 0 && (
