@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import PieceCheck from "@/components/stock/PieceCheck";
 import { sb, branchLabel } from "@/lib/amarsoft";
+import { supabase } from "@/integrations/supabase/client";
+import { getImageUrl, getThumbUrl } from "@/lib/constants";
 import { REASONS, TONE, NOTE_STATUS, machineLabel, whenTripoli, liveText, type Reason } from "@/lib/stockIssues";
 
 type Row = {
@@ -95,6 +97,45 @@ export default function MissingPieces() {
   }, [all, machines]);
   const branches = useMemo(() => [...new Set(all.map((r) => r.branch_code).filter(Boolean))].sort() as string[], [all]);
 
+  // القطع المختفية اللي صوّرناها في التطبيق (نفس الباركود) — خانة بروحها فوق، بالصورة والسبب بس.
+  const openTags = useMemo(() => all.filter((r) => !closed(r)).map((r) => r.tag).sort(), [all]);
+  const { data: photos } = useQuery({
+    queryKey: ["missing-photos", openTags.join(",")],
+    enabled: openTags.length > 0,
+    queryFn: async () => {
+      const m: Record<string, { name: string; thumb: string; full: string }> = {};
+      for (let i = 0; i < openTags.length; i += 150) {
+        const { data, error } = await supabase.from("products")
+          .select("barcode_value,name,images:product_images(storage_path,thumb_path,sort_order)")
+          .in("barcode_value", openTags.slice(i, i + 150));
+        if (error) throw error;
+        for (const p of (data ?? []) as { barcode_value: string; name: string; images: { storage_path: string; thumb_path: string | null; sort_order: number | null }[] }[]) {
+          const img = [...(p.images ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))[0];
+          if (img) m[p.barcode_value] = { name: p.name, thumb: getThumbUrl(img) ?? "", full: getImageUrl(img.storage_path) ?? "" };
+        }
+      }
+      return m;
+    },
+  });
+  const pictured = useMemo(() => all.filter((r) => !closed(r) && photos?.[r.tag]), [all, photos]);
+
+  const why = (r: Row) => (
+    <>
+                  {r.reason === "entry_deleted" && <>مستند إدخالها انمسح {whenTripoli(r.entry_deleted_at)} من <b>{mLabel(r.entry_deleted_on)}</b>.</>}
+                  {r.reason === "entry_deleted" && r.replaced_by && (
+                    <span className="mt-1 block rounded bg-emerald-100 px-2 py-1 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
+                      غالباً انعادت بباركود جديد <b dir="ltr">{r.replaced_by}</b> ({r.replaced_grams} جم بدل {r.grams_in}) — بدّل الليبل القديم على القطعة بالجديد، وبيعها بالرقم الجديد.
+                    </span>
+                  )}
+                  {r.reason === "invoice_deleted" && <>تباعت في فاتورة {r.invoice_no} ({branchLabel(r.invoice_branch)}) والفاتورة انمسحت.</>}
+                  {r.reason === "sold_before" && <>تباعت في فاتورة {r.invoice_no} · {branchLabel(r.invoice_branch)} · {whenTripoli(r.invoice_at)}.</>}
+                  {r.reason === "elsewhere" && <>أمارسوفت يقول هي في: <b>{liveText(r.live_branches)}</b>.</>}
+                  {r.reason === "sold_no_invoice" && <>أمارسوفت يقول مبيوعة {r.sold_on} — بلا فاتورة عندنا.</>}
+                  {r.reason === "zeroed" && (r.zeroed_at ? <>وزنها صفر من {whenTripoli(r.zeroed_at)}.</> : <>وزنها في أمارسوفت صفر من قبل 3 نوفمبر وما عندهاش فاتورة بيع — يعني حد صفّرها في أمارسوفت (مسح ولا ترجيع للمورد) قبل ما نبدوا نتابعوا. شوف مستند الإدخال <b>TSF {Number(r.tag.slice(2)) || "—"}</b> في أمارسوفت.</>)}
+                  {r.reason === "unknown_tag" && <>الرقم مش موجود في أمارسوفت.</>}
+    </>
+  );
+
   if (check) return (
     <div className="mx-auto max-w-3xl space-y-2">
       <Button variant="outline" size="sm" onClick={() => setCheck(null)}>← رجوع للقائمة</Button>
@@ -104,6 +145,30 @@ export default function MissingPieces() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-3">
+      {!!pictured.length && (
+        <Card className="p-3 space-y-2">
+          <p className="text-sm font-bold">قطع صوّرناها وأمارسوفت يقول مش موجودة ({pictured.length})</p>
+          <div className="divide-y">
+            {pictured.map((r) => {
+              const ph = photos![r.tag];
+              return (
+                <div key={r.tag} className="flex gap-2.5 py-2">
+                  <a href={ph.full} target="_blank" rel="noreferrer" className="shrink-0">
+                    <img src={ph.thumb} alt={ph.name} loading="lazy" className="size-16 rounded-md border object-cover" />
+                  </a>
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-sm"><b dir="ltr" className="tabular-nums">{r.tag}</b> · {ph.name}</p>
+                    <p className="text-xs text-muted-foreground">{branchLabel(r.branch_code)} · عيار {r.karat ?? "—"} · {r.grams_in ?? "—"} جم</p>
+                    <p className="text-xs">{why(r)}</p>
+                    <button type="button" className="text-xs text-primary underline" onClick={() => setCheck(r.tag)}>التفاصيل</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
       <Card className="p-3 space-y-1.5 text-sm">
         <p>القطع اللي <b>أمارسوفت يقول مش موجودة</b> وهي ما تباعتش — لما تجي تبيعها يطلعلك «No Stock Available».</p>
         <p className="text-xs text-muted-foreground">
@@ -162,20 +227,7 @@ export default function MissingPieces() {
                     {r.reports > 1 && ` · ${r.reports} بلاغات`}{r.last_report_note && ` — «${r.last_report_note}»`}
                   </p>
                 )}
-                <p className="text-xs">
-                  {r.reason === "entry_deleted" && <>مستند إدخالها انمسح {whenTripoli(r.entry_deleted_at)} من <b>{mLabel(r.entry_deleted_on)}</b>.</>}
-                  {r.reason === "entry_deleted" && r.replaced_by && (
-                    <span className="mt-1 block rounded bg-emerald-100 px-2 py-1 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
-                      غالباً انعادت بباركود جديد <b dir="ltr">{r.replaced_by}</b> ({r.replaced_grams} جم بدل {r.grams_in}) — بدّل الليبل القديم على القطعة بالجديد، وبيعها بالرقم الجديد.
-                    </span>
-                  )}
-                  {r.reason === "invoice_deleted" && <>تباعت في فاتورة {r.invoice_no} ({branchLabel(r.invoice_branch)}) والفاتورة انمسحت.</>}
-                  {r.reason === "sold_before" && <>تباعت في فاتورة {r.invoice_no} · {branchLabel(r.invoice_branch)} · {whenTripoli(r.invoice_at)}.</>}
-                  {r.reason === "elsewhere" && <>أمارسوفت يقول هي في: <b>{liveText(r.live_branches)}</b>.</>}
-                  {r.reason === "sold_no_invoice" && <>أمارسوفت يقول مبيوعة {r.sold_on} — بلا فاتورة عندنا.</>}
-                  {r.reason === "zeroed" && (r.zeroed_at ? <>وزنها صفر من {whenTripoli(r.zeroed_at)}.</> : <>وزنها صفر من قبل ما نبدوا نتابعوا (3 نوفمبر).</>)}
-                  {r.reason === "unknown_tag" && <>الرقم مش موجود في أمارسوفت.</>}
-                </p>
+                <p className="text-xs">{why(r)}</p>
                 <p className="text-[11px] text-muted-foreground"><b>الحل:</b> {info.fix}</p>
                 {r.note_status && (
                   <p className="text-[11px]">الإدارة: <b>{NOTE_STATUS[r.note_status] ?? r.note_status}</b>{r.note && ` — ${r.note}`}{r.note_by && ` · ${r.note_by}`} · {whenTripoli(r.note_at)}</p>
