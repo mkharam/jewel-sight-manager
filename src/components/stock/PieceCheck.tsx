@@ -13,6 +13,11 @@ import RecentChanges from "@/components/stock/RecentChanges";
 import { useAuth } from "@/hooks/useAuth";
 import { sb, branchLabel, BRANCH_NAMES, formatTripoli } from "@/lib/amarsoft";
 import { REASONS, TONE, verdict, machineLabel, whenTripoli, NOTE_STATUS, type CheckResult } from "@/lib/stockIssues";
+import { supabase } from "@/integrations/supabase/client";
+import { getImageUrl, getThumbUrl } from "@/lib/constants";
+import { Link } from "react-router-dom";
+
+type AppPiece = { id: string; name: string; branch: { name: string } | null; images: { id: string; storage_path: string; thumb_path: string | null; sort_order: number | null }[] };
 
 const BRANCHES = Object.keys(BRANCH_NAMES).filter((b) => b !== "04");
 type Suggestion = { tag: string; branch_code: string; in_stock: boolean; type_name: string | null; karat: string | null; grams_in: number | null; sold_on: string | null };
@@ -88,6 +93,21 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
     queryKey: ["stock-tag-replacement", r?.tag],
     enabled: v === "entry_deleted",
     queryFn: async () => ((await sb.rpc("stock_tag_replacement", { p_tag: r!.tag })).data ?? null) as { tag: string; grams: number; received_on: string } | null,
+  });
+
+  // صور القطعة في التطبيق بنفس الباركود — تربط اللي في أمارسوفت باللي في الفترينة (نشوفو القطعة نفسها).
+  const pics = useQuery({
+    queryKey: ["piece-check-photos", r?.tag],
+    enabled: !!r?.tag,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("products")
+        .select("id,name,branch:branches(name),images:product_images(id,storage_path,thumb_path,sort_order)")
+        .eq("barcode_value", r!.tag);
+      if (error) throw error;
+      return (data ?? []) as unknown as AppPiece[];
+    },
   });
 
   const report = useMutation({
@@ -220,6 +240,25 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
             {v !== "in_stock" && <p className="text-xs">للزبون: «القطعة محتاجة تتسجّل من جديد في المنظومة، دقايق ونجهزوها» — وبلّغ الإدارة من تحت.</p>}
             {r.note && <p className="text-xs">الإدارة: {NOTE_STATUS[r.note.status] ?? r.note.status}{r.note.note ? ` — ${r.note.note}` : ""}</p>}
           </Card>
+
+          {!!pics.data?.length && (
+            <Card className="p-3 space-y-2 text-sm">
+              <p className="font-bold">صورها في التطبيق</p>
+              {pics.data.map((p) => (
+                <div key={p.id} className="space-y-1">
+                  <Link to={`/products/${p.id}`} className="block text-xs font-semibold underline">{p.name}{p.branch?.name ? ` · ${p.branch.name}` : ""}</Link>
+                  <div className="flex gap-1.5 overflow-x-auto pb-1">
+                    {[...p.images].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)).map((im) => (
+                      <a key={im.id} href={getImageUrl(im.storage_path) ?? undefined} target="_blank" rel="noreferrer" className="shrink-0">
+                        <img src={getThumbUrl(im) ?? undefined} alt="" loading="lazy" className="size-20 rounded-md border object-cover" />
+                      </a>
+                    ))}
+                    {!p.images.length && <p className="text-xs text-muted-foreground">ما عندهاش صور.</p>}
+                  </div>
+                </div>
+              ))}
+            </Card>
+          )}
 
           <Card className="p-3 space-y-2 text-sm">
             <p className="font-bold">التفاصيل</p>
