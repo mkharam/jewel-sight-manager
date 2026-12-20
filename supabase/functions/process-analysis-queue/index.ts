@@ -92,10 +92,12 @@ Deno.serve(async (req) => {
 
   try {
     // صور بانتظار التحليل: قطعتها ما زالت بالاسم الافتراضي ولم تُحلّل بعد.
+    // عمود ai_labels إلزامي وقيمته الافتراضية {} (لا null)، فالصورة غير المحلّلة هي {} —
+    // شرط is null وحده لم يكن يلتقط أي صورة، فبقيت القطع "قطعة جديدة" للأبد.
     const { data: pending, error: qErr } = await admin
       .from("product_images")
       .select("id, storage_path, product_id, products!inner(id, name, karat)")
-      .is("ai_labels", null)
+      .or("ai_labels.is.null,ai_labels.eq.{}")
       .eq("products.name", PLACEHOLDER_NAME)
       .order("created_at", { ascending: true })
       .limit(BATCH_SIZE);

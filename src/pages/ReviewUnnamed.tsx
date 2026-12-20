@@ -163,7 +163,9 @@ export default function ReviewUnnamed() {
       updateDraft(row.id, {
         name: a.name_ar || draftFor(row).name,
         category_id: a.category_id || draftFor(row).category_id,
-        karat: KARAT_OPTIONS.includes(a.karat) ? a.karat : draftFor(row).karat,
+        // العيار المحفوظ (اختاره الموظف عند الرفع) أوثق من تخمين الذكاء الاصطناعي من الصورة —
+        // كان التخمين يحوّل قطع 21K إلى 18K عند "حفظ الكل". نأخذ التخمين فقط إن لم يُحدَّد عيار.
+        karat: draftFor(row).karat || (KARAT_OPTIONS.includes(a.karat) ? a.karat : null),
         description: a.description_ar || draftFor(row).description,
       });
       qc.setQueryData<Row[]>(queryKey, (prev) =>
