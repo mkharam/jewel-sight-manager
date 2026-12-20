@@ -205,6 +205,10 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
             </div>
             {row && <p className="text-sm">{row.type ?? "—"} · عيار {row.karat ?? "—"} · {row.grams_in} جم · دخلت {row.received_on ?? "—"}</p>}
             <p className="text-sm">{info.why}</p>
+            {/* ما فيش «تبدّلت»: كانت صفر من أول قراءة لمخزون أمارسوفت، فالسبب قبل المتابعة — يبان بس في أمارسوفت نفسه. */}
+            {v === "zeroed" && !r.stock.some((s) => s.changed_at) && (
+              <p className="text-xs">ما نعرفوش متى تصفّرت: كانت صفر من أول ما بدينا نقروا مخزون أمارسوفت، يعني صارت قبل المتابعة. شوف حركتها في أمارسوفت نفسه (مستند الإدخال TSF {Number(r.tag.slice(2)) || "—"}).</p>
+            )}
             {v === "elsewhere" && <p className="text-sm font-semibold">أمارسوفت يقول هي في: {r.stock.filter((s) => s.in_stock).map((s) => branchLabel(s.branch)).join("، ")}</p>}
             {repl.data ? (
               <p className="rounded bg-emerald-100 p-2 text-sm text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
