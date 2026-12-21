@@ -17,7 +17,6 @@ import { useGoldPrices } from "@/hooks/useGoldPrices";
 import { businessToday, daysBetween } from "@/lib/dates";
 import ImageSearchButton from "@/components/ImageSearchButton";
 import AiAssistantSheet from "@/components/AiAssistantSheet";
-import MissingWeightsBanner from "@/components/MissingWeightsBanner";
 import MyWorkCard from "@/components/MyWorkCard";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { invalidateInventoryAndSales } from "@/lib/queryInvalidation";
@@ -821,7 +820,6 @@ export default function ProductSearch() {
       {(isOwner || roles.includes("supervisor")) && <Suspense fallback={null}><HomeProblems /></Suspense>}
       {isOwner && <MonthReportLink />}
       {isOwner && <Suspense fallback={null}><OwnerToday /></Suspense>}
-      <MissingWeightsBanner />
       {!isOwner && NOTEBOOK_ENABLED && <NotebookTodayCard />}
       {/* «مبيعاتي» مقفولة للموظف (طلب المالك). */}
       <MyWorkCard />

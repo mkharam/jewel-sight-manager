@@ -116,32 +116,8 @@ export default function AppLayout() {
     return () => { supabase.removeChannel(ch); };
   }, [user, qc]);
 
-  const { data: missingWeights = 0 } = useQuery({
-    queryKey: ["missing-weights-nav-count", branchId, user?.id],
-    queryFn: async () => {
-      let q = supabase
-        .from("products")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "available")
-        .is("weight_grams", null);
-      if (branchId) q = q.eq("branch_id", branchId);
-      const { count } = await q;
-      return count ?? 0;
-    },
-    enabled: !!user,
-    refetchInterval: 60_000,
-  });
-
-  useEffect(() => {
-    if (!user) return;
-    const ch = supabase
-      .channel("missing-weights-badge")
-      .on("postgres_changes", { event: "*", schema: "public", table: "products" }, () => {
-        qc.invalidateQueries({ queryKey: ["missing-weights-nav-count"] });
-      })
-      .subscribe();
-    return () => { supabase.removeChannel(ch); };
-  }, [user, qc]);
+  // تنبيه «قطع بلا وزن» انلغى (طلب المالك): تنزيل القطع وأوزانها صار عليه هو، مش على الموظفين.
+  const missingWeights = 0;
 
   // آخر ما قرأه المستخدم من الإشعارات والمحادثة — يتحدّث فور فتح الجرس أو المحادثة
   // (SEEN_EVENT) أو من تبويب آخر (storage).
