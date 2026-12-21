@@ -459,10 +459,10 @@ async function touchTemplates(ids: number[]) {
 
 // tpl_peek (طلب مرة وحدة، قراية بس): نقراو القالب كامل من لوحة MSTRMND باش نعرفو شن يطلّع العملة في بطاقة (مثلاً الهدايا).
 async function peekTemplates(ids: number[]) {
-  const { token } = await accessToken();
+  // بالمفتاح (v2): الدخول القديم مات.
   const out: Record<string, unknown> = {};
   for (const id of ids) {
-    const t = await api(`/user_templates/${id}`, token);
+    const t = await v2(`/templates/${id}`);
     out[id] = t.status === 200 ? t.body : `status ${t.status}`;
   }
   return out;
