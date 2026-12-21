@@ -1,0 +1,83 @@
+// إشعار لأصحاب بطاقات الولاء (MSTRMND POST /api/v2/pushes): رسالة توصل لتليفون كل زبون ركّب البطاقة في المحفظة.
+// ما تبدّلش تصميم البطاقة ولا تحتاج «نشر». للإدارة بس (user_roles = admin).
+// { op: "list" }: القوالب اللي عليها بطاقات الزباين، وكم بطاقة مركبة، وآخر 20 إشعار (كم انبعت وكم وصل).
+// { op: "send", message, templates: [id…], phone? }: بالرقم = تجربة على بطاقة وحدة قبل ما تبعت للكل.
+import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+
+const API = "https://api.digitalwallet.cards";
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+async function v2(path: string, init: RequestInit = {}) {
+  const key = Deno.env.get("MSTRMND_API_KEY")?.trim() ?? "";
+  if (!key) throw new Error("no api key: set MSTRMND_API_KEY");
+  const r = await fetch(`${API}/api/v2${path}`, {
+    ...init,
+    headers: { Accept: "application/json", "X-API-Key": key, ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
+  });
+  return { status: r.status, body: await r.json().catch(() => null) };
+}
+// deno-lint-ignore no-explicit-any
+const v2err = (r: { status: number; body: any }) => String(r.body?.detail ?? r.body?.message ?? r.body?.title ?? r.status).slice(0, 200);
+
+type Card = { phone9: string | null; id: string; tpl: number; status: string };
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "POST only" }, 405);
+  try {
+    const auth = req.headers.get("authorization") ?? "";
+    const asUser = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } } });
+    const { data: u } = await asUser.auth.getUser();
+    if (!u?.user) return json({ error: "login" }, 401);
+    const { data: roles } = await db.from("user_roles").select("role").eq("user_id", u.user.id);
+    if (!(roles ?? []).some((r: { role: string }) => r.role === "admin")) return json({ error: "الإشعارات للإدارة بس" }, 403);
+
+    const b = await req.json().catch(() => ({}));
+    const { data: cust } = await db.from("mstrmnd_customers").select("phone9, cards").limit(10000);
+    // deno-lint-ignore no-explicit-any
+    const cards: Card[] = ((cust ?? []) as { phone9: string | null; cards: any[] | null }[])
+      .flatMap((c) => (c.cards ?? []).map((k) => ({ phone9: c.phone9, id: String(k.card_id), tpl: Number(k.template_id), status: String(k.status) })));
+
+    if (b.op === "list") {
+      const ids = [...new Set(cards.map((k) => k.tpl))].filter((n) => n > 0).sort();
+      const templates = [];
+      for (const id of ids) {
+        const t = await v2(`/templates/${id}`);
+        templates.push({
+          id, name: t.body?.data?.name ?? null,
+          installed: cards.filter((k) => k.tpl === id && k.status === "installed").length,
+          all: cards.filter((k) => k.tpl === id && k.status !== "deleted").length,
+        });
+      }
+      const list = await v2("/pushes?itemsPerPage=20&page=1");
+      return json({ ok: true, templates, pushes: list.status === 200 ? list.body?.data ?? [] : [], pushes_error: list.status === 200 ? null : v2err(list) });
+    }
+    if (b.op !== "send") return json({ error: "op?" }, 400);
+
+    const message = String(b.message ?? "").trim();
+    if (message.length < 5 || message.length > 500) return json({ error: "الرسالة لازم من 5 لـ 500 حرف" }, 400);
+    const tpls = ((b.templates ?? []) as unknown[]).map(Number).filter((n) => cards.some((k) => k.tpl === n));
+    if (!tpls.length) return json({ error: "اختار قالب واحد على الأقل" }, 400);
+    const out: { templateId: number; ok: boolean; err: string | null; push: unknown; test?: boolean }[] = [];
+    if (b.phone) {
+      const p9 = String(b.phone).replace(/\D/g, "").slice(-9);
+      const mine = cards.filter((k) => k.phone9 === p9 && k.status === "installed" && tpls.includes(k.tpl));
+      if (!mine.length) return json({ error: "الرقم هذا ما عندهش بطاقة مركبة في القوالب المختارة" }, 400);
+      for (const k of mine) {
+        const r = await v2("/pushes", { method: "POST", body: JSON.stringify({ message, templateId: k.tpl, cardId: k.id }) });
+        out.push({ templateId: k.tpl, test: true, ok: r.status < 300, err: r.status < 300 ? null : v2err(r), push: r.body?.data ?? null });
+      }
+    } else {
+      for (const t of tpls) {
+        const r = await v2("/pushes", { method: "POST", body: JSON.stringify({ message, templateId: t }) });
+        out.push({ templateId: t, ok: r.status < 300, err: r.status < 300 ? null : v2err(r), push: r.body?.data ?? null });
+      }
+    }
+    return json({ ok: out.every((x) => x.ok), results: out });
+  } catch (e) {
+    return json({ ok: false, error: String((e as Error).message) }, 500);
+  }
+});

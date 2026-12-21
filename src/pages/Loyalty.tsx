@@ -27,6 +27,7 @@ import LoyaltyCardReview from "@/components/loyalty/LoyaltyCardReview";
 import LoyaltyNewCard from "@/components/loyalty/LoyaltyNewCard";
 import LoyaltyBranchCustomers from "@/components/loyalty/LoyaltyBranchCustomers";
 import LoyaltyOutreach from "@/components/loyalty/LoyaltyOutreach";
+import CardPush from "@/components/loyalty/CardPush";
 
 
 type Member = {
@@ -59,6 +60,7 @@ export default function Loyalty() {
         ...(isAdmin ? [
           { key: "levels", label: "مستويات الزباين", hint: "الذهبي والفضي والبرونزي: مين عنده بطاقة ومين لا.", render: () => narrow(<LoyaltyLevels />) },
           { key: "outreach", label: "التواصل مع الزباين", hint: "رسائل وعروض للأعضاء.", render: () => narrow(<LoyaltyOutreach />) },
+          { key: "push", label: "إشعار للبطاقات", hint: "رسالة توصل لتليفون كل زبون ركّب البطاقة: عروض، بضاعة جديدة.", render: () => narrow(<CardPush />) },
         ] : []),
       ] },
     ...(isAdmin ? [{ key: "branches", label: "المتابعة", render: () => narrow(<LoyaltyBranches />),
