@@ -1,7 +1,7 @@
 // «المنظومة طاحت»: أمارسوفت يفصل في بعض الفروع، فيكتبوا الفواتير في الورق ويدخّلوها بعدين.
 // المشرف (مشرف فرع ولا مشرف عام) يختار من فواتير فرعه اللي فيها شك (آخر 7 أيام) والإدارة توافق ولا ترفض.
 // الموظف ما يشوفش التبليغ حالياً (المالك: «خليها للمشرف بس»).
-// الموافق عليه: الفواتير المختارة بس (entry_outages.invoices؛ فاضية = اليوم كامل، تبليغ الإدارة) ما تنحسبش في «في وقتها» لا ليهم ولا عليهم (بالتاريخ، لأن وقت أمارسوفت وقت الإدخال).
+// الموافق عليه: الفواتير المختارة بس (entry_outages.invoices؛ فاضية = اليوم كامل، تبليغ الإدارة) ما تنحسبش في «في وقتها» لا ليهم ولا عليهم — إلا «بضاعة بلا كود» تنحسب في وقتها (بالتاريخ، لأن وقت أمارسوفت وقت الإدخال).
 // السبب: «المنظومة طاحت» ولا «بضاعة بلا كود» (زي بضاعة العيد — اللي يدير الكودات يدور على الفروع ويسجّلها بعدين
 // من الورق) ولا سبب ثاني — نفس الحسبة (entry_outages.reason).
 // مكانه: صفحة «بيع من التلفون» (نفس المشكلة — البيع لما أمارسوفت مش متاح). الإدارة تشوف برضو أيام مقترحة وحدها: فواتير دخلت بعد يومها ولا مع بعض دفعة. القاعدة: entry_outage_* و _amarsoft_entry.
@@ -64,7 +64,7 @@ export default function SystemDownPanel() {
       {open && (
         <>
           <p className="text-sm text-muted-foreground">
-            لو أمارسوفت فصل، ولا بضاعة ما عندهاش كود وتسجّلت بعدين، وكتبتوا الفواتير في الورق (برقم الزبون واسمه)، علّمهم تحت. لما الإدارة توافق، الفواتير هذي بس ما تنحسبش في «في وقتها» — لا ليكم ولا عليكم.
+            لو أمارسوفت فصل، ولا بضاعة ما عندهاش كود وتسجّلت بعدين، وكتبتوا الفواتير في الورق (برقم الزبون واسمه)، علّمهم تحت. لما الإدارة توافق: «المنظومة طاحت» ما تنحسبش في «في وقتها» (لا ليكم ولا عليكم)، و«بضاعة بلا كود» تنحسبلكم في وقتها.
           </p>
           <ReportCard isAdmin={isAdmin} />
           {isAdmin ? <AdminReview /> : <MyBranch />}
@@ -313,7 +313,7 @@ function AdminReview() {
       <p className="text-xs text-muted-foreground">
         {r.invoices} فاتورة: {r.late > 0 && `${r.late} دخلت بعد يومها`}{r.late > 0 && r.batched > 0 && " · "}{r.batched > 0 && `${r.batched} دخلت مع بعض دفعة`}
         {r.late === 0 && r.batched === 0 && "كلها دخلت في وقتها"}
-        {r.status && <> · {r.picked != null ? `ما تنحسبش: ${r.picked} فاتورة بس` : "ما ينحسبش: اليوم كامل"}</>}
+        {r.status && <> · {r.reason === "nocode" ? `تنحسب في وقتها: ${r.picked ?? "اليوم كامل"}${r.picked != null ? " فاتورة" : ""}` : r.picked != null ? `ما تنحسبش: ${r.picked} فاتورة بس` : "ما ينحسبش: اليوم كامل"}</>}
         {r.note && <> — «{r.note}»</>}
       </p>
       {(() => {
@@ -329,7 +329,7 @@ function AdminReview() {
       })()}
       <div className="flex gap-2">
         <Button size="sm" variant={r.status === "approved" ? "default" : "outline"} disabled={decide.isPending} onClick={() => decide.mutate({ branch: r.branch_code, day: r.day, ok: true })}>
-          <Check className="size-4" />صحيح — {r.picked != null || !r.status ? "المختارة ما تنحسبش" : "ما تنحسبش"}
+          <Check className="size-4" />صحيح — {r.reason === "nocode" ? "تنحسب في وقتها" : r.picked != null || !r.status ? "المختارة ما تنحسبش" : "ما تنحسبش"}
         </Button>
         <Button size="sm" variant={r.status === "rejected" ? "destructive" : "outline"} disabled={decide.isPending} onClick={() => decide.mutate({ branch: r.branch_code, day: r.day, ok: false })}>
           <X className="size-4" />لا، تنحسب
