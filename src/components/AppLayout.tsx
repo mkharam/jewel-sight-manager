@@ -20,6 +20,7 @@ import { useResumeRoute } from "@/lib/resume";
 import { ensurePushEnabled } from "@/lib/push";
 import { resumePendingUploads } from "@/lib/uploadRunner";
 import { useActivityFeed } from "@/hooks/useActivityFeed";
+import PreviewBranchBar from "@/components/PreviewBranchBar";
 import { usePendingReorders, usePendingTransfers } from "@/hooks/usePendingCounts";
 import { CHAT_SEEN_KEY, NOTIFS_SEEN_KEY, SEEN_EVENT, readSeen, setIconBadge } from "@/lib/appBadge";
 
@@ -278,6 +279,7 @@ export default function AppLayout() {
 
         <main className="flex-1 min-w-0 px-3 sm:px-4 lg:px-6 py-3 sm:py-4 pb-28 lg:pb-8 print:p-0">
           <div className="mx-auto w-full max-w-7xl">
+            <PreviewBranchBar />
             <div className="print:hidden"><StaleGoldPriceBanner /></div>
             <Outlet />
           </div>

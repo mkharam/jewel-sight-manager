@@ -951,6 +951,7 @@ export type Database = {
           branch_id: string | null
           created_at: string
           full_name: string
+          is_preview: boolean
           id: string
           is_active: boolean
           phone: string | null
@@ -960,6 +961,7 @@ export type Database = {
           branch_id?: string | null
           created_at?: string
           full_name: string
+          is_preview?: boolean
           id: string
           is_active?: boolean
           phone?: string | null
@@ -969,6 +971,7 @@ export type Database = {
           branch_id?: string | null
           created_at?: string
           full_name?: string
+          is_preview?: boolean
           id?: string
           is_active?: boolean
           phone?: string | null

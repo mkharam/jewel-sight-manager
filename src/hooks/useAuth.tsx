@@ -13,7 +13,7 @@ export interface AuthState {
   loading: boolean;
   rolesLoading: boolean;
   roles: AppRole[];
-  profile: { full_name: string; branch_id: string | null } | null;
+  profile: { full_name: string; branch_id: string | null; is_preview?: boolean } | null;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -71,7 +71,7 @@ function useAuthState(): AuthState {
     try {
       const [{ data: rolesData, error: rolesError }, { data: profileData, error: profileError }] = await Promise.all([
         supabase.from("user_roles").select("role").eq("user_id", userId),
-        supabase.from("profiles").select("full_name, branch_id").eq("id", userId).maybeSingle(),
+        supabase.from("profiles").select("full_name, branch_id, is_preview").eq("id", userId).maybeSingle(),
       ]);
       failed = !!(rolesError || profileError);
       const list = (rolesData ?? []).map((r) => r.role as AppRole);
