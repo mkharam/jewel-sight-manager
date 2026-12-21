@@ -51,6 +51,7 @@ const Watches = lazy(() => import("@/pages/Watches"));
 const Evaluations = lazy(() => import("@/pages/Evaluations"));
 const VisitEval = lazy(() => import("@/pages/VisitEval"));
 const EvaluatePublic = lazy(() => import("@/pages/EvaluatePublic"));
+const RateManager = lazy(() => import("@/pages/RateManager"));
 const Loyalty = lazy(() => import("@/pages/Loyalty"));
 const LoyaltyCard = lazy(() => import("@/pages/LoyaltyCard"));
 
@@ -203,6 +204,7 @@ const App = () => (
                 <Route path="/branches/:code" element={<RequireRole allow={["admin"]}><Branches /></RequireRole>} />
                 <Route path="/suppliers" element={<Navigate to="/money?tab=suppliers" replace />} />
                 <Route path="/leaderboard" element={<Leaderboard />} />
+                <Route path="/rate-manager" element={<RateManager />} />
                 {/* «التقييم» للمدير العام: الأرقام، تقييم الموظفين، المتصدرون. */}
                 <Route path="/evaluation" element={<EvaluationRedirect />} />
                 <Route path="/staff-eval" element={<RedirectKeep to="/team?tab=numbers" />} />

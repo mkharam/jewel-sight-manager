@@ -146,6 +146,7 @@ export const NAV: NavSection[] = [
     tone: "bg-violet-500/15 text-violet-700 dark:text-violet-400",
     items: [
       { to: "/chat", label: "المحادثة", hint: "محادثة الفريق", icon: MessagesSquare, roles: ALL, badgeKey: "chat" },
+      { to: "/rate-manager", label: "قيّم مشرفك", hint: "قيّم مشرف فرعك ونفسك مرتين في الشهر — تقييمك لمشرفك سري", icon: ClipboardList, roles: ["staff"], keywords: "تقييم مشرف" },
       { to: "/leaderboard", label: "المتصدرون", hint: "سباق جوايز الموظفين، وكل واحد شن ناقصه", icon: Trophy, roles: ["admin", "supervisor", "manager", "staff"] },
     ],
   },

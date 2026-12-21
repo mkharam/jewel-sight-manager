@@ -6,7 +6,7 @@
 // «نفس آخر تقييم» يعبّي البنود من آخر مرة على نفس الجهاز — يبدّل بس اللي تغيّر.
 // كل جهاز يبعت معرّف عشوائي مع التقييم: اللوحة تعلّم 📱 لو تقييم الموظفين لمشرفهم اتبعت من تليفون المشرف،
 // والاستمارة تنبّه الموظف لو التليفون اللي في يده اتبعت منه تقييم مشرفه قبل.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChevronDown, ChevronLeft, Copy, Loader2, UserCheck, UserX, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -72,7 +72,8 @@ type Status = { rated_day: string[]; absent_day?: string[]; half_done: { kind: K
 const blank = (): Entry => ({ scores: {}, strengths: "", improvements: "", notes: "" });
 
 /** gm: تقييم المدير العام لموظف ولا مشرف (بنود GM_CRITERIA) — من لوحة التقييم بس. */
-export default function EvaluationForm({ token, recorder, gm }: { token?: string; recorder?: boolean; gm?: boolean }) {
+// meId: الموظف داخل للتطبيق بحسابه («قيّم مشرفك») — نعرفوه من حسابه، فما يختارش اسمه وما يقدرش يبدّله.
+export default function EvaluationForm({ token, recorder, gm, meId }: { token?: string; recorder?: boolean; gm?: boolean; meId?: string }) {
   const { data, isLoading, error } = useQuery({
     queryKey: ["eval-form", token ?? "recorder"],
     queryFn: async () => {
@@ -92,6 +93,11 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   const [open, setOpen] = useState<string | null>(null);
   const [done, setDone] = useState<number | null>(null);
+  useEffect(() => {
+    if (!meId || !data || me) return;
+    const s = data.staff.find((x) => x.id === meId);
+    if (s) { setRole(s.role as Role); setMe(s); }
+  }, [meId, data, me]);
   // مين بعت تقييمه من هذا التليفون قبل (باش ننبّهوا الموظف لو تليفون مشرفه).
   const usedHere = useMemo(readWho, [done]);
 
@@ -266,7 +272,7 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
         <p className="text-xl font-bold">تم إرسال التقييم{recorder || gm ? "" : `، شكراً ${me?.name}`}</p>
         <p className="text-sm text-muted-foreground">{n(done)} تقييم — {periodText}{gm ? ` لـ ${me?.name}` : recorder ? ` باسم ${me?.name}` : ""}</p>
         {isManager && !recorder && !gm && !wholeMonth && <p className="text-sm">نشوفوك بكرة إن شاء الله 🌙</p>}
-        <Button variant="outline" onClick={() => { setDone(null); setMe(null); setRole(null); setEntries({}); }}>
+        <Button variant="outline" onClick={() => { setDone(null); setEntries({}); if (!meId) { setMe(null); setRole(null); } }}>
           {recorder || gm ? "قيّم شخص ثاني" : "رجوع"}
         </Button>
       </Card>
@@ -373,7 +379,7 @@ export default function EvaluationForm({ token, recorder, gm }: { token?: string
               <p className="font-bold text-lg">{me.name}</p>
               <p className="text-xs text-muted-foreground">{me.role === "manager" ? "مشرف" : "موظف"} · {me.branch_name ?? "بدون فرع"}{gm ? " · تقييم المدير العام" : recorder ? " · تسجيل نيابة عنه" : ""}</p>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => { setMe(null); setEntries({}); }}>تغيير</Button>
+            {!meId && <Button size="sm" variant="ghost" onClick={() => { setMe(null); setEntries({}); }}>تغيير</Button>}
           </Card>
           <p className="text-xs text-muted-foreground">اختار من 1 (ضعيف) لـ 5 (ممتاز) لكل بند. كن صريح — التقييم يعاون الكل يتحسّن.</p>
 
