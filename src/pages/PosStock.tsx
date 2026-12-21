@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useAuth, hasRole } from "@/hooks/useAuth";
 import { sb, formatLD } from "@/lib/amarsoft";
+import { getThumbUrl } from "@/lib/constants";
 
 type Piece = {
   branch_code: string; tag: string; item_code: string | null; type_code: string | null; type_name: string | null;
@@ -194,7 +195,7 @@ export default function PosStock() {
   );
 }
 
-type AppPiece = { id: string; name: string; sku: string | null; barcode_value: string | null; amarsoft_status: string; created_at: string };
+type AppPiece = { id: string; name: string; sku: string | null; barcode_value: string | null; amarsoft_status: string; created_at: string; images?: { storage_path: string; thumb_path: string | null; sort_order: number | null }[] };
 
 // قطع أُضيفت في التطبيق بباركود لا يطابق مخزون أمارسوفت: «بانتظار أمارسوفت» (لم تُسجّل هناك
 // بعد — تُطابَق تلقائياً عند تسجيلها) و«مباعة في أمارسوفت» وهي ما زالت معروضة في التطبيق.
@@ -207,7 +208,7 @@ function AppVsAmarsoft() {
       const [pending, sold] = await Promise.all([
         sb.from("products").select("id, name, sku, barcode_value, amarsoft_status, created_at").eq("amarsoft_status", "pending")
           .neq("status", "archived").order("created_at", { ascending: false }).limit(200),
-        sb.from("products").select("id, name, sku, barcode_value, amarsoft_status, created_at").eq("amarsoft_status", "sold")
+        sb.from("products").select("id, name, sku, barcode_value, amarsoft_status, created_at, images:product_images(storage_path, thumb_path, sort_order)").eq("amarsoft_status", "sold")
           .eq("status", "available").order("created_at", { ascending: false }).limit(200),
       ]);
       return { pending: (pending.data ?? []) as AppPiece[], sold: (sold.data ?? []) as AppPiece[] };
@@ -238,8 +239,12 @@ function AppVsAmarsoft() {
           </p>
           <div className="divide-y">
             {list.map((p) => (
-              <Link key={p.id} to={`/products/${p.id}`} className="flex justify-between gap-2 py-2 text-sm hover:bg-muted/30 rounded px-1">
-                <span className="truncate">{p.name}</span>
+              <Link key={p.id} to={`/products/${p.id}`} className="flex items-center justify-between gap-2 py-2 text-sm hover:bg-muted/30 rounded px-1">
+                <span className="flex min-w-0 items-center gap-2">
+                  {(() => { const im = [...(p.images ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))[0]; return im
+                    ? <img src={getThumbUrl(im) ?? undefined} alt="" loading="lazy" className="size-12 shrink-0 rounded-md border object-cover" /> : null; })()}
+                  <span className="truncate">{p.name}</span>
+                </span>
                 <span className="text-xs text-muted-foreground shrink-0" dir="ltr">{p.barcode_value} · {p.sku}</span>
               </Link>
             ))}

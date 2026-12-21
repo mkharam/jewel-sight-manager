@@ -1,5 +1,5 @@
 // «المخزون والجرد»: شن موجود في كل فرع (أمارسوفت)، والجرد بمسح الباركود، وجرد قطع التطبيق، وتقرير
-// التطبيق الشهري — 3 خانات: المخزون (وتحته تقرير التطبيق)، قطع مختفية، والجرد (وتحته جرد قطع التطبيق).
+// التطبيق الشهري — 3 خانات: المخزون (وتحته تقرير التطبيق)، قطع مختفية، والجرد (وتحته جرد قطع التطبيق والجرد بالصور).
 // /count القديم يفتح على خانته.
 import { lazy } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -12,6 +12,7 @@ const PosCount = lazy(() => import("@/pages/PosCount"));
 const StockTake = lazy(() => import("@/pages/StockTake"));
 const Reports = lazy(() => import("@/pages/Reports"));
 const MissingPieces = lazy(() => import("@/components/stock/MissingPieces"));
+const BranchPhotoInventory = lazy(() => import("@/components/stock/BranchPhotoInventory"));
 
 export default function StockHub() {
   const { roles } = useAuth();
@@ -34,7 +35,9 @@ export default function StockHub() {
     { key: "scan", label: "الجرد", render: () => <PosCount />,
       hint: "امسح ليبل كل قطعة في الفرع — يقارنها فوراً بمخزون أمارسوفت ويوريك الناقص والزايد.",
       sections: canApp ? [{ key: "appcount", label: "جرد قطع التطبيق", render: () => <StockTake />,
-        hint: "جرد القطع المسجّلة في التطبيق واحدة واحدة: موجودة ولا ناقصة." }] : undefined },
+        hint: "جرد القطع المسجّلة في التطبيق واحدة واحدة: موجودة ولا ناقصة." },
+        { key: "photos", label: "جرد بالصور", render: () => <BranchPhotoInventory />,
+          hint: "لكل فرع: القطع المصوّرة مقارنة بأمارسوفت، المشاكل بصورها وسببها، وحسابات أمارسوفت." }] : undefined },
   ];
   return <PageTabs tabs={tabs} />;
 }
