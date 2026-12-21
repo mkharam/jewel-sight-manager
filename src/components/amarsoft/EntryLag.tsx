@@ -33,7 +33,7 @@ const ST: Record<EntryInv["status"], { label: string; cls: string }> = {
   excused: { label: "معفية", cls: "bg-sky-500/15 text-sky-700 dark:text-sky-400" },
   no_log: { label: "مش معروف", cls: "bg-zinc-500/15 text-zinc-600 dark:text-zinc-400" },
 };
-const EXCUSE: Record<string, string> = { down: "المنظومة طاحت", nocode: "بضاعة بلا كود", other: "سبب ثاني" };
+const EXCUSE: Record<string, string> = { down: "المنظومة طاحت", nocode: "بضاعة بلا كود", nocode_auto: "القطعة تكوّدت بعد البيع", other: "سبب ثاني" };
 /** الأيام اللي السجل فيها واقف (آخر حاجة وصلت من الفرع قبل أكثر من يوم). */
 const logStale = (iso: string | null) => !iso || Date.now() - new Date(iso).getTime() > 26 * 3600_000;
 type Session = {
@@ -205,7 +205,8 @@ function BranchInvoices({ code, from, to, between, label }: {
   const why = (r: EntryInv) => {
     const batch = (r.run_size ?? 0) >= 3 ? ` — مع ${r.run_size! - 1} فواتير ثانية ورا بعض (غالباً من الورق)` : "";
     switch (r.status) {
-      case "on_time": if (r.excuse === "nocode") return "بضاعة بلا كود — وافقت عليها، تنحسب في وقتها";
+      case "on_time": if (r.excuse === "nocode_auto") return "القطعة تكوّدت بعد البيع (انباعت قبل الباركود) — تنحسب في وقتها وحدها";
+        if (r.excuse === "nocode") return "بضاعة بلا كود — وافقت عليها، تنحسب في وقتها";
         return r.from_arrival ? `وصلت يومها ${r.added_at ? tm(r.added_at) : ""} (من وقت وصولها — سجل أمارسوفت ما وصلش)` : `تسجّلت يومها ${r.added_at ? tm(r.added_at) : ""}`;
       case "same_day": return `تسجّلت يومها ${r.added_at ? tm(r.added_at) : ""} لكن ما انطبعتش${batch}`;
       case "late": return `تسجّلت بعد ${r.late_days} يوم (${formatTripoli(r.added_at)})${r.from_arrival ? " — من وقت وصولها" : batch}`;

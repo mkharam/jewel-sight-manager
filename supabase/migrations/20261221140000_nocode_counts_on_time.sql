@@ -1,4 +1,4 @@
--- «بضاعة بلا كود» تنحسب في وقتها (المالك: بضاعة العيد بلا باركود — اللي يدير الكودات يدور على الفروع، والفرع كتبها
+-- «بضاعة بلا كود» تنحسب في وقتها (المالك: بضاعة المورد بلعيد الوحيشي بلا باركود — اللي يدير الكودات يدور على الفروع، والفرع كتبها
 -- في الورق لين جت: ظلم ما تنحسبش). «المنظومة طاحت» وسبب ثاني يقعدوا برا الحسبة (لا ليهم ولا عليهم).
 create or replace function public._amarsoft_entry()
 returns table(branch_code text, trn_no text, trn_date date, added_at timestamptz, printed_at timestamptz, machine text,
