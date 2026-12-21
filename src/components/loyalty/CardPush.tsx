@@ -26,6 +26,7 @@ async function call(body: Record<string, unknown>) {
   return data;
 }
 
+const digits = (v: string) => v.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 0xf)).replace(/\D/g, "");
 const when = (s: string) => new Date(s).toLocaleString("en-GB", { timeZone: "Africa/Tripoli", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 export default function CardPush() {
@@ -44,7 +45,7 @@ export default function CardPush() {
     if (!test && !window.confirm(`تبعت الرسالة هذي لـ ${reach} بطاقة مركبة في تليفونات الزباين؟ ما تنرجعش.\n\n${msg}`)) return;
     setBusy(test ? "test" : "all");
     try {
-      const r = await call({ op: "send", message: msg, templates: sel, ...(test ? { phone } : {}) });
+      const r = await call({ op: "send", message: msg, templates: sel, ...(test ? { phone: digits(phone) } : {}) });
       const bad = (r.results as { ok: boolean; err: string | null; templateId: number }[]).filter((x) => !x.ok);
       if (bad.length) toast.error(bad.map((x) => `${name(x.templateId)}: ${x.err}`).join(" · "));
       else toast.success(test ? "انبعت لبطاقتك — شوف تليفونك" : "انبعت للبطاقات كلها");
@@ -80,7 +81,7 @@ export default function CardPush() {
         <p className="text-left text-[11px] text-muted-foreground">{msg.length}/500</p>
         <div className="flex flex-wrap items-center gap-2">
           <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="رقمك (عندك بطاقة مركبة)" className="h-9 w-44" />
-          <Button variant="outline" size="sm" disabled={!!busy || phone.replace(/\D/g, "").length < 9 || msg.trim().length < 5 || !sel.length} onClick={() => send(true)}>
+          <Button variant="outline" size="sm" disabled={!!busy || digits(phone).length < 9 || msg.trim().length < 5 || !sel.length} onClick={() => send(true)}>
             {busy === "test" ? <Loader2 className="size-4 animate-spin" /> : "جرّب على بطاقتي"}
           </Button>
           <Button size="sm" className="gap-1" disabled={!!busy || msg.trim().length < 5 || !reach} onClick={() => send(false)}>

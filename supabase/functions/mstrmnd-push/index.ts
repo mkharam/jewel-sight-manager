@@ -22,6 +22,10 @@ async function v2(path: string, init: RequestInit = {}) {
 // deno-lint-ignore no-explicit-any
 const v2err = (r: { status: number; body: any }) => String(r.body?.detail ?? r.body?.message ?? r.body?.title ?? r.status).slice(0, 200);
 
+// الأرقام العربية (٠-٩ و ۰-۹) ← إنجليزية، قبل ما نشيلو اللي مش أرقام.
+const digits = (v: unknown) => String(v ?? "").replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 0xf)).replace(/\D/g, "");
+const bad = (error: string, extra: Record<string, unknown> = {}) => { console.log("400", error, JSON.stringify(extra)); return json({ error, ...extra }, 400); };
+
 type Card = { phone9: string | null; id: string; tpl: number; status: string };
 
 Deno.serve(async (req) => {
@@ -55,17 +59,22 @@ Deno.serve(async (req) => {
       const list = await v2("/pushes?itemsPerPage=20&page=1");
       return json({ ok: true, templates, pushes: list.status === 200 ? list.body?.data ?? [] : [], pushes_error: list.status === 200 ? null : v2err(list) });
     }
-    if (b.op !== "send") return json({ error: "op?" }, 400);
+    if (b.op !== "send") return bad("op?");
 
     const message = String(b.message ?? "").trim();
-    if (message.length < 5 || message.length > 500) return json({ error: "الرسالة لازم من 5 لـ 500 حرف" }, 400);
+    if (message.length < 5 || message.length > 500) return bad(`الرسالة لازم من 5 لـ 500 حرف (توا ${message.length})`);
     const tpls = ((b.templates ?? []) as unknown[]).map(Number).filter((n) => cards.some((k) => k.tpl === n));
-    if (!tpls.length) return json({ error: "اختار قالب واحد على الأقل" }, 400);
+    if (!tpls.length) return bad("اختار قالب واحد على الأقل", { got: b.templates ?? null });
     const out: { templateId: number; ok: boolean; err: string | null; push: unknown; test?: boolean }[] = [];
     if (b.phone) {
-      const p9 = String(b.phone).replace(/\D/g, "").slice(-9);
-      const mine = cards.filter((k) => k.phone9 === p9 && k.status === "installed" && tpls.includes(k.tpl));
-      if (!mine.length) return json({ error: "الرقم هذا ما عندهش بطاقة مركبة في القوالب المختارة" }, 400);
+      const p9 = digits(b.phone).slice(-9);
+      const all = cards.filter((k) => k.phone9 === p9);
+      const mine = all.filter((k) => k.status === "installed" && tpls.includes(k.tpl));
+      if (!mine.length) {
+        return bad(all.length
+          ? `الرقم ${p9}: بطاقاته (${all.map((k) => `${k.tpl} ${k.status}`).join("، ")}) مش مركبة ولا مش في القوالب المختارة`
+          : `الرقم ${p9} ما عندهش بطاقة عندنا`, { tpls });
+      }
       for (const k of mine) {
         const r = await v2("/pushes", { method: "POST", body: JSON.stringify({ message, templateId: k.tpl, cardId: k.id }) });
         out.push({ templateId: k.tpl, test: true, ok: r.status < 300, err: r.status < 300 ? null : v2err(r), push: r.body?.data ?? null });
