@@ -141,7 +141,7 @@ function cardPhone(raw: string): { e164: string; phone9: string } | { error: str
 }
 
 type Candidate = { id: number; branch_code: string; kind: string; invoice_no: string; net_dirhams: number; sold_at: string; phone9: string };
-type Settings = { mode: "dry" | "live"; template_id: number; stamp_template_id: number | null; mirror_at: string | null; align_currency?: boolean; currency_target?: number | null; touch_templates?: number[] | null };
+type Settings = { mode: "dry" | "live"; template_id: number; stamp_template_id: number | null; mirror_at: string | null; align_currency?: boolean; currency_target?: number | null; touch_templates?: number[] | null; tpl_peek?: number[] | null };
 
 // ── المفتاح ──
 const apiKey = () => Deno.env.get("MSTRMND_API_KEY")?.trim() ?? "";
@@ -457,6 +457,17 @@ async function touchTemplates(ids: number[]) {
   return out;
 }
 
+// tpl_peek (طلب مرة وحدة، قراية بس): نقراو القالب كامل من لوحة MSTRMND باش نعرفو شن يطلّع العملة في بطاقة (مثلاً الهدايا).
+async function peekTemplates(ids: number[]) {
+  const { token } = await accessToken();
+  const out: Record<string, unknown> = {};
+  for (const id of ids) {
+    const t = await api(`/user_templates/${id}`, token);
+    out[id] = t.status === 200 ? t.body : `status ${t.status}`;
+  }
+  return out;
+}
+
 // card_fix (طلب مرة وحدة من الإدارة): رقم الزبون اتسجّل غلط على بطاقته (مثلاً تركي اتسجّل +218) → نصلّحوه على نفس البطاقة
 // بلا ما الزبون يمسح QR من جديد. نلقاو البطاقة برقمها التسلسلي، ونكتبو الرقم الجديد (write) بس لو الرقم القديم آخره expect9،
 // وبعدها ننسخوه للبرنامج وتنضاف شرياته القديمة. بلا write: نقراو بس ونسجّلو شن لقينا.
@@ -748,6 +759,10 @@ Deno.serve(async (req) => {
         if (s.touch_templates?.length) {
           const res = await touchTemplates(s.touch_templates).catch((e) => ({ error: String((e as Error).message) }));
           await db.from("mstrmnd_sync_settings").update({ touch_templates: null, touch_result: { at: new Date().toISOString(), ...res } }).eq("id", 1);
+        }
+        if (s.tpl_peek?.length) {
+          const res = await peekTemplates(s.tpl_peek).catch((e) => ({ error: String((e as Error).message) }));
+          await db.from("mstrmnd_sync_settings").update({ tpl_peek: null, tpl_peek_result: { at: new Date().toISOString(), ...res } }).eq("id", 1);
         }
         if (s.card_fix?.serial) {
           const res = await fixCard(s.card_fix).catch((e) => ({ error: String((e as Error).message) }));
