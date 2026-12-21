@@ -17,12 +17,12 @@ type Row = {
 };
 const OTHER: Record<string, string> = { stamp: "الأختام", gift: "الهدايا" };
 const otherText = (r: Row) => (r.other_cards ?? []).map((k) => OTHER[k] ?? k).join(" و");
-type CardFilter = "all" | "no" | "yes" | "notinstalled" | "mismatch" | "other";
+type CardFilter = "all" | "no" | "yes" | "notinstalled" | "mismatch" | "other" | "stamp" | "gift";
 const ORDER: Tier[] = ["gold", "silver", "bronze"];
 const n0 = (v: number) => Math.round(Number(v)).toLocaleString("en-US");
 
 export default function LoyaltyLevels() {
-  const [tier, setTier] = useState<Tier>("gold");
+  const [tier, setTier] = useState<Tier | "all">("gold");
   const [card, setCard] = useState<CardFilter>("no");
   const [branch, setBranch] = useState<string>("all");
   const [q, setQ] = useState("");
@@ -42,9 +42,16 @@ export default function LoyaltyLevels() {
       inst: xs.filter((r) => r.installed).length, mismatch: xs.filter((r) => r.has_card && r.card_level !== t).length,
       other: xs.filter((r) => (r.other_cards ?? []).length > 0).length };
   }), [rows]);
-  const list = useMemo(() => rows.filter((r) => r.deserved === tier)
+  // فوق: كم زبون عنده كل نوع بطاقة (كل المستويات) — الضغط يفتح القائمة.
+  const top = useMemo(() => ({
+    tier: rows.filter((r) => r.has_card).length,
+    stamp: rows.filter((r) => (r.other_cards ?? []).includes("stamp")).length,
+    gift: rows.filter((r) => (r.other_cards ?? []).includes("gift")).length,
+  }), [rows]);
+  const list = useMemo(() => rows.filter((r) => tier === "all" || r.deserved === tier)
     .filter((r) => card === "all" || (card === "no" && !r.has_card) || (card === "yes" && r.has_card)
-      || (card === "notinstalled" && r.has_card && !r.installed) || (card === "other" && (r.other_cards ?? []).length > 0) || (card === "mismatch" && r.has_card && r.card_level !== r.deserved))
+      || (card === "notinstalled" && r.has_card && !r.installed) || (card === "other" && (r.other_cards ?? []).length > 0)
+      || ((card === "stamp" || card === "gift") && (r.other_cards ?? []).includes(card)) || (card === "mismatch" && r.has_card && r.card_level !== r.deserved))
     .filter((r) => !q.trim() || r.full_name.includes(q.trim()) || r.phone9.includes(q.trim().replace(/\D/g, "").slice(-9)))
     .sort((a, b) => b.window_ld - a.window_ld), [rows, tier, card, q]);
   const branches = useMemo(() => [...new Set((data ?? []).map((r) => r.branch_code).filter(Boolean))].sort() as string[], [data]);
@@ -60,6 +67,17 @@ export default function LoyaltyLevels() {
       <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
         <Button size="sm" variant={branch === "all" ? "default" : "outline"} className="shrink-0" onClick={() => setBranch("all")}>كل الفروع</Button>
         {branches.map((b) => <Button key={b} size="sm" variant={branch === b ? "default" : "outline"} className="shrink-0" onClick={() => setBranch(b)}>{branchLabel(b)}</Button>)}
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        {([["yes", "بطاقة المستويات", top.tier], ["stamp", "بطاقة الأختام", top.stamp], ["gift", "بطاقة الهدايا", top.gift]] as const).map(([k, l, v]) => (
+          <button key={k} type="button" onClick={() => { setTier("all"); setCard(k); }}
+            className={`rounded-xl border-2 p-2 text-right bg-card ${tier === "all" && card === k ? "border-primary" : "border-transparent"}`}>
+            <p className="text-[11px] text-muted-foreground">{l}</p>
+            <p className="text-2xl font-black tabular-nums">{v}</p>
+            <p className="text-[10px] text-muted-foreground">زبون</p>
+          </button>
+        ))}
       </div>
 
       <div className="grid grid-cols-3 gap-2">
@@ -85,7 +103,7 @@ export default function LoyaltyLevels() {
       <Input placeholder="دوّر بالاسم ولا الرقم" value={q} onChange={(e) => setQ(e.target.value)} />
 
       <Card className="divide-y">
-        <p className="p-2 text-xs font-semibold text-muted-foreground">{TIERS[tier].label}: {list.length} زبون</p>
+        <p className="p-2 text-xs font-semibold text-muted-foreground">{tier === "all" ? "كل المستويات" : TIERS[tier].label}{card === "stamp" ? " · بطاقة الأختام" : card === "gift" ? " · بطاقة الهدايا" : ""}: {list.length} زبون</p>
         {!list.length && <p className="p-4 text-center text-sm text-muted-foreground">ما فيش.</p>}
         {list.slice(0, 200).map((r) => (
           <div key={r.phone9} className="flex items-start justify-between gap-2 p-2 text-sm">
