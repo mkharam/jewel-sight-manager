@@ -1,5 +1,6 @@
 // خانة «المستويات»: كل زبون ومستواه اللي يستاهله من مشترياته (آخر 12 شهر، حسب قواعد الولاء)،
 // وعنده بطاقة ولا لا، وبطاقته على نفس المستوى ولا لا. باش نعرفوا مين الذهبي اللي ما عندهش بطاقة ونكلموه.
+// وأصحاب بطاقة الأختام وبطاقة الهدايا يطلعوا زادة (other_cards)، حتى اللي ما عندهمش بطاقة المستويات.
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, MessageCircle } from "lucide-react";
@@ -12,8 +13,11 @@ import { TIERS, type Tier, waPhone } from "@/lib/loyalty";
 type Row = {
   phone9: string; full_name: string; branch_code: string | null; total_ld: number; window_ld: number; visits: number; last_at: string | null;
   deserved: Tier; has_card: boolean; card_level: Tier | null; installed: boolean; card_created: string | null;
+  other_cards: string[]; other_installed: boolean;
 };
-type CardFilter = "all" | "no" | "yes" | "notinstalled" | "mismatch";
+const OTHER: Record<string, string> = { stamp: "الأختام", gift: "الهدايا" };
+const otherText = (r: Row) => (r.other_cards ?? []).map((k) => OTHER[k] ?? k).join(" و");
+type CardFilter = "all" | "no" | "yes" | "notinstalled" | "mismatch" | "other";
 const ORDER: Tier[] = ["gold", "silver", "bronze"];
 const n0 = (v: number) => Math.round(Number(v)).toLocaleString("en-US");
 
@@ -35,11 +39,12 @@ export default function LoyaltyLevels() {
   const grid = useMemo(() => ORDER.map((t) => {
     const xs = rows.filter((r) => r.deserved === t);
     return { t, all: xs.length, yes: xs.filter((r) => r.has_card).length, no: xs.filter((r) => !r.has_card).length,
-      inst: xs.filter((r) => r.installed).length, mismatch: xs.filter((r) => r.has_card && r.card_level !== t).length };
+      inst: xs.filter((r) => r.installed).length, mismatch: xs.filter((r) => r.has_card && r.card_level !== t).length,
+      other: xs.filter((r) => (r.other_cards ?? []).length > 0).length };
   }), [rows]);
   const list = useMemo(() => rows.filter((r) => r.deserved === tier)
     .filter((r) => card === "all" || (card === "no" && !r.has_card) || (card === "yes" && r.has_card)
-      || (card === "notinstalled" && r.has_card && !r.installed) || (card === "mismatch" && r.has_card && r.card_level !== r.deserved))
+      || (card === "notinstalled" && r.has_card && !r.installed) || (card === "other" && (r.other_cards ?? []).length > 0) || (card === "mismatch" && r.has_card && r.card_level !== r.deserved))
     .filter((r) => !q.trim() || r.full_name.includes(q.trim()) || r.phone9.includes(q.trim().replace(/\D/g, "").slice(-9)))
     .sort((a, b) => b.window_ld - a.window_ld), [rows, tier, card, q]);
   const branches = useMemo(() => [...new Set((data ?? []).map((r) => r.branch_code).filter(Boolean))].sort() as string[], [data]);
@@ -50,7 +55,7 @@ export default function LoyaltyLevels() {
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        المستوى اللي يستاهله الزبون محسوب من مشترياته في أمارسوفت (آخر 12 شهر، برقم تلفونه) حسب قواعد الولاء. «عنده بطاقة» = عنده بطاقة مخرّم بنفس الرقم.
+        المستوى اللي يستاهله الزبون محسوب من مشترياته في أمارسوفت (آخر 12 شهر، برقم تلفونه) حسب قواعد الولاء. «عنده بطاقة» = عنده بطاقة المستويات بنفس الرقم. بطاقة الأختام والهدايا تطلع لحالها تحت اسمه.
       </p>
       <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
         <Button size="sm" variant={branch === "all" ? "default" : "outline"} className="shrink-0" onClick={() => setBranch("all")}>كل الفروع</Button>
@@ -66,13 +71,14 @@ export default function LoyaltyLevels() {
             <p className="text-[11px] text-emerald-700">عنده بطاقة {g.yes}</p>
             <p className="text-[11px] text-red-600">ما عندهش {g.no}</p>
             <p className="text-[11px] text-muted-foreground">مركّبها {g.inst}</p>
+            {g.other > 0 && <p className="text-[11px] text-sky-700">بطاقة أختام/هدايا {g.other}</p>}
             {g.mismatch > 0 && <p className="text-[11px] text-amber-700">بطاقته على مستوى ثاني {g.mismatch}</p>}
           </button>
         ))}
       </div>
 
       <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
-        {([["no", "ما عندهش بطاقة"], ["yes", "عنده بطاقة"], ["notinstalled", "عنده ومش مركّبها"], ["mismatch", "البطاقة على مستوى ثاني"], ["all", "الكل"]] as const).map(([k, l]) => (
+        {([["no", "ما عندهش بطاقة"], ["yes", "عنده بطاقة"], ["notinstalled", "عنده ومش مركّبها"], ["mismatch", "البطاقة على مستوى ثاني"], ["other", "بطاقة أختام/هدايا"], ["all", "الكل"]] as const).map(([k, l]) => (
           <Button key={k} size="sm" variant={card === k ? "default" : "outline"} className="shrink-0" onClick={() => setCard(k)}>{l}</Button>
         ))}
       </div>
@@ -97,6 +103,11 @@ export default function LoyaltyLevels() {
                       {!r.installed && <span className="text-muted-foreground"> · مش مركّبها في تلفونه</span>}
                     </>}
               </p>
+              {(r.other_cards ?? []).length > 0 && (
+                <p className="text-[11px] text-sky-700">
+                  عنده بطاقة {otherText(r)}{!r.other_installed && <span className="text-muted-foreground"> · مش مركّبها</span>}
+                </p>
+              )}
             </div>
             <div className="shrink-0 text-left">
               <p className="font-bold tabular-nums">{n0(r.window_ld)} د.ل</p>
