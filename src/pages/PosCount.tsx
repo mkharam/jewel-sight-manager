@@ -15,7 +15,18 @@ import { sb, formatGrams, formatTripoli, branchLabel } from "@/lib/amarsoft";
 import { isLead, useAuth } from "@/hooks/useAuth";
 
 type Count = { id: string; branch_code: string; started_at: string; closed_at: string | null; scans?: number };
-type Result = { tag: string; result: "found" | "missing" | "extra"; type_name: string | null; karat: string | null; grams: number | null; in_branch: string | null; sold_on: string | null; scanned_at: string | null };
+// Why a piece differs: Amarsoft's own errors (moved but not taken out, zero with no sale) are not lost goods.
+const countNote = (r: Result) => {
+  if (r.note === "also_in") return ` · في أمارسوفت في ${branchLabel(r.other_branch ?? "")} برضو (تنقلت؟)`;
+  if (r.result !== "extra") return "";
+  if (r.note === "zero_no_sale") return " · أمارسوفت يقول وزنها صفر بلا بيع (مرتجع للمورد؟)";
+  if (r.note === "sold") return ` · مباعة ${r.sold_on ?? ""}`;
+  if (r.note === "other_branch") return ` · في أمارسوفت في ${branchLabel(r.other_branch ?? "")}`;
+  return " · مش في أمارسوفت";
+};
+
+type Result = { tag: string; result: "found" | "missing" | "extra"; type_name: string | null; karat: string | null; grams: number | null; in_branch: string | null; sold_on: string | null; scanned_at: string | null;
+  note: "also_in" | "zero_no_sale" | "other_branch" | "sold" | "not_in_amarsoft" | null; other_branch: string | null };
 type Branch = { code: string; branch_id: string | null; name: string };
 
 export default function PosCount() {
@@ -220,7 +231,7 @@ export default function PosCount() {
             <span className="font-mono font-bold" dir="ltr">{r.tag}</span>
             <span className="text-muted-foreground truncate">
               {r.type_name ?? "—"} · {r.karat ?? "?"}K · {formatGrams(r.grams)}
-              {r.result === "extra" && (r.sold_on ? ` · مباعة ${r.sold_on}` : r.in_branch ? ` · فرع ${branchName(r.in_branch)}` : " · ليست في أمارسوفت")}
+              {countNote(r)}
             </span>
           </div>
         ))}
