@@ -26,7 +26,8 @@ const v2err = (r: { status: number; body: any }) => String(r.body?.detail ?? r.b
 const digits = (v: unknown) => String(v ?? "").replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 0xf)).replace(/\D/g, "");
 const bad = (error: string, extra: Record<string, unknown> = {}) => { console.log("400", error, JSON.stringify(extra)); return json({ error, ...extra }, 400); };
 
-type Card = { phone9: string | null; id: string; tpl: number; status: string };
+// v2 يعرف البطاقة بالتسلسلي (663547-898-807) مش بالرقم القديم card_id — بالرقم يرجّع «Card not found».
+type Card = { phone9: string | null; id: string; serial: string | null; tpl: number; status: string };
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -43,7 +44,7 @@ Deno.serve(async (req) => {
     const { data: cust } = await db.from("mstrmnd_customers").select("phone9, cards").limit(10000);
     // deno-lint-ignore no-explicit-any
     const cards: Card[] = ((cust ?? []) as { phone9: string | null; cards: any[] | null }[])
-      .flatMap((c) => (c.cards ?? []).map((k) => ({ phone9: c.phone9, id: String(k.card_id), tpl: Number(k.template_id), status: String(k.status) })));
+      .flatMap((c) => (c.cards ?? []).map((k) => ({ phone9: c.phone9, id: String(k.card_id), serial: k.serial ? String(k.serial) : null, tpl: Number(k.template_id), status: String(k.status) })));
 
     if (b.op === "list") {
       const ids = [...new Set(cards.map((k) => k.tpl))].filter((n) => n > 0).sort();
@@ -76,7 +77,8 @@ Deno.serve(async (req) => {
           : `الرقم ${p9} ما عندهش بطاقة عندنا`, { tpls });
       }
       for (const k of mine) {
-        const r = await v2("/pushes", { method: "POST", body: JSON.stringify({ message, templateId: k.tpl, cardId: k.id }) });
+        if (!k.serial) { out.push({ templateId: k.tpl, test: true, ok: false, err: "البطاقة ما عندهاش رقم تسلسلي عندنا (تحتاج مزامنة)", push: null }); continue; }
+        const r = await v2("/pushes", { method: "POST", body: JSON.stringify({ message, templateId: k.tpl, cardId: k.serial }) });
         out.push({ templateId: k.tpl, test: true, ok: r.status < 300, err: r.status < 300 ? null : v2err(r), push: r.body?.data ?? null });
       }
     } else {
