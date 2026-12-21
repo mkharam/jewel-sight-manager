@@ -18,8 +18,9 @@ type Count = { id: string; branch_code: string; started_at: string; closed_at: s
 // Why a piece differs: Amarsoft's own errors (moved but not taken out, zero with no sale) are not lost goods.
 const countNote = (r: Result) => {
   if (r.note === "also_in") return ` · في أمارسوفت في ${branchLabel(r.other_branch ?? "")} برضو (تنقلت؟)`;
+  if (r.note === "zero_no_sale")
+    return r.result === "extra" ? " · أمارسوفت يقول وزنها صفر بلا بيع" : " · رصيدها في أمارسوفت صفر لكن ما انباعتش";
   if (r.result !== "extra") return "";
-  if (r.note === "zero_no_sale") return " · أمارسوفت يقول وزنها صفر بلا بيع (مرتجع للمورد؟)";
   if (r.note === "sold") return ` · مباعة ${r.sold_on ?? ""}`;
   if (r.note === "other_branch") return ` · في أمارسوفت في ${branchLabel(r.other_branch ?? "")}`;
   return " · مش في أمارسوفت";
