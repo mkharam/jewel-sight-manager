@@ -141,7 +141,7 @@ function cardPhone(raw: string): { e164: string; phone9: string } | { error: str
 }
 
 type Candidate = { id: number; branch_code: string; kind: string; invoice_no: string; net_dirhams: number; sold_at: string; phone9: string };
-type Settings = { mode: "dry" | "live"; template_id: number; stamp_template_id: number | null; mirror_at: string | null; align_currency?: boolean; currency_target?: number | null; touch_templates?: number[] | null; tpl_peek?: number[] | null };
+type Settings = { mode: "dry" | "live"; template_id: number; stamp_template_id: number | null; mirror_at: string | null; align_currency?: boolean; currency_target?: number | null; touch_templates?: number[] | null; tpl_peek?: number[] | null; tpl_currency?: { id: number; currency: number } | null };
 
 // ── المفتاح ──
 const apiKey = () => Deno.env.get("MSTRMND_API_KEY")?.trim() ?? "";
@@ -468,6 +468,22 @@ async function peekTemplates(ids: number[]) {
   return out;
 }
 
+// tpl_currency (طلب مرة وحدة من الإدارة): عملة قالب واحد بس (مثلاً بطاقة الهدايا ترجع للدينار 146)، بالمفتاح.
+// نبدّلو localization.currencyId بس ونخلّو الباقي زي ما هو، وبعدها نقراو القالب نتأكدو.
+async function setTplCurrency(f: { id: number; currency: number }) {
+  const t = await v2(`/templates/${f.id}`);
+  const loc = t.body?.data?.localization;
+  if (t.status !== 200 || !loc) return { error: `read ${t.status}` };
+  const body = JSON.stringify({ localization: { ...loc, currencyId: Number(f.currency) } });
+  let r = await v2(`/templates/${f.id}`, { method: "PATCH", body, headers: { "Content-Type": "application/merge-patch+json" } });
+  if (r.status === 405 || r.status === 415) r = await v2(`/templates/${f.id}`, { method: "PUT", body });
+  const after = await v2(`/templates/${f.id}`);
+  return {
+    id: f.id, from: loc.currencyId, status: r.status, now: after.body?.data?.localization?.currencyId ?? null,
+    err: r.status >= 300 ? String(r.body?.detail ?? r.body?.title ?? r.body?.message ?? r.status).slice(0, 300) : null,
+  };
+}
+
 // card_fix (طلب مرة وحدة من الإدارة): رقم الزبون اتسجّل غلط على بطاقته (مثلاً تركي اتسجّل +218) → نصلّحوه على نفس البطاقة
 // بلا ما الزبون يمسح QR من جديد. نلقاو البطاقة برقمها التسلسلي، ونكتبو الرقم الجديد (write) بس لو الرقم القديم آخره expect9،
 // وبعدها ننسخوه للبرنامج وتنضاف شرياته القديمة. بلا write: نقراو بس ونسجّلو شن لقينا.
@@ -763,6 +779,10 @@ Deno.serve(async (req) => {
         if (s.tpl_peek?.length) {
           const res = await peekTemplates(s.tpl_peek).catch((e) => ({ error: String((e as Error).message) }));
           await db.from("mstrmnd_sync_settings").update({ tpl_peek: null, tpl_peek_result: { at: new Date().toISOString(), ...res } }).eq("id", 1);
+        }
+        if (s.tpl_currency?.id) {
+          const res = await setTplCurrency(s.tpl_currency).catch((e) => ({ error: String((e as Error).message) }));
+          await db.from("mstrmnd_sync_settings").update({ tpl_currency: null, tpl_currency_result: { at: new Date().toISOString(), ...res } }).eq("id", 1);
         }
         if (s.card_fix?.serial) {
           const res = await fixCard(s.card_fix).catch((e) => ({ error: String((e as Error).message) }));
