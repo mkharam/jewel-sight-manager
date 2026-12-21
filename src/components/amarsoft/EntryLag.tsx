@@ -23,6 +23,8 @@ type EntryInv = {
   invoice_no: string; invoice_date: string; invoice_time: string | null; salesman: string; added_at: string | null; late_days: number | null;
   run_size: number | null; status: "on_time" | "same_day" | "late" | "excused" | "no_log"; excuse: string | null;
   customer: string | null; grams: number | null; value_ld: number | null;
+  /** وقتها من وصولها لينا (سجل أمارسوفت ما وصلش) — يطابق السجل في «يومها ولا بعده». */
+  from_arrival: boolean;
 };
 const ST: Record<EntryInv["status"], { label: string; cls: string }> = {
   on_time: { label: "في وقتها", cls: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" },
@@ -83,8 +85,8 @@ export default function EntryLag() {
         </p>
         <p className="text-[12px] text-muted-foreground">
           <b className="text-sky-700 dark:text-sky-400">معفية</b> = المنظومة طاحت ولا بضاعة بلا كود، والإدارة وافقت — ما تنحسبش لا ليهم ولا عليهم.{" "}
-          <b>مش معروف</b> = الفاتورة وصلت، لكن سجل أمارسوفت متاعها (امتى انضافت) ما وصلش — غالباً المزامنة متاع السجل واقفة في الفرع،
-          مش ذنبهم. ما تنحسبش لا ليهم ولا عليهم، والنسبة من الفواتير المعروفة بس.
+          لو سجل أمارسوفت ما وصلش، ناخذوا وقت وصول الفاتورة لينا (توصل بعد ~9 دقايق من إدخالها — جرّبناها على 345 فاتورة وطابقت السجل كلها).
+          <b>مش معروف</b> = لا سجل ولا وقت وصول (قبل ديسمبر بس) — ما تنحسبش لا ليهم ولا عليهم، والنسبة من الفواتير المعروفة بس.
         </p>
         <p className="text-[12px]">
           📴 المنظومة طاحت في فرع؟ الأيام اللي توافق عليها ما تنحسبش في «في وقتها» لا ليهم ولا عليهم —{" "}
@@ -127,7 +129,7 @@ export default function EntryLag() {
                 </div>
                 {logStale(r.log_last) && (
                   <p className="rounded-md bg-amber-500/10 p-2 text-[12px] text-amber-800 dark:text-amber-300">
-                    ⚠️ سجل أمارسوفت ما وصلش من الفرع هذا من {formatTripoli(r.log_last)} — فواتيره من بعدها «مش معروف»: المزامنة واقفة، مش ذنبهم.
+                    ⚠️ سجل أمارسوفت ما وصلش من الفرع هذا من {formatTripoli(r.log_last)} (المزامنة الكاملة واقفة على السيرفر) — فواتيره تنحسب من وقت وصولها (مضبوطة)، لكن المخزون والزباين ما يتحدّثوش.
                   </p>
                 )}
                 {r.late + r.same_day_late > 0 && (
@@ -203,9 +205,9 @@ function BranchInvoices({ code, from, to, between, label }: {
   const why = (r: EntryInv) => {
     const batch = (r.run_size ?? 0) >= 3 ? ` — مع ${r.run_size! - 1} فواتير ثانية ورا بعض (غالباً من الورق)` : "";
     switch (r.status) {
-      case "on_time": return `تسجّلت يومها ${r.added_at ? tm(r.added_at) : ""}`;
+      case "on_time": return r.from_arrival ? `وصلت يومها ${r.added_at ? tm(r.added_at) : ""} (من وقت وصولها — سجل أمارسوفت ما وصلش)` : `تسجّلت يومها ${r.added_at ? tm(r.added_at) : ""}`;
       case "same_day": return `تسجّلت يومها ${r.added_at ? tm(r.added_at) : ""} لكن ما انطبعتش${batch}`;
-      case "late": return `تسجّلت بعد ${r.late_days} يوم (${formatTripoli(r.added_at)})${batch}`;
+      case "late": return `تسجّلت بعد ${r.late_days} يوم (${formatTripoli(r.added_at)})${r.from_arrival ? " — من وقت وصولها" : batch}`;
       case "excused": return `${EXCUSE[r.excuse ?? "down"] ?? "معفية"} — وافقت عليها، ما تنحسبش`;
       default: return "سجل أمارسوفت ما وصلش — ما نعرفوش امتى تسجّلت، ما تنحسبش";
     }
