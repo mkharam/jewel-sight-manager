@@ -93,6 +93,10 @@ Test: a dry sale paused after piece 1 and resumed → piece 2 only, total right,
 Account: any account of that branch can run it (feed/result check `phone_sale_can_type`: admin/supervisor or the
 account's own branch). Use the branch's manager or shared account on shop PCs, not the admin.
 Started from a Claude session, the typer closes when that session restarts: start it from the shortcut.
+**Never install or update it from a Claude desktop session's own shell:** new folders in `%LOCALAPPDATA%` made there go
+to the Claude app's private copy (`Packages\Claude_*\LocalCache\Local`), which Windows can't see. That is why it never
+came back after the reboots of 21 and 22 Dec 2026 (the Startup shortcut pointed at a file that wasn't there). Run
+`install.cmd` from Explorer, or copy the files from a normal terminal. Only one copy runs at a time (mutex).
 
 ## Status (2026-12-08)
 

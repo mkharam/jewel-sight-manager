@@ -11,6 +11,13 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 # Its own taskbar button (not grouped under PowerShell's icon), before any window: minimized, it's easy to find.
 if (-not ('AT.App' -as [type])) { Add-Type -Namespace AT -Name App -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);' }
 try { [void][AT.App]::SetCurrentProcessExplicitAppUserModelID('Makhrram.AmarsoftTyper') } catch {}
+# One copy only: it opens with Windows and from the desktop icon, and two copies would type the same sale twice.
+$isFirst = $false
+$script:onlyOne = New-Object Threading.Mutex($true, 'Local\Makhrram.AmarsoftTyper', [ref]$isFirst)
+if (-not $isFirst) {
+  [void][Windows.Forms.MessageBox]::Show('كاتب الفواتير مفتوح من قبل — تلقاه في شريط المهام (دائرة ذهبية فيها «ف»).', 'كاتب الفواتير', 'OK', 'Information', 'Button1', 'RightAlign, RtlReading')
+  exit
+}
 . (Join-Path $PSScriptRoot 'auth.ps1')
 . (Join-Path $PSScriptRoot 'amarsoft.ps1')
 $ErrorActionPreference = 'Continue'
