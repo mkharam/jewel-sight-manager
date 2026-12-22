@@ -30,6 +30,8 @@ import {
   type AmarsoftAccount, type PayRow, type PhoneItem, type PhonePayment, type PhoneSaleRow, type StockTag, type TagRead,
 } from "@/lib/phoneSale";
 import { discountNow, type TierKey, type TierSettings } from "@/lib/loyaltyDiscount";
+import { promoPctAt, usePromos } from "@/lib/loyaltyPromo";
+import PromoBanner from "@/components/loyalty/PromoBanner";
 import { TIERS } from "@/lib/loyalty";
 import { issueLoyaltyCard } from "@/lib/loyaltyIssue";
 import { QRCodeSVG } from "qrcode.react";
@@ -315,7 +317,11 @@ function NewSale({ code }: { code: string }) {
   const total = prices.every((x) => x != null && x > 0) ? prices.reduce<number>((a, x) => a + (x as number), 0) : null;
   const paidNum = payment === "credit" ? num(paid) : null;
   const disc = person?.has_card && loyalty.settings ? discountNow(person, total ?? 0, loyalty.settings) : null;
-  const cardPct = disc?.pct ?? (person?.has_card ? Number(person.card_pct ?? 0) : 0);
+  const basePct = disc?.pct ?? (person?.has_card ? Number(person.card_pct ?? 0) : 0);
+  // عرض الولاء الشغال توا (loyalty_promos) يتزاد على خصم البطاقة.
+  usePromos();
+  const promoPct = basePct > 0 ? promoPctAt() : 0;
+  const cardPct = basePct + promoPct;
   // خصم الولاء اختياري: البياع يختار يزيده ولا لا (مرات يساعد الزبون في السعر بدل الخصم).
   const [useDisc, setUseDisc] = useState(true);
   const pct = useDisc ? cardPct : 0;
@@ -460,10 +466,11 @@ function NewSale({ code }: { code: string }) {
       )}
       {phone9 && <LoyaltyStrip loading={loyalty.loading} person={person} pct={pct} why={disc?.why ?? null} tier={disc?.tier ?? null} money={money} phone9={phone9} name={custName} code={code}
         onIssued={(url) => { setIssued({ phone9: phone9!, url }); void qc.invalidateQueries({ queryKey: ["phone-sale-loyalty", phone9] }); }} />}
+      {phone9 && cardPct > 0 && promoPct > 0 && <PromoBanner />}
       {phone9 && cardPct > 0 && (
         <label className="flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm" data-testid="use-discount">
           <input type="checkbox" className="size-5" checked={useDisc} onChange={(e) => setUseDisc(e.target.checked)} />
-          <span className="flex-1">زيد خصم الولاء {cardPct}% على الفاتورة</span>
+          <span className="flex-1">زيد خصم الولاء {cardPct}% على الفاتورة{promoPct > 0 && <span className="block text-xs text-muted-foreground">البطاقة {basePct}% + عرض {promoPct}%</span>}</span>
           {!useDisc && <span className="text-xs text-muted-foreground">بلا خصم (ساعدته في السعر)</span>}
         </label>
       )}

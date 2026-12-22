@@ -19,6 +19,8 @@ import { sb } from "@/lib/amarsoft";
 import { normalizeDecimalInput } from "@/lib/constants";
 import { daysSince, sinceText, tripoliDate } from "@/lib/customers";
 import { discountNow, tierAt } from "@/lib/loyaltyDiscount";
+import { promoPctAt, usePromos } from "@/lib/loyaltyPromo";
+import PromoBanner from "@/components/loyalty/PromoBanner";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { STAMP_REWARD, SYNC_REASON_AR, TIERS, Tier, tierOfLevel } from "@/lib/loyalty";
 import MissingCustomerAlert from "@/components/loyalty/MissingCustomerAlert";
@@ -81,6 +83,17 @@ const joinText = (tier: Tier | null, pct: number | null) =>
 const levels = (s: Settings) => ({ silver: s.silver_points * s.ld_per_point, gold: s.gold_points * s.ld_per_point });
 
 // شن لازم يصير في الفاتورة: الخصم المستحق مقابل المسجّل في أمارسوفت، ولا ليش ما فيهاش خصم.
+/** خصم الفاتورة: خصم البطاقة + عرض الولاء اللي كان شغال وقت الفاتورة (لو عنده بطاقة بخصم). */
+function pctOf(i: Inv): number {
+  const base = Number(i.pct_due ?? 0);
+  return base ? base + promoPctAt(i.sold_at) : 0;
+}
+/** «5%» ولا «5% (البطاقة 3% + العرض 2%)». */
+function pctText(i: Inv): string {
+  const base = Number(i.pct_due ?? 0), extra = base ? promoPctAt(i.sold_at) : 0;
+  return extra ? `${base + extra}% (البطاقة ${base}% + العرض ${extra}%)` : `${base}%`;
+}
+
 function advice(i: Inv): { tone: Tone; title: string; text?: string; short: string } {
   const given = Number(i.discount_ld), net = Number(i.net_ld);
   if (i.is_deleted) return { tone: "muted", short: "انحذفت", title: "الفاتورة انحذفت من أمارسوفت", text: "لو كانت على بطاقته، تنقص وحدها." };
@@ -89,12 +102,12 @@ function advice(i: Inv): { tone: Tone; title: string; text?: string; short: stri
     ? { tone: "warn", short: "بلا رقم زبون", title: "الفاتورة بلا رقم موبايل الزبون", text: "عدّل الفاتورة في أمارسوفت وزيد رقمه، وإلا ما تنحسبلهش على بطاقته." }
     : { tone: "bad", short: "بلا اسم ولا رقم", title: "الفاتورة بلا اسم الزبون ولا رقمه", text: "عدّل الفاتورة في أمارسوفت واختار الزبون (ولا سجّله باسمه ورقم موبايله)." };
   if (!i.has_card) return { tone: "info", short: "بلا بطاقة", title: "ما عندهش بطاقة ولاء", text: joinText(i.tier_if_joined, i.pct_if_joined) };
-  const pct = Number(i.pct_due ?? 0);
+  const pct = pctOf(i);
   if (pct === 0) return { tone: "muted", short: "ركّب بعدها", title: "ركّب البطاقة بعد الفاتورة هذي", text: "الشرية تنحسبله على البطاقة، والخصم من الشرية الجاية." };
   const due = ((net + given) * pct) / 100;
-  if (given >= due * 0.9) return { tone: "ok", short: "الخصم مسجّل", title: `الخصم مسجّل: ${n0(given)} د.ل`, text: `${pct}% من ${n0(net + given)} د.ل` };
+  if (given >= due * 0.9) return { tone: "ok", short: "الخصم مسجّل", title: `الخصم مسجّل: ${n0(given)} د.ل`, text: `${pctText(i)} من ${n0(net + given)} د.ل` };
   if (given > 0) return { tone: "bad", short: `باقي ${n0(due - given)}`, title: `لازم يكون الخصم ${n0(due)} د.ل`, text: `المسجّل ${n0(given)} بس، باقي ${n0(due - given)} د.ل.` };
-  return { tone: "bad", short: `لازم خصم ${n0(due)}`, title: `لازم تخصم ${n0(due)} د.ل`, text: `${pct}% من ${n0(net)} د.ل. الخصم مش مسجّل في أمارسوفت: عدّل الفاتورة وحطه في خانة الخصم.` };
+  return { tone: "bad", short: `لازم خصم ${n0(due)}`, title: `لازم تخصم ${n0(due)} د.ل`, text: `${pctText(i)} من ${n0(net)} د.ل. الخصم مش مسجّل في أمارسوفت: عدّل الفاتورة وحطه في خانة الخصم.` };
 }
 
 type Reason = { invoice_id: number; rate_ld: number | null; usual_ld: number | null; below_pct: number | null };
@@ -110,7 +123,7 @@ function reasonTxt(r: Reason, pct: number): string | null {
 /** قداش لازم يتزاد خصم على الفاتورة (0 = ما تحتاجش): عنده بطاقة بخصم والمسجّل أقل من المستحق. */
 function discountDue(i: Inv): number {
   if (i.is_deleted || i.kind !== "sale" || !i.phone9 || !i.has_card) return 0;
-  const pct = Number(i.pct_due ?? 0), given = Number(i.discount_ld), net = Number(i.net_ld);
+  const pct = pctOf(i), given = Number(i.discount_ld), net = Number(i.net_ld);
   if (!pct) return 0;
   const due = ((net + given) * pct) / 100;
   return given >= due * 0.9 ? 0 : due - given;
@@ -187,6 +200,7 @@ function BranchPicker({ branches, branch, onPick }: { branches?: Branch[]; branc
  */
 export default function LoyaltyCheck() {
   const { branches, branch, branchName, setPickedBranch, invoices } = useCounter();
+  usePromos();
   const { data: s } = useQuery({
     queryKey: ["loyalty-settings"],
     queryFn: async () => {
@@ -218,6 +232,7 @@ export default function LoyaltyCheck() {
         <BranchPicker branches={branches} branch={branch} onPick={(c) => { setPickedBranch(c); setPickedId(null); }} />
       </div>
 
+      <PromoBanner />
       <RulesStrip s={s} />
 
       <div className="space-y-3">
@@ -256,6 +271,7 @@ export default function LoyaltyCheck() {
 /** «فواتير الفرع»: فواتير اليوم المباشرة وأرقامها — للموظفين بس (مش قدام الزبون). الضغط على فاتورة يفتحها في اللوحة. */
 export function LoyaltyBranchInvoices() {
   const { branches, branch, branchName, setPickedBranch, invoices, isLoading } = useCounter();
+  usePromos(); // العرض يدخل في «تحتاج خصم» — نعاودو الحسبة أول ما يوصل.
   const navigate = useNavigate();
   const toBoard = (i: Inv) => navigate(`/loyalty?tab=discount&inv=${i.invoice_id}${branch !== "all" ? `&b=${branch}` : ""}`);
   // الضغط على فاتورة يفتح كل فواتير الزبون هذا (نفس الرقم) فوق — باش يبان أنهي وحدة تحتاج خصم.
@@ -279,7 +295,7 @@ export function LoyaltyBranchInvoices() {
       return new Map(((data ?? []) as Reason[]).map((r) => [r.invoice_id, r]));
     },
   });
-  const why = (i: Inv) => { const r = isAdmin ? reasons.data?.get(i.invoice_id) : undefined; return r ? reasonTxt(r, Number(i.pct_due ?? 0)) : null; };
+  const why = (i: Inv) => { const r = isAdmin ? reasons.data?.get(i.invoice_id) : undefined; return r ? reasonTxt(r, pctOf(i)) : null; };
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -291,6 +307,7 @@ export function LoyaltyBranchInvoices() {
         </div>
         <BranchPicker branches={branches} branch={branch} onPick={setPickedBranch} />
       </div>
+      <PromoBanner />
       {missing.length > 0 && (
         <p className="rounded-lg border border-destructive/50 bg-destructive/5 px-3 py-2 text-sm font-bold text-destructive" data-testid="discount-alert">
           ⚠️ {missing.length === 1 ? "فاتورة تحتاج خصم الولاء" : `${missing.length} فواتير تحتاج خصم الولاء`} — معلّمة بالأحمر في القائمة، عدّلها في أمارسوفت
@@ -534,7 +551,9 @@ function CustomerCards({ p, buying }: { p: Person; buying?: boolean }) {
 }
 
 function DiscountBox({ d, cardPct, value }: { d: ReturnType<typeof discountNow>; cardPct: number; value: number }) {
-  const pct = d.pct;
+  usePromos();
+  const extra = d.pct ? promoPctAt() : 0;
+  const pct = d.pct + extra;
   const off = (value * pct) / 100;
   const tierName = d.tier ? TIERS[d.tier].label : "";
   return (
@@ -543,9 +562,12 @@ function DiscountBox({ d, cardPct, value }: { d: ReturnType<typeof discountNow>;
         <p className="mb-2 flex items-start gap-1.5 rounded-lg bg-background/50 p-2 text-sm font-bold">
           <Sparkles className="mt-0.5 size-4 shrink-0" />
           {d.why === "this"
-            ? `الشرية هذي توصّله ${tierName}: الخصم ${pct}% على الفاتورة هذي من توا (مش ${cardPct}%).`
-            : `شرياته القديمة توصّله ${tierName}: الخصم ${pct}% من توا (مش ${cardPct}%) — البطاقة تتحدّث وحدها بعد شوية.`}
+            ? `الشرية هذي توصّله ${tierName}: الخصم ${d.pct}% على الفاتورة هذي من توا (مش ${cardPct}%).`
+            : `شرياته القديمة توصّله ${tierName}: الخصم ${d.pct}% من توا (مش ${cardPct}%) — البطاقة تتحدّث وحدها بعد شوية.`}
         </p>
+      )}
+      {extra > 0 && (
+        <p className="mb-2 rounded-lg bg-background/50 p-2 text-sm font-bold">🎉 خصم البطاقة {d.pct}% + عرض {extra}% = {pct}% على الفاتورة هذي.</p>
       )}
       {value > 0 ? (
         <>
