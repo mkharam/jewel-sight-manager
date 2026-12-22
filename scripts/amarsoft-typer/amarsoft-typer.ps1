@@ -1,7 +1,7 @@
 ﻿# amarsoft-typer.ps1 — «كاتب الفواتير»: يجيب بيعات التلفون ويكتبها في أمارسوفت (Remote Desktop) زي الموظف.
 # الوضع (config.json → mode):
 #   review = يكتب الفاتورة لما تضغط الزر، ويتأكد منها خانة خانة، ويخليها مفتوحة: الموظف يراجع ويحفظ ويطبع.
-#   autotype = نفس review، لكن يبدا وحده أول ما توصل بيعة والكمبيوتر ما حد لمسه 45 ثانية.
+#   autotype = نفس review، لكن يبدا وحده أول ما توصل بيعة من التلفون (يشيّك كل 5 ثواني).
 #   auto   = نفس الشي، وكان كل خانة مطابقة يحفظها وحده. لو أي فرق: يوقف، يخلي الفاتورة للموظف، ويبلّغ التطبيق.
 # الطباعة (print، مفتوحة إلا لو false): أول ما الفاتورة اللي كتبها تنحفظ، يضغط F8 مرة وحدة، وما يجاوبش على أي نافذة.
 # ما يكتبش في ملفات أمارسوفت أبداً — الشاشة بس. ما يفتحش Remote Desktop: يخدم على النافذة المفتوحة.
@@ -20,6 +20,7 @@ if (-not $isFirst) {
 }
 . (Join-Path $PSScriptRoot 'auth.ps1')
 . (Join-Path $PSScriptRoot 'amarsoft.ps1')
+. (Join-Path $PSScriptRoot 'update.ps1')
 $ErrorActionPreference = 'Continue'
 
 if (-not ('ATIdle' -as [type])) {
@@ -68,11 +69,12 @@ $script:resume = $null
 if (Test-Path $script:ResumeFile) { try { $script:resume = Get-Content $script:ResumeFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $script:resume = $null } }
 $script:paused = [bool]$script:resume
 $script:feed = $null
+$script:listSig = $null
 $script:lastInputBefore = 0
 
 # ---------------- window ----------------
 $form = New-Object Windows.Forms.Form
-$form.Text = 'كاتب الفواتير'
+$form.Text = "كاتب الفواتير $(Get-ATVersion $PSScriptRoot)".Trim()   # the version, to see at a glance which PC has what
 $form.RightToLeft = 'Yes'; $form.RightToLeftLayout = $true
 # Minimize button + taskbar (owner, 13 Dec). Left minimized, it stays minimized after a sale that went fine
 # (saved and printed); it opens by itself only when someone is needed (stopped, print failed, invoice to review).
@@ -116,7 +118,7 @@ $form.Controls.Add($bar)
 $list.BringToFront()   # the Fill control must dock last, or the status line covers the list's header and first row
 
 function Set-Status([string]$t, [string]$color = 'Black') { $status.Text = $t; $status.ForeColor = [Drawing.Color]::FromName($color); [Windows.Forms.Application]::DoEvents() }
-# status: line 1 = the summary (every 20 s), then the last thing that happened (stays until the next sale / «كمّل»)
+# status: line 1 = the summary (every 5 s), then the last thing that happened (stays until the next sale / «كمّل»)
 $script:summary = ''; $script:note = $null
 function Render-Status { if ($script:note) { Set-Status "$($script:summary)`n$($script:note.t)" $script:note.c } else { Set-Status $script:summary } }
 function Show-Note([string]$t, [string]$color = 'Black') { $script:note = if ($t) { @{ t = $t; c = $color } } else { $null }; Render-Status }
@@ -170,7 +172,9 @@ function Refresh-Feed {
   if ($script:busy) { return }
   try {
     $script:feed = Get-ATFeed
-    $list.Items.Clear()
+    # redraw only when something changed: every 5 s it would flicker and lose the selected sale
+    $sig = ConvertTo-Json @($script:feed.sales) -Compress -Depth 6
+    if ($sig -ne $script:listSig) { $script:listSig = $sig; $list.Items.Clear()
     foreach ($s in @($script:feed.sales)) {
       $it = New-Object Windows.Forms.ListViewItem(($s.at -split ' ')[-1])
       [void]$it.SubItems.Add([string]$(if ($s.sman_name) { $s.sman_name } else { $s.seller }))
@@ -181,7 +185,7 @@ function Refresh-Feed {
       if ($s.typer_state -eq 'needs_employee') { $it.BackColor = [Drawing.Color]::LightYellow }
       elseif ($s.typed_at) { $it.BackColor = [Drawing.Color]::LightBlue }
       [void]$list.Items.Add($it)
-    }
+    } }
     $n = @($script:feed.sales).Count
     if (-not $script:busy) {
       $m = if ($mode -ne 'review' -and $script:paused) { 'موقوف' }
@@ -192,7 +196,7 @@ function Refresh-Feed {
     }
   } catch {
     $msg = $_.Exception.Message
-    if ($msg -like 'NOT_PAIRED*') { $script:feed = $null; $list.Items.Clear(); Start-Pairing }
+    if ($msg -like 'NOT_PAIRED*') { $script:feed = $null; $script:listSig = $null; $list.Items.Clear(); Start-Pairing }
     else { Set-Status "ما قدرتش نجيب البيعات: $msg" 'DarkRed' }
   }
 }
@@ -242,7 +246,7 @@ function Select-Sman($sale) {
 # Returns $true when it went all the way.
 function Type-Sale($sale, [bool]$save, $resume = $null) {
   if (-not $sale.sman) {
-    # busy while asking: the 20 s timer keeps ticking under an open dialog and must not ask again
+    # busy while asking: the 5 s timer keeps ticking under an open dialog and must not ask again
     if ($script:busy) { return $false }
     $script:busy = $true
     try { $code = Select-Sman $sale } finally { $script:busy = $false }
@@ -404,20 +408,27 @@ $list.Add_DoubleClick({
 
 # ---------------- automatic modes ----------------
 # autotype = types by itself, the employee checks, saves and prints. auto = types and saves by itself.
-# Starts a sale only when: not paused, nothing running, the PC untouched for 45 s (nobody is working in Amarsoft),
+# Starts a sale as soon as it arrives, even if someone is touching the PC (owner, 15 Dec), when: not paused, nothing running,
 # the sale wasn't already typed or stopped once (those wait for the employee), and Amarsoft has no invoice with
 # something typed in it open (someone is working, or the last one still waits to be saved): then it just waits.
-$tick = New-Object Windows.Forms.Timer; $tick.Interval = 20000
+# Every look brings Remote Desktop to the front, so after such a «wait» it looks again only when the PC has been untouched
+# for 10 s, and at most every 20 s: the employee can finish the open invoice in peace. Same for a NEW invoice still
+# empty (it would be cancelled): someone touching the PC may be about to fill it.
+$script:heldAt = $null
+$tick = New-Object Windows.Forms.Timer; $tick.Interval = 5000
 $tick.Add_Tick({
   Refresh-Feed
   if ($mode -eq 'review' -or $script:paused -or $script:busy -or $script:printWait -or -not $script:feed) { return }
-  # (owner 2026-12-15: start even if the mouse moved: no idle wait)
   $next = @($script:feed.sales) | Where-Object { -not $_.typer_state -and -not $_.typed_at -and $script:skip -notcontains $_.id } | Select-Object -First 1
-  if (-not $next) { return }
+  if (-not $next) { $script:heldAt = $null; Check-Update; return }
+  $touched = [ATIdle]::IdleMs() -lt 10000   # before looking: bringing Remote Desktop forward may count as a touch
+  if ($script:heldAt -and ($touched -or ((Get-Date) - $script:heldAt).TotalSeconds -lt 20)) { return }
   $script:busy = $true
   try { $open = AM-OpenInvoice } catch { $open = 'error' } finally { $script:busy = $false }
-  if ($open -eq 'busy') { Show-Note 'بيعة تستنى: فيه فاتورة مفتوحة في أمارسوفت — احفظها، وبعدها نكتب الجاية' 'DarkBlue'; return }
-  if ($open -eq 'error') { Show-Note 'بيعة تستنى: افتح «مبيعات المفرق» في أمارسوفت' 'DarkRed'; return }
+  if ($open -eq 'empty' -and $touched) { $open = 'busy' }
+  if ($open -eq 'busy') { $script:heldAt = Get-Date; Show-Note 'بيعة تستنى: فيه فاتورة مفتوحة في أمارسوفت — احفظها، وبعدها نكتب الجاية' 'DarkBlue'; return }
+  if ($open -eq 'error') { $script:heldAt = Get-Date; Show-Note 'بيعة تستنى: افتح «مبيعات المفرق» في أمارسوفت' 'DarkRed'; return }
+  $script:heldAt = $null
   [void](Type-Sale $next ($mode -eq 'auto'))
 })
 # Printing: after the typer left an invoice for the employee, watch (every 3 s, looking only) until it's saved, then
@@ -449,6 +460,30 @@ $printTick.Add_Tick({
     Show-Note ("⚠️ " + $(if ($pm -like 'AMFAIL|*') { ($pm -split '\|', 3)[2] } else { "الفاتورة $($w.no): ما قدرتش نطبع — اطبعها بيدك (F8)" })) 'DarkRed'
   } finally { $script:busy = $false }
 })
+# ---------------- updates from main (update.ps1) ----------------
+# Only the installed copy, and only between sales: nothing running, waiting, paused or half typed.
+$script:nextUpdate = Get-Date
+$script:updateError = ''
+function Check-Update {
+  if ($script:busy -or $script:paused -or $script:printWait -or $script:resume -or (Get-Date) -lt $script:nextUpdate) { return }
+  if (-not $script:feed -or @($script:feed.sales | Where-Object { -not $_.typer_state -and -not $_.typed_at }).Count) { return }
+  if ($PSScriptRoot -ne $script:AT_Dir) { return }
+  $script:nextUpdate = (Get-Date).AddMinutes(30)
+  $script:busy = $true
+  try {
+    $v = Update-ATFiles $PSScriptRoot
+    $script:updateError = ''
+    if (-not $v) { return }
+    AM-Log "updated to $v, restarting"
+    $tick.Stop(); $script:onlyOne.Dispose()   # let the new copy in
+    $ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    (New-Object -ComObject Shell.Application).ShellExecute($ps, "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'amarsoft-typer.ps1')`"", $PSScriptRoot)
+    $form.Close()
+  } catch {
+    $m = $_.Exception.Message
+    if ($m -ne $script:updateError) { $script:updateError = $m; AM-Log "update check: $m" }   # once, not every 30 min
+  } finally { $script:busy = $false }
+}
 $form.Add_Shown({
   Refresh-Feed
   if ($script:resume) { $s = Resume-Target; Show-Note "⏸ موقوف عند $(Where-Text $script:resume $s) — «كمّل» يكمّل من هنا" 'DarkBlue' }

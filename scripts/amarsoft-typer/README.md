@@ -13,11 +13,19 @@ makes both shortcuts and starts the typer. No sign-in: the typer shows a 4-digit
 1920×1080 screen and Remote Desktop to Amarsoft full screen on «مبيعات المفرق». Sellers' sales carry their Amarsoft
 code only when `amarsoft_salesmen.profile_id` links their app account (else the PC asks «مين البياع؟»).
 
+## Updates (every branch, by itself)
+
+After any change here: run `release.ps1` (writes `version.txt`, `amarsoft-typer-install.zip`, `release.json`), commit all, and
+put it on `main`. Every PC looks there at start-up and every 30 min between sales, checks the zip's sha256 and that the scripts
+parse, keeps the old files in `backup-update\`, replaces them and restarts (`update.ps1`). Without a new release nothing reaches
+the shops. The window title and `typer.log` show the version. A PC's `config.json` is not changed by an update, and a PC
+installed before 2026-12-22 has no updater: install it once more with the new zip (its approval stays).
+
 ## Files
 
 | file | what |
 |---|---|
-| `amarsoft-typer.ps1` | the small always-on-top window: pending sales every 20 s; in the automatic modes only «وقّف/كمّل» («اكتب في أمارسوفت», «رجّعها» in review mode) |
+| `amarsoft-typer.ps1` | the small always-on-top window: pending sales every 5 s; in the automatic modes only «وقّف/كمّل» («اكتب في أمارسوفت», «رجّعها» in review mode) |
 | `amarsoft.ps1` | drives Amarsoft: `AM-TypeSale $sale 'dry' \| 'type' \| 'save'`, `AM-Discard` |
 | `screen.ps1` | screen helpers: OCR (Windows.Media.Ocr, en-US), mouse/keys with safety guards, Arabic clipboard |
 | `auth.ps1` | no account: the PC pairs with a 4-digit code the owner approves in the app (`typer_pair_request/poll`, `typer_device_decide`); its device key (sha256 only in the DB, branch-bound) is kept in `device.dat` (DPAPI, this Windows user) and sent as `x-typer-token` |
@@ -30,12 +38,13 @@ code only when `amarsoft_salesmen.profile_id` links their app account (else the 
 
 - `review` (start here): types the whole invoice, reads every field back, leaves it open. The employee checks,
   saves and prints. The sale shows «⌨️ انكتبت في أمارسوفت — تستنى الحفظ».
-- `autotype` (حي الأندلس since 2026-12-10): like `review`, but starts by itself when a sale arrives and the PC has been
-  untouched for 45 s. If Amarsoft has an invoice with something typed in it open (the last one not saved yet), it
-  waits. A sale recorded from a non-salesman account (admin) asks «مين البياع؟» on the PC.
+- `autotype` (حي الأندلس since 2026-12-10): like `review`, but starts by itself as soon as a sale arrives (looks every 5 s;
+  no «PC untouched» wait since 2026-12-15, owner's choice). If Amarsoft has an invoice open with something
+  typed in it, or a new empty one while someone is touching the PC, it waits, and looks again after 10 s untouched.
+  A sale recorded from a non-salesman account (admin) asks «مين البياع؟» on the PC.
 - `auto`: same, then presses «حفظ» only if every field matches; waits for Amarsoft to return to browse mode.
-  Any window after saving (alert, print, question) = stop, leave it to the employee. Only starts a sale when the PC
-  has been untouched for 45 s and Amarsoft is not in the middle of an invoice. Results go back to the app
+  Any window after saving (alert, print, question) = stop, leave it to the employee. Starts like
+  `autotype`. Results go back to the app
   (`phone_sale_typer_result`: «🖨️ انحفظت» or «⚠️ الكمبيوتر وقف: <why>»).
 
 ## Data (Supabase, signed in as the app user)
