@@ -50,7 +50,7 @@ try {
   Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'amarsoft-typer\.ps1' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
   New-Item -ItemType Directory -Force $dst, (Join-Path $dst 'fails') | Out-Null
-  Get-ChildItem $src -File | Where-Object { $_.Extension -in '.ps1', '.md' -and $_.Name -ne 'install.ps1' } |
+  Get-ChildItem $src -File | Where-Object { $_.Extension -in '.ps1', '.md', '.txt' -and $_.Name -ne 'install.ps1' } |
     ForEach-Object { Copy-Item $_.FullName $dst -Force }
   Get-ChildItem $dst -File | Unblock-File
 
