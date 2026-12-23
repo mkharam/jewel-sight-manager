@@ -107,6 +107,7 @@ export const NAV: NavSection[] = [
       { to: "/loyalty?tab=discount", label: "لوحة الولاء", hint: "خصم الزبون حسب مستواه", icon: Award, roles: ALL, searchOnly: true, keywords: "خصم مستوى ذهبي فضي برونزي" },
       { to: "/loyalty?tab=branches", label: "الولاء في الفروع", hint: "أنهي فرع وأنهي بائع يستعمل البطاقة", icon: Building2, roles: A, searchOnly: true, keywords: "استعمال البطاقة فروع بائعين" },
       { to: "/loyalty?tab=levels", label: "مستويات الزبائن", hint: "الذهبي والفضي والبرونزي: مين عنده بطاقة ومين لا", icon: Award, roles: A, searchOnly: true, keywords: "ذهبي فضي برونزي مستوى بطاقة ما عندهش" },
+      { to: "/loyalty?tab=promos", label: "عروض الولاء", hint: "زيادة مؤقتة على خصم البطاقة", icon: Tags, roles: A, searchOnly: true, keywords: "عرض عروض خصم زيادة تخفيض" },
       { to: "/loyalty?tab=cards", label: "البطاقات الجديدة", hint: "كل بطاقة انصنعت: بفاتورة ولا بلا، ومين صنعها", icon: CreditCard, roles: A, searchOnly: true, keywords: "بطاقة بلا فاتورة مين صنع" },
       { to: "/loyalty?tab=activity", label: "فواتير الولاء", hint: "الفواتير اللي اتبعتت لبطاقات الزبائن", icon: Receipt, roles: A, searchOnly: true, keywords: "فواتير بطاقة" },
       { to: "/loyalty?tab=outreach", label: "التواصل مع الزبائن", hint: "رسائل وعروض للأعضاء", icon: MessageCircle, roles: A, searchOnly: true, keywords: "رسائل عروض واتساب" },

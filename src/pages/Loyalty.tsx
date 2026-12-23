@@ -1,6 +1,6 @@
 // صفحة الولاء: كل حاجة تخص الولاء في مكان واحد، وكل واحد يشوف الخانات اللي تخص دوره (5 بالكثير):
 //   لوحة الولاء · بطاقة جديدة · الزباين (وتحتها: الأعضاء، المستويات، التواصل) · المتابعة للمدير العام (الفروع،
-//   وتحتها: البطاقات الجديدة، المراجعة، فواتير الولاء، Wallet) · القواعد.
+//   وتحتها: عروض الولاء، البطاقات الجديدة، المراجعة، فواتير الولاء، Wallet) · القواعد.
 //   لوحة الولاء (الكل) ·الأعضاء والقواعد (المشرفين فما فوق؛ القواعد يعدّلها المدير العام بس)
 //   · بطاقات Wallet والفروع وفواتير الولاء (شن وصل للبطاقة والخصم) مع MSTRMND (المدير العام). النقاط تنحسب من فواتير أمارسوفت المربوطة بالزبون.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -28,6 +28,7 @@ import LoyaltyNewCard from "@/components/loyalty/LoyaltyNewCard";
 import LoyaltyBranchCustomers from "@/components/loyalty/LoyaltyBranchCustomers";
 import LoyaltyOutreach from "@/components/loyalty/LoyaltyOutreach";
 import CardPush from "@/components/loyalty/CardPush";
+import LoyaltyPromos from "@/components/loyalty/LoyaltyPromos";
 
 
 type Member = {
@@ -66,6 +67,7 @@ export default function Loyalty() {
     ...(isAdmin ? [{ key: "branches", label: "المتابعة", render: () => narrow(<LoyaltyBranches />),
       hint: "أنهي فرع وأنهي بائع يستعمل البطاقة.",
       sections: [
+        { key: "promos", label: "عروض الولاء", hint: "زيادة مؤقتة على خصم البطاقة: الشغال، الجاي، واللي وفى.", render: () => narrow(<LoyaltyPromos />) },
         { key: "cards", label: "البطاقات الجديدة", hint: "كل بطاقة انصنعت: بفاتورة ولا بلا، ومين صنعها.", render: () => narrow(<LoyaltyCardsAudit />) },
         { key: "review", label: "مراجعة البطاقات", hint: "بطاقات تحتاج تصحيح.", render: () => narrow(<LoyaltyCardReview />) },
         { key: "activity", label: "فواتير الولاء", hint: "الفواتير اللي اتبعتت لبطاقات الزباين: شن وصل للبطاقة والخصم.", render: () => narrow(<LoyaltyInvoices />) },
