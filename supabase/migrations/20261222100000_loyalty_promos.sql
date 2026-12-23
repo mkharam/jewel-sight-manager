@@ -20,7 +20,7 @@ revoke all on public.loyalty_promos from anon;
 grant select, insert, update, delete on public.loyalty_promos to authenticated;
 grant usage on sequence public.loyalty_promos_id_seq to authenticated;
 
--- عرض البضاعة الجديدة: 2% زيادة، 3 أيام (22–24 ديسمبر، بتوقيت طرابلس).
+-- عرض البضاعة الجديدة: 2% زيادة، 3 أيام (23–25 ديسمبر، بتوقيت طرابلس — نفس أيام إشعارات الزباين).
 insert into public.loyalty_promos (label, extra_pct, starts_at, ends_at)
-select 'بضاعة جديدة', 2, '2026-12-22 00:00+02', '2026-12-25 00:00+02'
-where not exists (select 1 from public.loyalty_promos where label = 'بضاعة جديدة' and starts_at = '2026-12-22 00:00+02');
+select 'بضاعة جديدة', 2, '2026-12-23 00:00+02', '2026-12-26 00:00+02'
+where not exists (select 1 from public.loyalty_promos where label = 'بضاعة جديدة' and starts_at = '2026-12-23 00:00+02');
