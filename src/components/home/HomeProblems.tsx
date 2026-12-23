@@ -2,11 +2,14 @@
 import { Link } from "react-router-dom";
 import { AlertTriangle, ChevronLeft } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { useAuth } from "@/hooks/useAuth";
 import { ProblemRow, useProblems } from "@/pages/Problems";
 
 export default function HomeProblems() {
   const { data } = useProblems();
-  const all = data ?? [];
+  const isAdmin = useAuth().roles.includes("admin");
+  // المدير العام عنده شريط MSTRMND فوق الصفحة (MstrmndDownBanner)، فما نكرروش نفس التنبيه هنا.
+  const all = (data ?? []).filter((p) => !(isAdmin && p.key === "mstrmnd"));
   const top = all.filter((p) => p.level !== "info").slice(0, 4);
   if (!all.length) return null;
   return (

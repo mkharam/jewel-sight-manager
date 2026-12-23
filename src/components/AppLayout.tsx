@@ -14,6 +14,7 @@ import NotificationsBell from "@/components/NotificationsBell";
 import InstallPrompt from "@/components/InstallPrompt";
 import PullToRefresh from "@/components/PullToRefresh";
 import { useIsEvalAdmin } from "@/lib/evaluation";
+import MstrmndDownBanner from "@/components/MstrmndDownBanner";
 import StaleGoldPriceBanner from "@/components/StaleGoldPriceBanner";
 import { isUploading, uploadQueue, useUploadQueuePendingCount } from "@/lib/uploadQueue";
 import { useResumeRoute } from "@/lib/resume";
@@ -280,7 +281,7 @@ export default function AppLayout() {
         <main className="flex-1 min-w-0 px-3 sm:px-4 lg:px-6 py-3 sm:py-4 pb-28 lg:pb-8 print:p-0">
           <div className="mx-auto w-full max-w-7xl">
             <PreviewBranchBar />
-            <div className="print:hidden"><StaleGoldPriceBanner /></div>
+            <div className="print:hidden"><MstrmndDownBanner /><StaleGoldPriceBanner /></div>
             <Outlet />
           </div>
         </main>
