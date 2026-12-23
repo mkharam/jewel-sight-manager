@@ -152,17 +152,20 @@ async function v2(path: string, init: RequestInit = {}) {
     ...init,
     headers: { Accept: "application/json", "X-API-Key": key, ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
   });
-  const body = await r.json().catch(() => null);
+  // رد مش JSON (زي صفحة «Service is blocked»): نقعدو بالنص باش السبب يوصل لـ last_error بدل رقم بس.
+  const text = await r.text().catch(() => "");
+  let body: any = null;
+  try { body = JSON.parse(text); } catch { if (r.status >= 300 && text) body = { detail: text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() }; }
   return { status: r.status, body };
 }
-const v2err = (r: { status: number; body: any }) => String(r.body?.detail ?? r.body?.message ?? r.body?.title ?? r.status).slice(0, 200);
+const v2err = (r: { status: number; body: any }) => String(r.body?.detail ?? r.body?.message ?? (typeof r.body?.error === "string" ? r.body.error : null) ?? r.body?.title ?? r.status).slice(0, 200);
 // كل صفحات القائمة (customers، cards…).
 async function v2All(path: string) {
   const out: any[] = [];
   for (let page = 1; page <= 20; page++) {
     const r = await v2(`${path}${path.includes("?") ? "&" : "?"}itemsPerPage=1000&page=${page}`);
     // لو القائمة ما جاتش، نوقفو هنا بدل ما نسجّلو كل الفواتير «بلا زبون» ونخسروها.
-    if (r.status !== 200) throw new Error(`${path.split("?")[0]} ${r.status}`);
+    if (r.status !== 200) throw new Error(`${path.split("?")[0]} ${r.status}: ${v2err(r)}`);
     const rows: any[] = r.body?.data ?? [];
     out.push(...rows);
     if (rows.length < 1000) break;
@@ -176,7 +179,7 @@ async function templates(): Promise<Tpl> {
   if (tplCache && Date.now() - tplCache.at < 10 * 60_000) return tplCache;
   const { data: s } = await db.from("mstrmnd_sync_settings").select("template_id, stamp_template_id").eq("id", 1).single();
   const d = await v2(`/templates/${s?.template_id}`);
-  if (d.status !== 200) throw new Error(`template ${d.status}`);
+  if (d.status !== 200) throw new Error(`template ${d.status}: ${v2err(d)}`);
   const st = s?.stamp_template_id ? await v2(`/templates/${s.stamp_template_id}`) : null;
   tplCache = tplFrom(d.body?.data, st?.body?.data, s?.stamp_template_id ?? null);
   return tplCache;
@@ -797,7 +800,7 @@ Deno.serve(async (req) => {
         }
       } catch (e) {
         await db.rpc("mstrmnd_link_release", { p_keep: false });
-        // الشريط الأحمر عند الإدارة يقرا هذا (mstrmnd_link_health).
+        // الشريط الأحمر عند الإدارة يقرا هذا (mstrmnd_link_status).
         await db.from("mstrmnd_sync_settings").update({ last_error: String((e as Error).message).slice(0, 300), last_error_at: new Date().toISOString() }).eq("id", 1);
         throw e;
       }

@@ -7,6 +7,8 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { sb } from "@/lib/amarsoft";
 import { SYNC_REASON_AR } from "@/lib/loyalty";
+import { useMstrmndStatus } from "@/hooks/useMstrmndStatus";
+import { OUTAGE_TITLE } from "@/lib/mstrmndHealth";
 
 const LOYALTY = 908119, STAMPS = 908120, GIFT = 908118;
 
@@ -16,7 +18,6 @@ type WCard = {
   rewards_unused: number; rewards_received: number; balance: number | null; last_money_at: number | null;
 };
 type WCustomer = { id: string; full_name: string | null; phone9: string | null; created_at: string | null; cards: WCard[]; synced_at: string };
-type Status = { mode: string; live_start_at: string | null; last_run_at: string | null; last_result: Record<string, unknown> | null; mirror_at: string | null; auth_error: string | null };
 type SyncRow = {
   invoice_id: number; template_id: number; action: string; amount_ld: number; status: string; reason: string | null;
   mstrmnd_customer_id: string | null; updated_at: string;
@@ -52,16 +53,8 @@ export function WalletCards() {
 }
 
 export function LinkStatus() {
-  const { data: s } = useQuery({
-    queryKey: ["mstrmnd-status"],
-    queryFn: async () => {
-      const { data, error } = await sb.rpc("mstrmnd_link_status");
-      if (error) throw error;
-      return (data?.[0] ?? null) as Status | null;
-    },
-  });
+  const { status: s, health } = useMstrmndStatus();
   if (!s) return null;
-  const stale = s.last_run_at && Date.now() - new Date(s.last_run_at).getTime() > 30 * 60_000;
   return (
     <Card className="p-3 text-sm space-y-1">
       <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -69,16 +62,10 @@ export function LinkStatus() {
         <span>آخر تشغيل: {time(s.last_run_at)}</span>
         <span>آخر تحديث للزبائن: {time(s.mirror_at)}</span>
       </div>
-      {(s.auth_error || stale) && (
-        <p className="flex items-center gap-1.5 text-destructive">
-          <AlertTriangle className="size-4 shrink-0" />
-          {s.auth_error
-            ? /401|403|api key/i.test(s.auth_error)
-              ? "مفتاح MSTRMND تبدّل ولا انمسح: حط الجديد في السر MSTRMND_API_KEY."
-              : `آخر دورة للربط طاحت: ${s.auth_error}`
-            : "الربط ما اشتغلش من أكثر من نص ساعة."}
-        </p>
+      {health.state === "down" && (
+        <p className="flex items-center gap-1.5 text-destructive"><AlertTriangle className="size-4 shrink-0" />{OUTAGE_TITLE[health.kind]}</p>
       )}
+      {health.state === "brief" && <p className="text-xs text-muted-foreground">آخر محاولة طاحت — تتعاود وحدها في الدورة الجاية.</p>}
     </Card>
   );
 }
