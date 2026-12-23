@@ -15,6 +15,8 @@ import { useTeamBlocks } from "@/components/team/teamBlocks";
 import { monthLabel } from "@/lib/evaluation";
 import { sb, periodDays, daysToRange, formatLD, formatGrams, formatTripoli, tripoliToday, type Period } from "@/lib/amarsoft";
 import MonthPicker from "@/components/MonthPicker";
+import UncertainStock from "@/components/stock/UncertainStock";
+import { uncertainBy, useUncertainStock } from "@/lib/stockPresence";
 
 type Overview = {
   branch_code: string; branch_id: string; branch_name: string; invoices: number; returns: number; tagged: number;
@@ -101,6 +103,7 @@ export default function Branches() {
 function BranchList() {
   const [period, setPeriod] = useState<Sel>("month");
   const { data, isLoading } = useOverview(period);
+  const uncertain = uncertainBy(useUncertainStock().data ?? [], "branch_code");
   const total = useMemo(() => (data ?? []).reduce((t, o) => ({
     sales: t.sales + Number(o.sales_dirhams), grams: t.grams + Number(o.grams), invoices: t.invoices + Number(o.invoices),
   }), { sales: 0, grams: 0, invoices: 0 }), [data]);
@@ -133,7 +136,7 @@ function BranchList() {
                   <span>{o.invoices} فاتورة</span>
                   <span>{formatGrams(o.grams)}</span>
                   <span>{n0(perGram(o))} د.ل/جم</span>
-                  <span className="text-muted-foreground">مخزون {n0(Number(o.stock_pieces))} قطعة</span>
+                  <span className="text-muted-foreground">مخزون {n0(Number(o.stock_pieces))} قطعة{uncertain.has(o.branch_code) && ` · ${n0(uncertain.get(o.branch_code)!.pieces)} رصيدها صفر`}</span>
                   <span className="text-muted-foreground">{o.salesmen ? `${o.tagged}/${o.invoices} بالبائع` : "بدون بائعين"}</span>
                   <span className={Number(o.deleted) ? "text-destructive font-bold" : "text-muted-foreground"}>ممسوحة {o.deleted}</span>
                 </div>
@@ -234,6 +237,7 @@ function BranchDetail({ code }: { code: string }) {
               <Stat label="ممسوحة" value={o.deleted} tone={Number(o.deleted) ? "bad" : undefined} />
               <Stat label="فُتحت للتعديل" value={o.edited} />
             </div>
+            <UncertainStock branch={code} />
           </Fold>
           </>
           )}
@@ -290,6 +294,7 @@ function BranchDetail({ code }: { code: string }) {
                   <span>عيار {s.karat ?? "?"}</span><span>{n0(Number(s.pieces))} قطعة · {formatGrams(s.grams)}</span>
                 </div>
               ))}
+              <UncertainStock branch={code} />
             </Fold>
           )}
 

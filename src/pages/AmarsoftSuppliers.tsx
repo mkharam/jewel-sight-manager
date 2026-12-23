@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { sb, formatLD, formatGrams, tripoliToday, periodDays, type MonthPeriod } from "@/lib/amarsoft";
 import MonthPicker from "@/components/MonthPicker";
+import UncertainStock from "@/components/stock/UncertainStock";
 
 type Supplier = {
   supplier_code: string; name: string | null; internal: boolean; branches: string | null;
@@ -93,6 +94,7 @@ export default function AmarsoftSuppliers() {
             <Card className="p-3"><div className="text-xs text-muted-foreground">في المخزون الآن</div><div className="text-xl font-bold">{formatGrams(v.stock)}</div></Card>
             <Card className="p-3"><div className="text-xs text-muted-foreground">قاعدة أكثر من 6 أشهر</div><div className="text-xl font-bold text-destructive">{n0(v.stale)} قطعة</div></Card>
           </div>
+          <UncertainStock />
           {v.withAccount > 0 && (
             <Card className="p-3 bg-gold-soft border-primary/30">
               <div className="text-xs text-muted-foreground">عليك للموردين ({v.withAccount} بحساب مفتوح)</div>
@@ -182,6 +184,8 @@ function SupplierDetail({ s }: { s: Supplier }) {
         <Card className="p-2.5"><div className="text-xs text-muted-foreground">مصنعيته للغرام</div><div className="font-bold">{s.making_rate ?? "—"} د.ل</div></Card>
         <Card className="p-2.5"><div className="text-xs text-muted-foreground">يتباع الغرام بـ (الفترة)</div><div className="font-bold">{salePerGram ? `${n0(salePerGram)} د.ل` : "—"}</div></Card>
       </div>
+
+      <UncertainStock supplier={s.supplier_code} />
 
       {data && <StaleGoods aging={data.aging ?? []} stale={data.stale ?? []} types={data.types} />}
 
