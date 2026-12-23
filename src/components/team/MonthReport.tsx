@@ -15,6 +15,8 @@ import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import MonthPicker from "@/components/MonthPicker";
+import UncertainStock from "@/components/stock/UncertainStock";
+import { sumUncertain, uncertainBy, UNCERTAIN_LABEL, useUncertainStock } from "@/lib/stockPresence";
 import { usePeriodParam } from "@/hooks/usePeriodParam";
 import { sb, periodDays, prevMonth, monthName, tripoliToday, isMonthPeriod, type Period } from "@/lib/amarsoft";
 import { useEntryLag, useEntryLagByBranchId, type EntryStat } from "@/lib/entryLag";
@@ -129,6 +131,7 @@ function BranchReport({ r, o, e, b, st, d }: { r: Who; o?: Ops; e?: EntryStat; b
           { label: "باع من القديم", value: f(m.oldPieces), sub: "قطعة الشهر هذا" },
         ]} />
       )}
+      {st && <UncertainStock branch={r.id} />}
       <StatGrid title="الزبائن" items={[
         { label: "اسم ورقم", value: `${f(custOf(m))}%`, tone: m.invoices < 10 ? "" : custOf(m) >= 70 ? "good" : custOf(m) < 40 ? "bad" : "" },
         { label: "بطاقة الولاء", value: m.cardPct === null ? "—" : `${f(m.cardPct)}%`, sub: m.cardSales ? `${m.cardSales} فاتورة` : null, tone: m.cardPct === 0 && m.invoices >= 10 ? "bad" : "" },
@@ -409,6 +412,10 @@ export default function MonthReport() {
     },
   });
   const stockMap = extra.data?.stock ?? new Map<string, Stock>();
+  // رصيدها صفر وما انباعتش: للفروع اللي في التقرير بس، وما تنزادش على المخزون.
+  const uncertainQ = useUncertainStock().data;
+  const uncertain = useMemo(() => (uncertainQ ?? []).filter((x) => extra.data?.stock.has(x.branch_code)), [uncertainQ, extra.data]);
+  const unMap = useMemo(() => uncertainBy(uncertain, "branch_code"), [uncertain]);
   const debtMap = extra.data?.debts ?? new Map<string, Debt>();
   const goldNow = extra.data?.gold.find((g) => g.ym === ym), goldPrev = extra.data?.gold.find((g) => g.ym === prevMonth(ym));
 
@@ -469,10 +476,12 @@ export default function MonthReport() {
     if (openDebt) out.push({ tone: "bad", text: `ديون مفتوحة على الزبائن (كل الوقت): ${f(openDebt)} د.ل في ${openN} فاتورة` });
     const sp = [...stockMap.values()].reduce((a, x) => a + x.pieces, 0), sg = [...stockMap.values()].reduce((a, x) => a + x.grams, 0), so = [...stockMap.values()].reduce((a, x) => a + x.old_pieces, 0);
     if (sp) out.push({ tone: so / sp > 0.6 ? "bad" : "info", text: `المخزون توا: ${f(sp)} قطعة · ${f(sg)} جم — منها ${f((so / sp) * 100)}% قاعدة أكثر من 6 شهور` });
+    const un = sumUncertain(uncertain);
+    if (un.pieces) out.push({ tone: "info", text: `${UNCERTAIN_LABEL} في أمارسوفت: ${f(un.pieces)} قطعة · ${f(un.grams)} جم — مش محسوبة في المخزون، تحتاج تشييك في المحل` });
     if (staff.unsold.length) out.push({ tone: "info", text: `موظفين ما عندهمش بيع باسمهم: ${staff.unsold.map((u) => u.name).join("، ")}` });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branches, people, opsMap, entryMap, staff.unsold, ym, stockMap, debtMap, goldNow, goldPrev]);
+  }, [branches, people, opsMap, entryMap, staff.unsold, ym, stockMap, uncertain, debtMap, goldNow, goldPrev]);
 
   const codes = branches.map((r) => r.id);
   const names = new Map(branches.map((r) => [r.id, r.name]));
@@ -517,6 +526,8 @@ export default function MonthReport() {
     { group: "المخزون (توا)", label: "", get: () => null },
     { label: "القطع", get: (c) => stockMap.get(c)?.pieces ?? null },
     { label: "الوزن (جم)", get: (c) => stockMap.get(c)?.grams ?? null },
+    { label: `${UNCERTAIN_LABEL} (قطع)`, get: (c) => (uncertainQ ? unMap.get(c)?.pieces ?? 0 : null) },
+    { label: `${UNCERTAIN_LABEL} (جم)`, get: (c) => (uncertainQ ? unMap.get(c)?.grams ?? 0 : null) },
     { label: "قديم +6 شهور", get: (c) => { const x = stockMap.get(c); return x && x.pieces ? (x.old_pieces / x.pieces) * 100 : null; }, fmt: p, better: "low",
       total: () => { const xs = [...stockMap.values()]; const t = xs.reduce((a, x) => a + x.pieces, 0); return t ? (xs.reduce((a, x) => a + x.old_pieces, 0) / t) * 100 : null; } },
     { group: "الفريق", label: "", get: () => null },
@@ -532,7 +543,7 @@ export default function MonthReport() {
       const e = entryMap.get(r.id), o = opsMap.get(r.id), c = chg(r.m.grams, r.prev?.grams);
       const st = stockMap.get(r.id), d = debtMap.get(r.id);
       L.push("", `${r.name}: ${f(r.m.grams)} جم${c !== null ? ` (${c >= 0 ? "+" : ""}${f(c)}%)` : ""} · ${f(r.m.invoices)} فاتورة · ${f(lyd(r.m))} د.ل · ربح فوق الذهب ${f(r.m.profitLyd)} د.ل`,
-        `  ديون مفتوحة ${f(d?.open ?? 0)} د.ل · المخزون ${f(st?.pieces ?? 0)} قطعة (${f(st?.grams ?? 0)} جم)`,
+        `  ديون مفتوحة ${f(d?.open ?? 0)} د.ل · المخزون ${f(st?.pieces ?? 0)} قطعة (${f(st?.grams ?? 0)} جم)${unMap.has(r.id) ? ` · ${UNCERTAIN_LABEL} ${f(unMap.get(r.id)!.pieces)} قطعة (${f(unMap.get(r.id)!.grams)} جم)` : ""}`,
         `  الجرام 18: ${f(r.m.p18)} · 21: ${f(r.m.p21)} · فوق الذهب ${f(r.m.abovePerGram)} د.ل/جم`,
         `  اسم ورقم ${f(custOf(r.m))}% · ولاء ${r.m.cardPct === null ? "—" : `${f(r.m.cardPct)}%`} · في وقتها ${e ? `${e.pct}%` : "—"}`
         + (o ? ` · إقفال ${o.closing_days}/${o.days} · ممسوحة بعد الطباعة ${o.deleted_printed} · آجل ${f(o.credit_lyd)} د.ل` : ""));
@@ -547,16 +558,16 @@ export default function MonthReport() {
     });
     if (board) L.push("", summaryText(board, entryById.data));
     return L.join("\n");
-  }, [ym, from, to, summary, branches, people, entryMap, opsMap, board, entryById.data, avgGrams, stockMap, debtMap]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ym, from, to, summary, branches, people, entryMap, opsMap, board, entryById.data, avgGrams, stockMap, unMap, debtMap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const downloadCsv = () => {
     const rows: unknown[][] = [[`تقرير شهر ${monthName(ym)}`], [], ["الفروع"],
-      ["الفرع", "الوزن جم", "تغيير الوزن %", "الفواتير", "القيمة د.ل", "الربح فوق الذهب د.ل", "ديون مفتوحة د.ل", "مخزون قطع", "مخزون جم", "مخزون قديم قطع", "الجرام 18", "الجرام 21", "فوق الذهب للجرام", "اسم ورقم %", "ولاء %", "جدد", "رجعوا",
+      ["الفرع", "الوزن جم", "تغيير الوزن %", "الفواتير", "القيمة د.ل", "الربح فوق الذهب د.ل", "ديون مفتوحة د.ل", "مخزون قطع", "مخزون جم", `${UNCERTAIN_LABEL} قطع`, `${UNCERTAIN_LABEL} جم`, "مخزون قديم قطع", "الجرام 18", "الجرام 21", "فوق الذهب للجرام", "اسم ورقم %", "ولاء %", "جدد", "رجعوا",
         "في وقتها %", "ممسوحة", "بعد الطباعة", "معدّلة", "مرتجعات", "بلا باركود %", "آجل", "آجل د.ل", "سداد د.ل", "إقفال (أيام)", "أيام الشهر", "مصروفات", "صيانة دخلت", "صيانة متأخرة", "بلاغات قطع", "جرد", "تقييم الموظفين"]];
     for (const r of branches) {
       const e = entryMap.get(r.id), o = opsMap.get(r.id), b = blockOf(r.id);
       const st = stockMap.get(r.id);
-      rows.push([r.name, n1(r.m.grams, 1), n1(chg(r.m.grams, r.prev?.grams)), r.m.invoices, n1(lyd(r.m)), n1(r.m.profitLyd), n1(debtMap.get(r.id)?.open ?? 0), st?.pieces ?? "", st?.grams ?? "", st?.old_pieces ?? "", n1(r.m.p18), n1(r.m.p21), n1(r.m.abovePerGram), n1(custOf(r.m)), n1(r.m.cardPct), r.m.newCust, r.m.repeatCust,
+      rows.push([r.name, n1(r.m.grams, 1), n1(chg(r.m.grams, r.prev?.grams)), r.m.invoices, n1(lyd(r.m)), n1(r.m.profitLyd), n1(debtMap.get(r.id)?.open ?? 0), st?.pieces ?? "", st?.grams ?? "", uncertainQ ? unMap.get(r.id)?.pieces ?? 0 : "", uncertainQ ? n1(unMap.get(r.id)?.grams ?? 0, 1) : "", st?.old_pieces ?? "", n1(r.m.p18), n1(r.m.p21), n1(r.m.abovePerGram), n1(custOf(r.m)), n1(r.m.cardPct), r.m.newCust, r.m.repeatCust,
         e?.pct ?? "", o?.deleted_inv ?? "", o?.deleted_printed ?? "", o?.edited_inv ?? "", o?.returns_n ?? "", n1(r.m.untaggedPct, 1), o?.credit_inv ?? "", o?.credit_lyd ?? "", o?.credit_paid_lyd ?? "",
         o?.closing_days ?? "", o?.days ?? "", o?.expenses_n ?? "", o?.repairs_in ?? "", o?.repairs_late ?? "", o?.stock_reports ?? "", o?.counts_n ?? "", n1(b?.evalAvg ?? null, 1)]);
     }

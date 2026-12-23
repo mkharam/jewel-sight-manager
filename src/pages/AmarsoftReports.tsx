@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { sb, periodDays, daysToRange, formatLD, formatGrams, formatTripoli, tripoliToday, isMonthPeriod, previousDays, prevMonth, monthName, type Period, sharedSalesmen, isSoloSeller } from "@/lib/amarsoft";
 import MonthPicker from "@/components/MonthPicker";
+import UncertainStock from "@/components/stock/UncertainStock";
 
 type Overview = {
   branch_code: string; branch_name: string; invoices: number; returns: number; grams: number;
@@ -586,6 +587,7 @@ export default function AmarsoftReports() {
                 <span className="text-muted-foreground">{n0(b.stock_pieces)} قطعة · {formatGrams(Math.round(Number(b.stock_grams)))}</span>
               </div>
             ))}
+            <UncertainStock />
             {!!v.stale.length && (
               <Link to="/amarsoft?tab=suppliers" className="block rounded-lg bg-destructive/10 p-2.5 text-sm mt-2">
                 <div className="font-bold text-destructive mb-0.5">بضاعة قاعدة أكثر من 6 أشهر ←</div>

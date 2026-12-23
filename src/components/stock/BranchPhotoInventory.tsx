@@ -8,6 +8,7 @@ import { Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { sb, branchLabel } from "@/lib/amarsoft";
+import UncertainStock from "@/components/stock/UncertainStock";
 import { getImageUrl, getThumbUrl } from "@/lib/constants";
 import { REASONS, TONE, whenTripoli, liveText, type Reason } from "@/lib/stockIssues";
 
@@ -71,6 +72,7 @@ export default function BranchPhotoInventory() {
             <Card className="p-3"><p className={`text-2xl font-black ${data.problems.length ? "text-red-600 dark:text-red-400" : ""}`}>{data.problems.length}</p><p className="text-xs text-muted-foreground">مصوّرة وأمارسوفت يقول مش موجودة</p></Card>
             <Card className="p-3"><p className="text-2xl font-black">{data.amarsoft}</p><p className="text-xs text-muted-foreground">قطعة في الفرع حسب أمارسوفت · {kg(data.amarsoft_grams)}</p></Card>
           </div>
+          <UncertainStock branch={branch} />
           {data.amarsoft > data.matched && (
             <p className="text-sm">
               {data.photographed ? <><b>الجرد مش كامل:</b> صوّرنا {data.matched} من {data.amarsoft} قطعة. الباقي يا نصوّروه، يا نعدّوه بقارئ الباركود من خانة «الجرد».</>

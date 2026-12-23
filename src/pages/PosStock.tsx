@@ -11,6 +11,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { useAuth, hasRole } from "@/hooks/useAuth";
 import { sb, formatLD } from "@/lib/amarsoft";
 import { getThumbUrl } from "@/lib/constants";
+import { pieceState, SOLD_FILTER, UNCERTAIN_LABEL } from "@/lib/stockPresence";
+import UncertainStock from "@/components/stock/UncertainStock";
 
 type Piece = {
   branch_code: string; tag: string; item_code: string | null; type_code: string | null; type_name: string | null;
@@ -83,6 +85,7 @@ export default function PosStock() {
       if (karat !== ALL) q = q.eq("karat", karat);
       if (type !== ALL) q = q.eq("type_code", type);
       if (status !== "all") q = q.eq("in_stock", status === "in");
+      if (status === "sold") q = q.or(SOLD_FILTER);
       if (term) q = q.ilike("tag", `%${term}%`);
       q = status === "sold" ? q.order("sold_on", { ascending: false, nullsFirst: false }) : q.order("received_on", { ascending: false, nullsFirst: false });
       const { data, error } = await q.order("tag", { ascending: false }).range(pageParam, pageParam + PAGE - 1);
@@ -118,6 +121,7 @@ export default function PosStock() {
           </button>
         ))}
       </div>
+      <UncertainStock branch={branch === ALL ? undefined : branch} />
 
       <div className="grid grid-cols-2 gap-2">
         <Select value={branch} onValueChange={setBranch}>
@@ -168,7 +172,7 @@ export default function PosStock() {
                 <div className="flex-1 min-w-0">
                   <div className="font-bold flex items-center gap-2">
                     <span dir="ltr">{p.tag}</span>
-                    {!p.in_stock && <Badge variant="secondary" className="text-[10px]">مباعة {p.sold_on ?? ""}</Badge>}
+                    {!p.in_stock && <Badge variant="secondary" className="text-[10px]">{pieceState(p) === "uncertain" ? UNCERTAIN_LABEL : `مباعة ${p.sold_on ?? ""}`}</Badge>}
                   </div>
                   <div className="text-xs text-muted-foreground truncate">
                     {p.type_name ?? p.type_code ?? "—"} · {p.karat}K · {branchName(p.branch_code)} · دخلت {p.received_on ?? "—"}
@@ -266,10 +270,11 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 function PieceDetails({ p, branchName, isAdmin }: { p: Piece; branchName: string; isAdmin: boolean }) {
+  const state = pieceState(p);
   // الفاتورة التي بيعت بها القطعة (للمدير العام فقط — صلاحية قراءة الفواتير).
   const sale = useQuery({
     queryKey: ["amarsoft-piece-sale", p.branch_code, p.tag],
-    enabled: !p.in_stock && isAdmin,
+    enabled: state === "sold" && isAdmin,
     queryFn: async () => {
       const { data, error } = await sb.from("amarsoft_invoices").select("invoice_no, invoice_date, net_dirhams, details")
         .eq("branch_code", p.branch_code).eq("is_deleted", false)
@@ -286,7 +291,7 @@ function PieceDetails({ p, branchName, isAdmin }: { p: Piece; branchName: string
       <SheetHeader>
         <SheetTitle className="flex items-center gap-2">
           <span dir="ltr">{p.tag}</span> — {p.type_name ?? p.type_code}
-          <Badge variant={p.in_stock ? "default" : "secondary"}>{p.in_stock ? "في المخزون" : "مباعة"}</Badge>
+          <Badge variant={p.in_stock ? "default" : "secondary"}>{state === "present" ? "في المخزون" : state === "uncertain" ? UNCERTAIN_LABEL : "مباعة"}</Badge>
         </SheetTitle>
       </SheetHeader>
       <div className="mt-3 rounded-lg border p-3 divide-y">
@@ -303,7 +308,7 @@ function PieceDetails({ p, branchName, isAdmin }: { p: Piece; branchName: string
         <Row label="تاريخ الدخول" value={p.received_on} />
         <Row label="تاريخ البيع" value={p.sold_on} />
       </div>
-      {!p.in_stock && isAdmin && (
+      {state === "sold" && isAdmin && (
         <div className="mt-3 rounded-lg border p-3 text-sm">
           {sale.isLoading ? <Loader2 className="size-4 animate-spin" /> : sale.data ? (
             <Link to={`/shops?tab=invoices&q=${encodeURIComponent(p.tag)}`} className="flex justify-between text-primary">
