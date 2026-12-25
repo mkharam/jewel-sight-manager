@@ -68,13 +68,13 @@ describe("عروض الولاء: الصلاحية", () => {
 });
 
 describe("عروض الولاء: الإدارة", () => {
-  it("شغال وجاي ووفى، واللي وفى بلا أزرار", async () => {
+  it("شغال وجاي ووفى، واللي وفى ما يتعدّلش: النتيجة بس", async () => {
     open();
     await screen.findByText("بضاعة جديدة");
     expect(section("شغال توا").getByText("من 23/12/2026 لين 25/12/2026 (3 أيام)")).toBeTruthy();
     expect(section("جاي").getByText("راس السنة")).toBeTruthy();
     expect(section("وفى").getByText("عرض قديم")).toBeTruthy();
-    expect(section("وفى").queryByRole("button")).toBeNull();
+    expect(section("وفى").getAllByRole("button").map((b) => b.textContent)).toEqual(["نتيجة العرض: مين جي وشن وصله"]);
   });
 
   it("عرض جديد: معاينة المستويات والشريط، ويتحفظ بأيام طرابلس", async () => {

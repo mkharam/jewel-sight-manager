@@ -110,6 +110,13 @@ function advice(i: Inv): { tone: Tone; title: string; text?: string; short: stri
   return { tone: "bad", short: `لازم خصم ${n0(due)}`, title: `لازم تخصم ${n0(due)} د.ل`, text: `${pctText(i)} من ${n0(net)} د.ل. الخصم مش مسجّل في أمارسوفت: عدّل الفاتورة وحطه في خانة الخصم.` };
 }
 
+/** في «فواتير الفرع» الخصم معلومة مش إنذار: ممكن البائع ساعد الزبون في السعر (طلب المالك). */
+function calm(i: Inv): ReturnType<typeof advice> {
+  if (discountDue(i) <= 0) return advice(i);
+  const given = Number(i.discount_ld);
+  return { tone: "muted", short: given > 0 ? `خصم ${n0(given)}` : "بلا خصم مسجّل", title: given > 0 ? `الخصم المسجّل: ${n0(given)} د.ل` : "بلا خصم مسجّل", text: `خصم بطاقته ${pctText(i)}` };
+}
+
 type Reason = { invoice_id: number; rate_ld: number | null; usual_ld: number | null; below_pct: number | null };
 /** سبب الخصم الناقص (للإدارة): سعر الجرام قدام العادي في الفرع لنفس الصنف، آخر 30 يوم. */
 function reasonTxt(r: Reason, pct: number): string | null {
@@ -271,7 +278,7 @@ export default function LoyaltyCheck() {
 /** «فواتير الفرع»: فواتير اليوم المباشرة وأرقامها — للموظفين بس (مش قدام الزبون). الضغط على فاتورة يفتحها في اللوحة. */
 export function LoyaltyBranchInvoices() {
   const { branches, branch, branchName, setPickedBranch, invoices, isLoading } = useCounter();
-  usePromos(); // العرض يدخل في «تحتاج خصم» — نعاودو الحسبة أول ما يوصل.
+  usePromos(); // العرض يدخل في خصم البطاقة — نعاودو الحسبة أول ما يوصل.
   const navigate = useNavigate();
   const toBoard = (i: Inv) => navigate(`/loyalty?tab=discount&inv=${i.invoice_id}${branch !== "all" ? `&b=${branch}` : ""}`);
   // الضغط على فاتورة يفتح كل فواتير الزبون هذا (نفس الرقم) فوق — باش يبان أنهي وحدة تحتاج خصم.
@@ -281,11 +288,10 @@ export function LoyaltyBranchInvoices() {
   const mine = opened ? (invoices ?? []).filter((i) => keyOf(i) === keyOf(opened)) : [];
   // الضغط على فاتورة يفتح تحتها كل فواتير الزبون؛ ضغطة ثانية تسكّرها.
   const open = (i: Inv) => setOpenId((cur) => (cur === i.invoice_id ? null : i.invoice_id));
-  const missing = (invoices ?? []).filter((i) => discountDue(i) > 0);
   // للإدارة بس: سعر الجرام في الفاتورة قدام العادي في الفرع — عطاه سعر أقل بدل الخصم؟
   const { roles } = useAuth();
   const isAdmin = roles.includes("admin");
-  const ids = missing.map((i) => i.invoice_id);
+  const ids = mine.filter((i) => discountDue(i) > 0).map((i) => i.invoice_id);
   const reasons = useQuery({
     queryKey: ["loyalty-discount-reasons", ids.join(",")],
     enabled: isAdmin && ids.length > 0,
@@ -308,25 +314,15 @@ export function LoyaltyBranchInvoices() {
         <BranchPicker branches={branches} branch={branch} onPick={setPickedBranch} />
       </div>
       <PromoBanner />
-      {missing.length > 0 && (
-        <p className="rounded-lg border border-destructive/50 bg-destructive/5 px-3 py-2 text-sm font-bold text-destructive" data-testid="discount-alert">
-          ⚠️ {missing.length === 1 ? "فاتورة تحتاج خصم الولاء" : `${missing.length} فواتير تحتاج خصم الولاء`} — معلّمة بالأحمر في القائمة، عدّلها في أمارسوفت
-        </p>
-      )}
       {branches && <MissingCustomerAlert branch={branch === "all" ? null : branch} />}
       <TodayStats invoices={invoices} />
       <LiveFeed invoices={invoices} loading={isLoading || !branches} noBranch={branches?.length === 0} allBranches={branch === "all"}
         pickedId={openId} onPick={open}
-        rowNote={(i) => discountDue(i) > 0 ? (
-          <p className="rounded bg-destructive/10 px-2 py-1 text-[11px] font-semibold text-destructive">
-            ⚠️ تحتاج خصم الولاء: {advice(i).short}{why(i) ? <span className="block font-normal text-muted-foreground">🔎 {why(i)}</span> : null}
-          </p>
-        ) : null}
         below={(i) => i.invoice_id === openId && mine.length > 0 ? (
           <div className="space-y-1.5 bg-muted/30 p-3">
             <p className="text-xs font-bold">كل فواتير {i.customer_name || "الزبون"} ({mine.length})</p>
             {mine.map((x) => {
-              const a = advice(x);
+              const a = calm(x);
               return (
                 <div key={x.invoice_id} className={`rounded-lg border p-2 text-xs ${TONE[a.tone]}`}>
                   <p className="font-semibold">#{x.invoice_no} · {when(x.sold_at)} · {x.kind === "return" ? "مرتجع " : ""}{n0(Math.abs(Number(x.net_ld)))} د.ل · {Number(x.grams).toLocaleString("en-US", { maximumFractionDigits: 2 })} جم{x.salesman ? ` · ${x.salesman}` : ""}</p>
@@ -349,18 +345,16 @@ function TodayStats({ invoices }: { invoices?: Inv[] }) {
     return {
       all: sales.length,
       members: sales.filter((i) => i.has_card || i.has_stamp_card).length,
-      missing: sales.filter((i) => advice(i).tone === "bad").length,
       noPhone: sales.filter((i) => !i.phone9).length,
     };
   }, [invoices]);
   const tiles: { n: number; label: string; tone?: Tone }[] = [
     { n: t.all, label: "فواتير اليوم" },
     { n: t.members, label: "لأعضاء الولاء" },
-    { n: t.missing, label: "خصم ما تسجّلش", tone: t.missing ? "bad" : undefined },
     { n: t.noPhone, label: "بلا رقم زبون", tone: t.noPhone ? "warn" : undefined },
   ];
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+    <div className="grid grid-cols-3 gap-2">
       {tiles.map((x) => (
         <div key={x.label} className={`rounded-xl border p-3 text-center ${x.tone ? TONE[x.tone] : "bg-card"}`}>
           <p className="text-2xl font-black tabular-nums">{x.n}</p>
@@ -670,9 +664,8 @@ function InvoiceVerdict({ i }: { i: Inv }) {
 }
 
 // كل فاتورة باسم فرعها ورقمها، باش لو فيها مشكلة (بلا رقم زبون، خصم ما تسجّلش…) يبان وين صارت.
-function LiveFeed({ invoices, loading, noBranch, allBranches, pickedId, onPick, rowNote, below }: {
+function LiveFeed({ invoices, loading, noBranch, allBranches, pickedId, onPick, below }: {
   invoices?: Inv[]; loading: boolean; noBranch: boolean; allBranches: boolean; pickedId: number | null; onPick: (i: Inv) => void;
-  /** سطر زيادة جوا الفاتورة (تنبيه الخصم وسببه). */ rowNote?: (i: Inv) => ReactNode;
   /** تحت الفاتورة المفتوحة: كل فواتير الزبون. */ below?: (i: Inv) => ReactNode;
 }) {
   return (
@@ -688,7 +681,7 @@ function LiveFeed({ invoices, loading, noBranch, allBranches, pickedId, onPick, 
         : (
           <div className="divide-y lg:max-h-[75vh] lg:overflow-y-auto">
             {invoices.map((i, k) => {
-              const a = advice(i);
+              const a = calm(i);
               const st = cardState(i);
               return (
                 <Fragment key={i.invoice_id}>
@@ -716,7 +709,6 @@ function LiveFeed({ invoices, loading, noBranch, allBranches, pickedId, onPick, 
                       {i.issuer_sold === false && <span> · الشرية هذي لبايع ثاني</span>}
                     </p>
                   )}
-                  {rowNote?.(i)}
                 </button>
                 {below?.(i)}
                 </Fragment>

@@ -60,6 +60,27 @@ Deno.serve(async (req) => {
       const list = await v2("/pushes?itemsPerPage=20&page=1");
       return json({ ok: true, templates, pushes: list.status === 200 ? list.body?.data ?? [] : [], pushes_error: list.status === 200 ? null : v2err(list) });
     }
+    // { op: "log", from, to }: كل إشعارات فترة (عرض الولاء) بوقت إرسالها. المجدول ينصنع قبل وقته، فنرجعو 14 يوم قبل.
+    if (b.op === "log") {
+      const from = Date.parse(String(b.from ?? "")), to = Date.parse(String(b.to ?? ""));
+      if (!from || !to || to < from) return bad("from/to?");
+      // deno-lint-ignore no-explicit-any
+      const seen = new Map<string, any>();
+      let complete = false;
+      for (let page = 1; page <= 15; page++) {
+        const r = await v2(`/pushes?itemsPerPage=100&page=${page}`);
+        if (r.status !== 200) return bad(`MSTRMND: ${v2err(r)}`);
+        const rows = r.body?.data ?? [];
+        const before = seen.size;
+        for (const p of rows) seen.set(String(p.id), p);
+        if (!rows.length || seen.size === before || Date.parse(rows[rows.length - 1].createdAt) < from - 14 * 86_400_000) { complete = true; break; }
+      }
+      const pushes = [...seen.values()].map((p) => ({
+        id: String(p.id), templateId: p.templateId, cardId: p.cardId ? String(p.cardId) : null, message: p.message, status: p.status,
+        sentAmount: p.sentAmount, deliveredAmount: p.deliveredAmount, scheduledAt: p.scheduledAt ?? p.createdAt,
+      })).filter((p) => { const t = Date.parse(p.scheduledAt); return t >= from && t < to; });
+      return json({ ok: true, pushes, complete });
+    }
     if (b.op !== "send") return bad("op?");
 
     const message = String(b.message ?? "").trim();

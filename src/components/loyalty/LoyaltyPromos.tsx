@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
 import { PROMO_BOX, PromoLine } from "@/components/loyalty/PromoBanner";
+import PromoResult from "@/components/loyalty/PromoResult";
 import { useAuth } from "@/hooks/useAuth";
 import { TZ, sb, tripoliToday } from "@/lib/amarsoft";
 import { TIERS } from "@/lib/loyalty";
@@ -157,6 +158,12 @@ function Promos() {
                   {hit.length > 0 && state !== "past" && (
                     <Warn>يتداخل مع {names(hit)}: النسب تنجمع وتوصل الزيادة لـ {peakExtra(p, all.filter((o) => o.id !== p.id))}%.</Warn>
                   )}
+                  {settings.data && (
+                    <p className="text-xs text-muted-foreground">
+                      {levelPreview(settings.data, Number(p.extra_pct)).filter((l) => l.base > 0).map((l) => `${l.label} ${l.base}% ← ${l.total}%`).join(" · ")}
+                    </p>
+                  )}
+                  {state !== "upcoming" && <PromoResult promo={p} />}
                   {state !== "past" && (
                     <div className="flex flex-wrap gap-2">
                       <Button variant="outline" className="gap-1.5" disabled={busy} onClick={() => setEditing(p)}><Pencil className="size-4" />عدّل</Button>
