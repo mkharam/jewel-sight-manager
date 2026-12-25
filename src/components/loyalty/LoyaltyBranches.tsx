@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { sb, sharedSalesmen, isSoloSeller, periodDays, daysToRange, type MonthPeriod } from "@/lib/amarsoft";
 import MonthPicker from "@/components/MonthPicker";
+import LoyaltyBenefit from "@/components/loyalty/LoyaltyBenefit";
 
 type Row = {
   branch_code: string; branch_name: string; members: number; installed: number; bronze: number; silver: number; gold: number;
@@ -86,6 +87,7 @@ export default function LoyaltyBranches() {
         ))}
       </div>
       <MonthPicker value={typeof days === "number" ? "" : days} onChange={(m) => setDays(m as MonthPeriod)} />
+      <LoyaltyBenefit days={days} />
       <p className="text-xs text-muted-foreground">
         فرع البطاقة: الفرع اللي طلّعها (شرى منه الزبون يوم ما طلّعها، ولا أول فرع مسح بطاقته، ولا الفرع اللي يشري منه أكثر).
         «يستعملوها هنا أكثر»: زبائن أغلب فواتيرهم بعد البطاقة في الفرع هذا، حتى لو طلّعها فرع ثاني.

@@ -65,7 +65,7 @@ export default function Loyalty() {
         ] : []),
       ] },
     ...(isAdmin ? [{ key: "branches", label: "المتابعة", render: () => narrow(<LoyaltyBranches />),
-      hint: "أنهي فرع وأنهي بائع يستعمل البطاقة.",
+      hint: "مين رجع بعد البطاقة، أنهي فرع استفاد، وأنهي بائع يستعملها.",
       sections: [
         { key: "promos", label: "عروض الولاء", hint: "زيادة مؤقتة على خصم البطاقة: الشغال، الجاي، واللي وفى.", render: () => narrow(<LoyaltyPromos />) },
         { key: "cards", label: "البطاقات الجديدة", hint: "كل بطاقة انصنعت: بفاتورة ولا بلا، ومين صنعها.", render: () => narrow(<LoyaltyCardsAudit />) },
