@@ -41,6 +41,8 @@ const TABS = [
 const PAGE = 50;
 const NONE = "__none__";
 const ALL = "all";
+// أول المدة: قبل أقدم فاتورة عندنا.
+const ALL_FROM = "2024-01-01";
 // رموز حسابات الدفع في أمارسوفت؛ أي رمز غير معروف يظهر كما هو.
 const PAY_LABELS: Record<string, string> = { CASH: "نقداً", BANK: "مصرف", CARD: "بطاقة", CRE: "آجل" };
 const KARATS: Record<string, string> = { "0.999": "24", "0.875": "21", "0.75": "18", "0.585": "14" };
@@ -74,7 +76,7 @@ export default function PosSales({ embedded = false, fixedBranch, range, mode }:
   const initialQ = params.get("q") ?? "";
   // ?sman=<branch>|<code> من لوحة المتصدرين: فواتير بائع واحد لهذا الشهر.
   const initialSman = params.get("sman") ?? ALL;
-  const [from0, setFrom] = useState(initialQ ? "2024-01-01" : initialSman !== ALL ? periodDays("month").from : today);
+  const [from0, setFrom] = useState(initialQ ? ALL_FROM : initialSman !== ALL ? periodDays("month").from : today);
   const [to0, setTo] = useState(today);
   const from = range?.from ?? from0, to = range?.to ?? to0;
   const [branch0, setBranch] = useState(params.get("branch") ?? ALL);
@@ -146,7 +148,7 @@ export default function PosSales({ embedded = false, fixedBranch, range, mode }:
     if (sman === NONE) q = q.is("sman", null);
     else if (sman !== ALL) { const [bc, s] = sman.split("|"); q = q.eq("branch_code", bc).eq("sman", s); }
     // بحث برقم الفاتورة أو اسم الزبون أو هاتفه، أو برقم القطعة (التاغ) مطابقاً تماماً.
-    const term = search.trim().replace(/[,()"]/g, " ").trim();
+    const term = search.trim().replace(/^#/, "").replace(/[,()"]/g, " ").trim();
     if (term) {
       const or = [`invoice_no.ilike.%${term}%`, `details->>customer.ilike.%${term}%`, `details->>phone.ilike.%${term}%`];
       if (/^\d{6,}$/.test(term)) or.push(`items.cs.[{"tag":"${term}"}]`);
@@ -188,7 +190,18 @@ export default function PosSales({ embedded = false, fixedBranch, range, mode }:
     },
   });
 
-  const rows = useMemo(() => list.data?.pages.flat() ?? [], [list.data]);
+  // الفاتورة اللي رقمها نفس البحث بالضبط تطلع الأولى، وبعدها الباقي (هاتف ولا جزء من رقم) بالأحدث.
+  const rows = useMemo(() => {
+    const all = list.data?.pages.flat() ?? [];
+    const term = search.trim().replace(/^#/, "");
+    if (!term) return all;
+    return [...all.filter((r) => r.invoice_no === term), ...all.filter((r) => r.invoice_no !== term)];
+  }, [list.data, search]);
+  // البحث (كلام ولا وزن) دايماً في المدة كلها، فالأزرار والتواريخ لازم تقول هكي.
+  const searching = !!search.trim() || !!wr;
+  const allTime = searching || (from === ALL_FROM && to === today);
+  const pickAll = () => { setFrom(ALL_FROM); setTo(today); };
+  const pickSman = (v: string) => { setSman(v); if (v !== ALL && from === today && to === today) pickAll(); };
   const pick = (p: Period) => { const r = periodDays(p); setFrom(r.from); setTo(r.to); };
   const activeChip = CHIPS.find((c) => { const r = periodDays(c.key); return r.from === from && r.to === to; })?.key;
 
@@ -224,13 +237,16 @@ export default function PosSales({ embedded = false, fixedBranch, range, mode }:
       ) : (<>
       {!compact && <div className="flex gap-2 flex-wrap">
         {CHIPS.map((c) => (
-          <Button key={c.key} size="sm" variant={activeChip === c.key ? "default" : "outline"} onClick={() => pick(c.key)}>{c.label}</Button>
+          <Button key={c.key} size="sm" variant={!allTime && activeChip === c.key ? "default" : "outline"} onClick={() => { setSearch(""); setWeight(""); pick(c.key); }}>{c.label}</Button>
         ))}
+        <Button size="sm" variant={allTime ? "default" : "outline"} onClick={pickAll}>كل المدة</Button>
       </div>}
       <div className="grid grid-cols-3 gap-2">
         {!compact && <>
+        {!allTime && <>
         <Input type="date" className="col-span-3 sm:col-span-1" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
         <Input type="date" className="col-span-3 sm:col-span-1" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} />
+        </>}
         <Select value={branch} onValueChange={(v) => { setBranch(v); setSman(ALL); }}>
           <SelectTrigger className="col-span-3 sm:col-span-1"><SelectValue placeholder="الفرع" /></SelectTrigger>
           <SelectContent>
@@ -238,7 +254,7 @@ export default function PosSales({ embedded = false, fixedBranch, range, mode }:
             {branchMap.data?.map((b) => <SelectItem key={b.code} value={b.code}>{branchName(b.code)}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select value={sman} onValueChange={setSman}>
+        <Select value={sman} onValueChange={pickSman}>
           <SelectTrigger className="col-span-3 sm:col-span-1"><SelectValue placeholder="البائع" /></SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL}>كل البائعين</SelectItem>

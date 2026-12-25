@@ -54,7 +54,7 @@ export default function InvoiceChanges({ branch, compact }: { branch?: string; c
       {!compact && (
         // أربعة أزرار تساع عرض الهاتف (كانت أعرض من الشاشة فالصفحة كلها تتسحب بالعرض).
         <div className="grid grid-cols-4 gap-1.5">
-          {([[30, "30 يوم"], [60, "60 يوم"], [180, "6 أشهر"], [365, "سنة"]] as const).map(([d, label]) => (
+          {([[30, "30 يوم"], [60, "60 يوم"], [180, "6 أشهر"], [1100, "الكل"]] as const).map(([d, label]) => (
             <Button key={d} size="sm" variant={days === d ? "default" : "outline"} onClick={() => setDays(d)} className="px-1">{label}</Button>
           ))}
         </div>
@@ -64,7 +64,7 @@ export default function InvoiceChanges({ branch, compact }: { branch?: string; c
       ) : !rows.length ? (
         <Card className="p-4 text-center text-sm text-muted-foreground">لا شيء في هذه الفترة.</Card>
       ) : (
-        rows.slice(0, compact ? 5 : 200).map((c) => <ChangeCard key={`${c.branch_code}-${c.invoice_no}-${c.change}`} c={c} />)
+        rows.slice(0, compact ? 5 : 1000).map((c) => <ChangeCard key={`${c.branch_code}-${c.invoice_no}-${c.change}`} c={c} />)
       )}
     </div>
   );
