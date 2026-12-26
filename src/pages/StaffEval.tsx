@@ -2,6 +2,7 @@
 // أقسام منفصلة، كل قسم جدول يقارن الكل جنب بعض، وتحت كل جدول شرح بسيط لكل عمود.
 // النقاط: كل مقياس يُقيَّم بترتيب البائع بين زملائه (الأحسن 100، الأضعف 0، الوسط 50)،
 // ثم مجموع موزون حسب أهمية كل مقياس. هكي النقاط عادلة ولا تتأثر بحجم الأرقام.
+import { without21, type K21Row } from "@/lib/karat21";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -43,6 +44,8 @@ type Detail = {
 
 /** كل المقاييس لشخص أو فرع — محسوبة من المجاميع بنفس الطريقة للجميع. */
 export type M = {
+  /** بلا عيار 21 (فرعين بس عندهم منه): هذي اللي تدخل في النقاط والمقارنة. */
+  grams21: number; fair: { grams: number; avgInv: number; abovePct: number | null };
   grams: number; invoices: number; pieces: number; avgInv: number; light: number; mid: number; heavy: number; lightPct: number; heavyPct: number;
   pricePerGram: number; priceIndex: number | null; discountPct: number; lowPricePct: number; lowLines: number;
   phonePct: number; newCust: number; repeatCust: number; oldPieces: number; avgAge: number | null;
@@ -69,12 +72,17 @@ export type M = {
 const n = (v: unknown) => Number(v ?? 0);
 const pct = (a: number, b: number) => (b > 0 ? (a / b) * 100 : 0);
 
-function measure(rs: Raw[], xs: Extra[], gs: Gold[] = [], cs: Capture[] = [], ls: Loyal[] | null = null, ds: Detail[] = []): M {
+function measure(rs: Raw[], xs: Extra[], gs: Gold[] = [], cs: Capture[] = [], ls: Loyal[] | null = null, ds: Detail[] = [], k21: K21Row[] = []): M {
   const t = (k: keyof Raw) => rs.reduce((a, r) => a + n(r[k]), 0);
   const tx = (k: keyof Extra) => xs.reduce((a, r) => a + n(r[k]), 0);
   const g = t("grams"), inv = t("invoices"), lines = t("lines");
   const tg = tx("typed_grams"), al = tx("aged_lines");
   return {
+    grams21: t("grams_21"),
+    fair: without21({
+      grams: g, grams21: t("grams_21"), invoices: inv,
+      amount: gs.reduce((a, x) => a + n(x.amount_lyd), 0), gold: gs.reduce((a, x) => a + n(x.gold_lyd), 0),
+    }, k21),
     grams: g, invoices: inv, pieces: t("pieces"), avgInv: inv ? g / inv : 0,
     light: t("light_inv"), mid: t("mid_inv"), heavy: t("heavy_inv"),
     lightPct: pct(t("light_inv"), inv), heavyPct: pct(t("heavy_inv"), inv),
@@ -164,7 +172,9 @@ function scoreAll(list: M[], w: Record<ScoreKey, number>): number[] {
     if (!wt) continue;
     wsum += wt;
     // «اسم ورقم الزبون» قبل ما يتشغّل ملف التحديث: نحسبو بالرقم بس زي قبل.
-    const vals = list.map((m) => (p.key === "custPct" ? m.custPct ?? m.phonePct : m[p.key]));
+    // الوزن ووزن الفاتورة والربح بلا عيار 21 — فرعين بس عندهم منه.
+    const vals = list.map((m) => (p.key === "custPct" ? m.custPct ?? m.phonePct
+      : p.key === "grams" || p.key === "avgInv" || p.key === "abovePct" ? m.fair[p.key] : m[p.key]));
     list.forEach((m, i) => {
       const v = vals[i];
       if (v === null || v === undefined) { out[i] += 50 * wt; return; }
@@ -565,7 +575,7 @@ export function useStaffNumbers(period: Period, level: "staff" | "branches", bra
     return { cur: daysToRange(from, to), prev: daysToRange(p.from, p.to) };
   }, [period]);
   const fetchAll = async (r: { start: string; end: string }) => {
-    const [a, b, c, d, e, shared, det] = await Promise.all([
+    const [a, b, c, d, e, shared, det, k] = await Promise.all([
       sb.rpc("amarsoft_staff_eval", { p_start: r.start, p_end: r.end, p_branch: null }),
       sb.rpc("amarsoft_staff_eval_extra", { p_start: r.start, p_end: r.end, p_branch: null }),
       sb.rpc("amarsoft_staff_eval_gold", { p_start: r.start, p_end: r.end, p_branch: null }),
@@ -573,9 +583,11 @@ export function useStaffNumbers(period: Period, level: "staff" | "branches", bra
       sb.rpc("loyalty_staff_report", { p_start: r.start, p_end: r.end }),
       sharedSalesmen(),
       sb.rpc("amarsoft_staff_detail", { p_start: r.start, p_end: r.end }),
+      sb.rpc("karat21_sales", { p_start: r.start, p_end: r.end }),
     ]);
     if (a.error) throw a.error;
-    return { rows: (a.data ?? []) as Raw[], extra: (b.data ?? []) as Extra[], gold: (c.data ?? []) as Gold[], capture: (d.data ?? []) as Capture[], loyal: e.error ? null : ((e.data ?? []) as Loyal[]), shared, detail: det.error ? [] : ((det.data ?? []) as Detail[]) };
+    if (k.error) throw k.error;
+    return { rows: (a.data ?? []) as Raw[], extra: (b.data ?? []) as Extra[], gold: (c.data ?? []) as Gold[], capture: (d.data ?? []) as Capture[], loyal: e.error ? null : ((e.data ?? []) as Loyal[]), shared, detail: det.error ? [] : ((det.data ?? []) as Detail[]), k21: (k.data ?? []) as K21Row[] };
   };
   const q = useQuery({ queryKey: ["staff-eval", period], queryFn: () => fetchAll(ranges.cur) });
   const qPrev = useQuery({ queryKey: ["staff-eval-prev", period], queryFn: () => fetchAll(ranges.prev) });
@@ -599,7 +611,7 @@ export function useStaffNumbers(period: Period, level: "staff" | "branches", bra
   }, [q.data]);
 
   // الأشخاص أو الفروع، مع الفترة اللي قبلها، والنقاط محسوبة بين نفس المجموعة.
-  const build = (data: { rows: Raw[]; extra: Extra[]; gold: Gold[]; capture: Capture[]; loyal: Loyal[] | null; shared: Set<string>; detail: Detail[] } | undefined): { id: string; name: string; sub: string; m: M }[] => {
+  const build = (data: { rows: Raw[]; extra: Extra[]; gold: Gold[]; capture: Capture[]; loyal: Loyal[] | null; shared: Set<string>; detail: Detail[]; k21: K21Row[] } | undefined): { id: string; name: string; sub: string; m: M }[] => {
     if (!data) return [];
     const key = (r: { branch_code: string; sman: string }) => `${r.branch_code}|${r.sman}`;
     // متوسط الفرع لكل عيار (بائعينه بأسمائهم بس — الحساب المشترك فيه بيعات جملة رخيصة تنزّل المتوسط)، ووزن الفرع.
@@ -614,14 +626,14 @@ export function useStaffNumbers(period: Period, level: "staff" | "branches", bra
       return [...new Set(data.rows.map((r) => r.branch_code))].map((code) => {
         const rs = data.rows.filter((r) => r.branch_code === code);
         const keys = new Set(rs.map(key));
-        const m = measure(rs, data.extra.filter((x) => x.branch_code === code), data.gold.filter((x) => x.branch_code === code), data.capture.filter((x) => keys.has(key(x))), data.loyal && data.loyal.filter((x) => x.branch_code === code), data.detail.filter((x) => x.branch_code === code));
+        const m = measure(rs, data.extra.filter((x) => x.branch_code === code), data.gold.filter((x) => x.branch_code === code), data.capture.filter((x) => keys.has(key(x))), data.loyal && data.loyal.filter((x) => x.branch_code === code), data.detail.filter((x) => x.branch_code === code), data.k21.filter((x) => x.branch_code === code));
         return { id: code, name: rs[0].branch_name, sub: `${rs.filter((r) => r.sman).length} بائع`, m: { ...m, b18: m.p18, b21: m.p21, share: null } };
       });
     }
     // البائعين: اللي باسم موظف واحد بس — البيعات المشتركة تبقى في مجموع الفرع (فوق).
     return data.rows.filter((r) => (branch === "all" || r.branch_code === branch) && isSoloSeller(data.shared, r)).map((r) => ({
       id: key(r), name: r.salesman_name, sub: r.branch_name,
-      m: withBranch(measure([r], data.extra.filter((x) => key(x) === key(r)), data.gold.filter((x) => key(x) === key(r)), data.capture.filter((x) => key(x) === key(r)), data.loyal && data.loyal.filter((x) => key(x) === key(r)), data.detail.filter((x) => key(x) === key(r))), r.branch_code),
+      m: withBranch(measure([r], data.extra.filter((x) => key(x) === key(r)), data.gold.filter((x) => key(x) === key(r)), data.capture.filter((x) => key(x) === key(r)), data.loyal && data.loyal.filter((x) => key(x) === key(r)), data.detail.filter((x) => key(x) === key(r)), data.k21.filter((x) => key(x) === key(r))), r.branch_code),
     }));
   };
   const who: Who[] = useMemo(() => {

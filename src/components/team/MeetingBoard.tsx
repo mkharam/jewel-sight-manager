@@ -25,6 +25,7 @@ import {
   type AwardBranch, type AwardKey, type AwardPerson, type RiseMap,
 } from "@/lib/awards";
 import { AwardExtrasEditor, useAwardExtras } from "@/components/team/AwardExtras";
+import Karat21Card from "@/components/team/Karat21Card";
 import { TabLink } from "@/components/PageTabs";
 import { FixCard, HowCard, PaperButtons, PaperFold, PrintCover } from "@/components/team/MeetingPaper";
 import { fixList, howCounted, quality, type MeetingChecks } from "@/lib/meetingPaper";
@@ -214,7 +215,7 @@ export default function MeetingBoard() {
     const b = br.who.find((x) => x.id === code);
     return {
       // قطع فرع ثاني جت للبيعة: وزنها يطلع من الفرع اللي باعها ويرجع لفرعها (نفس حسبة الجوايز).
-      code, name: branchName(code), grams: (b?.m.grams ?? 0) + (q.data?.lent ?? []).reduce((a, l) => a + (l.lender === code ? l.grams : 0) - (l.branch_code === code ? l.grams : 0), 0),
+      code, name: branchName(code), grams: (b?.m.fair.grams ?? 0) + (q.data?.lent ?? []).reduce((a, l) => a + (l.lender === code ? l.grams : 0) - (l.branch_code === code ? l.grams : 0), 0),
       invoices: sum("invoices"), active: ps.filter((p) => !isShared(p) && p.invoices >= MIN_INV).length,
       with_both: sum("with_both"), level_card: sum("level_card"), stamp_card: sum("stamp_card"), cards: ps.reduce((a, p) => a + p.cards, 0),
       customers: sum("customers"), returners: sum("returners"),
@@ -262,7 +263,7 @@ export default function MeetingBoard() {
     prevInvoices: q.data?.trend.get(b.code)?.prevInv ?? 0,
     ratesNow: riseQ.data?.brNow.get(b.code) ?? null, ratesBase: riseQ.data?.brBase.get(b.code) ?? null,
   }));
-  const gramsOf = (id: string) => staff.who.find((w) => w.id === id)?.m.grams ?? 0;
+  const gramsOf = (id: string) => staff.who.find((w) => w.id === id)?.m.fair.grams ?? 0;
   // «اشرف و محمد»: البيعة المشتركة اللي فيها أسماء — نصيب كل واحد يبان معاه لحاله (مش في وزنه ولا في الجوايز:
   // لو تدخل تكبّر أعلى وزن وتنقّص نصيب الوزن لكل الموظفين).
   const joint = jointShares(
@@ -308,7 +309,7 @@ export default function MeetingBoard() {
   ];
   const branchCols: Col<B>[] = [
     { key: "name", label: "الفرع", name: true, sort: (b) => b.code, render: (b) => <span className="font-semibold">{b.name}</span> },
-    { key: "grams", label: "الوزن (جم)", sort: (b) => b.grams, render: (b) => <span className="font-bold">{Math.round(b.grams).toLocaleString("en-US")}</span> },
+    { key: "grams", label: "الوزن (جم) بلا عيار 21", sort: (b) => b.grams, render: (b) => <span className="font-bold">{Math.round(b.grams).toLocaleString("en-US")}</span> },
     { key: "inv", label: "فواتير", sort: (b) => b.invoices, render: (b) => <span className="font-bold">{b.invoices}</span> },
     { wide: true, key: "active", label: "بائعين ناشطين", sort: (b) => b.active, render: (b) => b.active },
     { key: "rec", label: "سجّلوا الزبون", sort: (b) => ratio(b.with_both, b.invoices), render: (b) => of(b.with_both, b.invoices, true) },
@@ -380,6 +381,7 @@ export default function MeetingBoard() {
             <h3 className="font-bold">الفروع</h3>
             <SortTable rows={branches} rowKey={(b) => b.code} initial="grams" cols={branchCols} />
           </Card>
+          <Karat21Card from={from} to={to} branchName={(c) => branchName(c)} />
           <Card className="min-w-0 space-y-2 p-3 print:break-inside-avoid print:shadow-none">
             <h3 className="font-bold">زباين كل فرع</h3>
             <p className="text-xs text-muted-foreground">
@@ -473,6 +475,7 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
             النقاط دايماً أرقام كاملة: في «أحسن فرع» (من 100: التسجيل وفي وقتها والوزن والفواتير 15 لكل واحد، التطوّر والولاء 10، الزباين اللي رجعوا والجدد والقديم والواتساب 5) الأحسن في كل بند ياخذ نقاطه كاملة والباقي على قد رقمه من رقم الأحسن
             (الفرق الصغير ياخذ نقاط قليلة)، والموظفين من 100 — واللي يتعادلوا القاعدة مكتوبة جنبهم؛ وكل موظف جايزة وحدة بس، والتوزيع من الأكبر للأصغر (أحسن موظف، بعدها المبيعات، بعدها أكثر واحد تحسّن) باش الأعلى نتيجة ياخذ الأكبر.
             عدد الفواتير {Math.round(EMP_INV_SHARE * 100)}% من «أحسن موظف» (قدام الأكثر فواتير بين الموظفين).
+            <b>عيار 21 برا كل وزن في الجوايز</b> (حتى في عادة الفرع)، لأنه في حي الأندلس والجرابة بس — يبان لحاله تحت جدول الفروع.
             الوزن: {Math.round(EMP_WEIGHT_SHARE * 100)}% بس في «أحسن موظف» (الجودة هي الأساس، والبيعات الكبيرة غالباً ياخذها المشرف)،
             و{Math.round(SALES_WEIGHT_SHARE * 100)}% في «أحسن موظف مبيعات» (الفواتير أول فيها، بعدها الوزن).
             تقييم المشرف {Math.round(EMP_EVAL_SHARE * 100)}% بس في «أحسن موظف» — واللي ما اتقيّمش يبان في «قبل الاجتماع».
