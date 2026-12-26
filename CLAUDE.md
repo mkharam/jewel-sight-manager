@@ -7,6 +7,7 @@ Gold/jewellery shops management app (4 branches, Tripoli). React + Vite + TypeSc
 - He watches credits: no subagents unless he asks, targeted SQL (aggregate in SQL, never dump big tables),
   read only the part of a file you need, no long explanations he didn't ask for.
 - When he says «قولي قبل ما تنشر», push to the working branch only and wait for his OK before `main`.
+- Any change to numbers that can move a ranking, score or prize: show him before/after and wait for his yes before `main` **or** a migration on the live database (owner, 26 Dec 2026).
 
 ## Project facts
 - Supabase project: `iiyaytfdxfvjcvzlnlpp`. DB change = `apply_migration` **and** save the same SQL in
