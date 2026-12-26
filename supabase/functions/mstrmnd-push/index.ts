@@ -90,7 +90,7 @@ Deno.serve(async (req) => {
     if (!tpls.length) return bad("اختار قالب واحد على الأقل", { got: b.templates ?? null });
     const at = b.at ? Date.parse(String(b.at)) : null;
     if (b.at && (!at || at < Date.now() + 60_000 || at > Date.now() + 14 * 86_400_000)) return bad("وقت الجدولة لازم يكون قدام، ولين 14 يوم بس");
-    const sched = at ? { scheduledAt: new Date(at).toISOString() } : {};
+    const sched = at ? { scheduledAt: `${new Date(at).toISOString().slice(0, 19)}+00:00` } : {};
     const out: { templateId: number; ok: boolean; err: string | null; push: unknown; test?: boolean }[] = [];
     if (b.phone) {
       const p9 = digits(b.phone).slice(-9);
