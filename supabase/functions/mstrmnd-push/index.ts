@@ -2,6 +2,7 @@
 // ما تبدّلش تصميم البطاقة ولا تحتاج «نشر». للإدارة بس (user_roles = admin).
 // { op: "list" }: القوالب اللي عليها بطاقات الزباين، وكم بطاقة مركبة، وآخر 20 إشعار (كم انبعت وكم وصل).
 // { op: "send", message, templates: [id…], phone? }: بالرقم = تجربة على بطاقة وحدة قبل ما تبعت للكل.
+//   at (ISO، اختياري): مجدول لوقته (لين 14 يوم قدام) بدل توا.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const API = "https://api.digitalwallet.cards";
@@ -87,6 +88,9 @@ Deno.serve(async (req) => {
     if (message.length < 5 || message.length > 500) return bad(`الرسالة لازم من 5 لـ 500 حرف (توا ${message.length})`);
     const tpls = ((b.templates ?? []) as unknown[]).map(Number).filter((n) => cards.some((k) => k.tpl === n));
     if (!tpls.length) return bad("اختار قالب واحد على الأقل", { got: b.templates ?? null });
+    const at = b.at ? Date.parse(String(b.at)) : null;
+    if (b.at && (!at || at < Date.now() + 60_000 || at > Date.now() + 14 * 86_400_000)) return bad("وقت الجدولة لازم يكون قدام، ولين 14 يوم بس");
+    const sched = at ? { scheduledAt: new Date(at).toISOString() } : {};
     const out: { templateId: number; ok: boolean; err: string | null; push: unknown; test?: boolean }[] = [];
     if (b.phone) {
       const p9 = digits(b.phone).slice(-9);
@@ -99,12 +103,12 @@ Deno.serve(async (req) => {
       }
       for (const k of mine) {
         if (!k.serial) { out.push({ templateId: k.tpl, test: true, ok: false, err: "البطاقة ما عندهاش رقم تسلسلي عندنا (تحتاج مزامنة)", push: null }); continue; }
-        const r = await v2("/pushes", { method: "POST", body: JSON.stringify({ message, templateId: k.tpl, cardId: k.serial }) });
+        const r = await v2("/pushes", { method: "POST", body: JSON.stringify({ message, templateId: k.tpl, cardId: k.serial, ...sched }) });
         out.push({ templateId: k.tpl, test: true, ok: r.status < 300, err: r.status < 300 ? null : v2err(r), push: r.body?.data ?? null });
       }
     } else {
       for (const t of tpls) {
-        const r = await v2("/pushes", { method: "POST", body: JSON.stringify({ message, templateId: t }) });
+        const r = await v2("/pushes", { method: "POST", body: JSON.stringify({ message, templateId: t, ...sched }) });
         out.push({ templateId: t, ok: r.status < 300, err: r.status < 300 ? null : v2err(r), push: r.body?.data ?? null });
       }
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupPushes, pushesBefore, type LogPush } from "./promoPushes";
+import { groupPushes, pushesBefore, receivers, type LogPush } from "./promoPushes";
 
 const push = (o: Partial<LogPush>): LogPush => ({ id: "1", templateId: 908119, cardId: null, message: "عرض", status: "processed", sentAmount: 5, deliveredAmount: 5, scheduledAt: "2026-12-23T09:00:00+00:00", ...o });
 const cust = { serial: "111-222-333", inst: "2026-12-20T10:00:00+00:00", sold_at: "2026-12-23T12:00:00+00:00" };
@@ -21,4 +21,12 @@ it("groups automatic pushes by message", () => {
   const g = groupPushes([push({}), push({ cardId: "1", message: "أهلا" }), push({ cardId: "2", message: "أهلا", status: "new" })]);
   expect(g.broadcasts).toHaveLength(1);
   expect(g.automatic).toEqual([{ message: "أهلا", n: 2, waiting: 1 }]);
+});
+
+it("lists who had the card installed when a broadcast went out, by branch", () => {
+  const h = (cid: string, inst: string, branch_code: string | null) => ({ cid, name: cid, phone9: null, inst, branch_code });
+  const all = [h("a", "2026-12-20T10:00:00+00:00", null), h("b", "2026-12-20T10:00:00+00:00", "01"), h("late", "2026-12-23T10:00:00+00:00", "01")];
+  expect(receivers(push({}), all, 908119).map(([b, l]) => [b, l.map((x) => x.cid)])).toEqual([["01", ["b"]], [null, ["a"]]]);
+  expect(receivers(push({ status: "new" }), all, 908119)).toEqual([]);
+  expect(receivers(push({ templateId: 908120 }), all, 908119)).toEqual([]);
 });

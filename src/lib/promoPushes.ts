@@ -11,6 +11,15 @@ export function pushesBefore(all: LogPush[], c: { serial: string | null; inst: s
     && (p.cardId ? !!c.serial && String(p.cardId) === c.serial : Number(p.templateId) === template && !!c.inst && t(c.inst) <= t(p.scheduledAt)));
 }
 
+export type Holder = { cid: string; name: string | null; phone9: string | null; inst: string; branch_code: string | null };
+/** اللي وصلهم إشعار عام: بطاقتهم كانت مركّبة وقت الإرسال (MSTRMND يعطي العدد بس). مرتّبين بآخر فرع شروا منه. */
+export function receivers(p: LogPush, holders: Holder[], template: number): [string | null, Holder[]][] {
+  if (p.cardId || p.status === "new" || Number(p.templateId) !== template) return [];
+  const by = new Map<string | null, Holder[]>();
+  for (const h of holders) if (t(h.inst) <= t(p.scheduledAt)) by.set(h.branch_code, [...(by.get(h.branch_code) ?? []), h]);
+  return [...by.entries()].sort(([a], [b]) => (a ?? "99").localeCompare(b ?? "99"));
+}
+
 export function groupPushes(all: LogPush[]) {
   const broadcasts = all.filter((p) => !p.cardId).sort((a, b) => t(a.scheduledAt) - t(b.scheduledAt));
   const by = new Map<string, { message: string; n: number; waiting: number }>();

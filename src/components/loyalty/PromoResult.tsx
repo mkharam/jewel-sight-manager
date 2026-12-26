@@ -9,7 +9,7 @@ import { BellRing, ChevronDown, Loader2, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TZ, branchLabel, sb } from "@/lib/amarsoft";
 import type { Promo } from "@/lib/loyaltyPromo";
-import { groupPushes, pushesBefore, type LogPush } from "@/lib/promoPushes";
+import { groupPushes, pushesBefore, receivers, type Holder, type LogPush } from "@/lib/promoPushes";
 
 type Row = {
   cid: string; name: string | null; phone9: string; serial: string | null; made: string | null; inst: string | null; status: string | null;
@@ -17,7 +17,7 @@ type Row = {
 };
 type Report = {
   start: string; end: string; installed_before: number; installed_now: number; new_cards: number; sales: number; sales_ld: number;
-  prev_sales: number; prev_sales_ld: number; no_phone: number; rows: Row[];
+  prev_sales: number; prev_sales_ld: number; no_phone: number; rows: Row[]; holders?: Holder[];
 };
 const LOYALTY = 908119;
 const n0 = (n: number) => Math.round(Number(n)).toLocaleString("en-US");
@@ -96,14 +96,7 @@ function Result({ promo }: { promo: Promo }) {
         {log.error && <p className="text-xs text-destructive">الإشعارات ما وصلتش من MSTRMND: {(log.error as Error).message}</p>}
         {log.data && !log.data.complete && <p className="text-xs text-amber-700">السجل طويل: ممكن فيه إشعارات أقدم ما طلعتش هني.</p>}
         {log.data && !broadcasts.length && <p className="text-xs text-muted-foreground">ما انبعتش إشعار عام وقت العرض.</p>}
-        {broadcasts.map((p) => (
-          <div key={p.id} className="rounded-lg border p-2 text-sm">
-            <p>{p.message}</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {when(p.scheduledAt)} · {p.status === "new" ? "مجدول، ما انبعتش" : <>انبعت لـ <b>{p.sentAmount}</b> · وصل <b>{p.deliveredAmount}</b></>}
-            </p>
-          </div>
-        ))}
+        {broadcasts.map((p) => <Broadcast key={p.id} p={p} to={receivers(p, r.holders ?? [], LOYALTY)} />)}
         {automatic.length > 0 && (
           <details className="rounded-lg border p-2 text-sm">
             <summary className="cursor-pointer font-medium">إشعارات تلقائية لزبون واحد ({automatic.reduce((a, x) => a + x.n, 0)})</summary>
@@ -141,6 +134,35 @@ function Result({ promo }: { promo: Promo }) {
           ))}
         </section>
       ))}
+    </div>
+  );
+}
+
+function Broadcast({ p, to }: { p: LogPush; to: [string | null, Holder[]][] }) {
+  return (
+    <div className="rounded-lg border p-2 text-sm">
+      <p>{p.message}</p>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {when(p.scheduledAt)} · {p.status === "new" ? "مجدول، ما انبعتش" : <>انبعت لـ <b>{p.sentAmount}</b> · وصل <b>{p.deliveredAmount}</b></>}
+      </p>
+      {to.length > 0 && (
+        <details className="mt-1.5">
+          <summary className="cursor-pointer text-xs font-semibold text-primary">من وصله ({to.reduce((a, [, l]) => a + l.length, 0)})</summary>
+          {to.map(([b, list]) => (
+            <div key={b ?? "-"} className="mt-2 text-xs">
+              <p className="font-bold">{b ? branchLabel(b) : "ما عندهمش فاتورة برقمهم"} ({list.length})</p>
+              <ul className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
+                {list.map((h) => (
+                  <li key={h.cid} className="flex justify-between gap-2 rounded-md bg-muted/40 px-2 py-1">
+                    <span className="min-w-0 truncate">{h.name || "بلا اسم"}</span>
+                    {h.phone9 && <span dir="ltr" className="shrink-0 tabular-nums text-muted-foreground">0{h.phone9}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </details>
+      )}
     </div>
   );
 }
