@@ -1,6 +1,7 @@
 // التقارير: كل فروع أمارسوفت في صفحة وحدة — المبيعات مقارنة بالفترة اللي قبلها، تنبيهات (ممسوح/معدّل،
 // فرع ما باعش)، المبيعات يوم بيوم، مقارنة الفروع، العيارات، أحسن البائعين، المخزون، والموردين.
 // كل الأرقام من دوال أمارسوفت الموجودة؛ ما فيش حساب جديد هنا غير الجمع والمقارنة.
+import { fetch21, of21, split21, type K21Month } from "@/lib/karat21";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -15,6 +16,8 @@ type Overview = {
   branch_code: string; branch_name: string; invoices: number; returns: number; grams: number;
   sales_dirhams: number; making_dirhams: number; stock_pieces: number; stock_grams: number;
   customers: number; deleted: number; edited: number; last_sale: string | null;
+  /** عيار 21 (الأندلس والجرابة بس): وزنه بالجرام وقيمته بالدينار — داخل في grams و sales_dirhams. */
+  g21: number; s21: number;
 };
 type Day = { day: string; invoices: number; grams: number; sales_dirhams: number };
 type KaratRow = { karat: string | null; grams: number; sales_dirhams: number; invoices: number };
@@ -141,14 +144,18 @@ function DailyChart({ days, from, to }: { days: Day[]; from: string; to: string 
 // المقاييس اللي نقارن بيها، نفسها في المقارنتين (فرع مع فرع، وفرع مع نفسه).
 // compact + unit: في جدول «مقارنة الفروع» الرقم بلا وحدة (الوحدة تحت اسم السطر) والمبالغ بالألف — باش كل
 // الفروع يساعوا عرض التلفون. «الفرع مع نفسه» عنده مكان، فيكتب الرقم كامل (show).
-type Metric = { label: string; get: (o: Overview) => number; show: (v: number) => string; compact?: (v: number) => string; unit?: string };
+type Metric = { label: string; get: (o: Overview) => number; show: (v: number) => string; compact?: (v: number) => string; unit?: string; /** للمعلومة: بلا «الأحسن» بالأخضر. */ info?: boolean };
+const add21 = (rows: Overview[], k21: K21Month[]) => rows.map((o) => ({ ...o, ...of21(k21, o.branch_code) }));
 /** درهم أمارسوفت ← ألف دينار: «3,948» ولا «52.3». */
 const kLD = (dirhams: number) => { const k = Number(dirhams) / 1e6; return k >= 100 ? n0(k) : k.toLocaleString("en-US", { maximumFractionDigits: 1 }); };
 const METRICS: Metric[] = [
   { label: "المبيعات", get: (o) => Number(o.sales_dirhams), show: (v) => formatLD(v), compact: kLD, unit: "ألف د.ل" },
   { label: "الفواتير", get: (o) => Number(o.invoices), show: (v) => n0(v) },
-  { label: "الوزن", get: (o) => Number(o.grams), show: (v) => formatGrams(Math.round(v)), compact: (v) => n0(v), unit: "جم" },
-  { label: "سعر الغرام", get: (o) => perGram(o.sales_dirhams, o.grams), show: (v) => `${n0(v)} د.ل`, compact: (v) => n0(v), unit: "د.ل" },
+  // المقارنة على عيار 18 (عند كل الفروع)؛ عيار 21 والوزن الكلي للمعلومة.
+  { label: "وزن عيار 18", get: (o) => Number(o.grams) - o.g21, show: (v) => formatGrams(Math.round(v)), compact: (v) => n0(v), unit: "جم" },
+  { label: "وزن عيار 21", get: (o) => o.g21, show: (v) => (v ? formatGrams(Math.round(v)) : "—"), compact: (v) => (v ? n0(v) : "—"), unit: "جم", info: true },
+  { label: "الوزن الكلي", get: (o) => Number(o.grams), show: (v) => formatGrams(Math.round(v)), compact: (v) => n0(v), unit: "جم", info: true },
+  { label: "سعر الغرام 18", get: (o) => perGram(Number(o.sales_dirhams) - o.s21 * 1000, Number(o.grams) - o.g21), show: (v) => `${n0(v)} د.ل`, compact: (v) => n0(v), unit: "د.ل" },
   { label: "متوسط الفاتورة", get: (o) => (Number(o.invoices) ? Number(o.sales_dirhams) / Number(o.invoices) : 0), show: (v) => formatLD(v), compact: (v) => n0(v / 1000), unit: "د.ل" },
   { label: "المصنعية", get: (o) => Number(o.making_dirhams), show: (v) => formatLD(v), compact: kLD, unit: "ألف د.ل" },
   { label: "الزبائن", get: (o) => Number(o.customers), show: (v) => n0(v) },
@@ -161,7 +168,7 @@ function BranchTable({ branches }: { branches: Overview[] }) {
   return (
     <Card className="p-3">
       <h2 className="text-lg font-bold">مقارنة الفروع</h2>
-      <Hint>كل فرع في عمود. الأحسن في كل سطر بالأخضر (في «ممسوحة» الأقل هو الأحسن).</Hint>
+      <Hint>كل فرع في عمود. الأحسن في كل سطر بالأخضر (في «ممسوحة» الأقل هو الأحسن). عيار 21 موجود في الأندلس والجرابة بس، فالوزن والسعر يتقارنوا بعيار 18.</Hint>
       <div className="overflow-x-auto -mx-3 px-3 mt-2">
         <table className="w-full text-xs tabular-nums border-collapse">
           <thead>
@@ -186,7 +193,7 @@ function BranchTable({ branches }: { branches: Overview[] }) {
                     {m.unit && <span className="block text-[10px]">{m.unit}</span>}
                   </td>
                   {vals.map((x, i) => (
-                    <td key={branches[i].branch_code} className={`py-1.5 px-0.5 text-center whitespace-nowrap ${x === target && vals.some((y) => y !== x) ? "text-emerald-600 font-bold" : ""} ${m.label === "ممسوحة" && x > 0 ? "text-destructive" : ""}`}>
+                    <td key={branches[i].branch_code} className={`py-1.5 px-0.5 text-center whitespace-nowrap ${!m.info && x === target && vals.some((y) => y !== x) ? "text-emerald-600 font-bold" : ""} ${m.label === "ممسوحة" && x > 0 ? "text-destructive" : ""}`}>
                       {(m.compact ?? m.show)(x)}
                     </td>
                   ))}
@@ -214,9 +221,9 @@ function BranchVsItself({ branches, from, to, prev, prevLabel }: {
     enabled: own && !!okOther,
     queryFn: async () => {
       const r = daysToRange(other.from, other.to);
-      const { data, error } = await sb.rpc("amarsoft_branch_overview", { p_start: r.start, p_end: r.end });
+      const [{ data, error }, k21] = await Promise.all([sb.rpc("amarsoft_branch_overview", { p_start: r.start, p_end: r.end }), fetch21(r.start, r.end)]);
       if (error) throw error;
-      return (data ?? []) as Overview[];
+      return add21((data ?? []) as Overview[], k21);
     },
   });
   if (!b) return null;
@@ -353,7 +360,7 @@ export default function AmarsoftReports() {
       const r = daysToRange(from, to), pr = daysToRange(prev.from, prev.to);
       // يوم بيوم: لفترة قصيرة (أقل من أسبوعين) نعرض آخر 30 يوم لين نهايتها باش يبان الاتجاه.
       const trend = nDays >= 14 ? r : daysToRange(shift(to, -29), to);
-      const [now, before, days, karats, leaders, suppliers, expenses, sync] = await Promise.all([
+      const [now, before, days, karats, leaders, suppliers, expenses, sync, k21, k21Before] = await Promise.all([
         sb.rpc("amarsoft_branch_overview", { p_start: r.start, p_end: r.end }),
         sb.rpc("amarsoft_branch_overview", { p_start: pr.start, p_end: pr.end }),
         sb.rpc("amarsoft_daily", { p_start: trend.start, p_end: trend.end }),
@@ -365,11 +372,12 @@ export default function AmarsoftReports() {
         sb.rpc("amarsoft_suppliers", { p_start: from, p_end: to }),
         sb.from("expenses").select("amount").gte("expense_date", from).lte("expense_date", to).limit(2000),
         sb.from("amarsoft_sync_log").select("received_at").order("received_at", { ascending: false }).limit(1).maybeSingle(),
+        fetch21(r.start, r.end), fetch21(pr.start, pr.end),
       ]);
       const err = [now, before, days, karats, leaders, suppliers].find((x) => x.error)?.error;
       if (err) throw err;
       return {
-        now: (now.data ?? []) as Overview[], before: (before.data ?? []) as Overview[],
+        now: add21((now.data ?? []) as Overview[], k21), before: add21((before.data ?? []) as Overview[], k21Before),
         days: (days.data ?? []) as Day[], karats: (karats.data ?? []) as KaratRow[],
         leaders: (leaders.data ?? []) as Leader[], suppliers: (suppliers.data ?? []) as Supplier[],
         expenses: ((expenses.data ?? []) as { amount: number }[]).reduce((t, e) => t + Number(e.amount), 0),
@@ -515,7 +523,7 @@ export default function AmarsoftReports() {
                   <div className="h-full bg-primary" style={{ width: `${Math.round((Number(b.sales_dirhams) / best) * 100)}%` }} />
                 </div>
                 <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>{n0(b.invoices)} فاتورة · {formatGrams(Math.round(Number(b.grams)))}</span>
+                  <span>{n0(b.invoices)} فاتورة · {formatGrams(Math.round(Number(b.grams)))}{!!b.g21 && <span className="block font-semibold text-primary">{split21(Number(b.grams), b.g21)}</span>}</span>
                   <span>{v.t.sales ? Math.round((Number(b.sales_dirhams) / v.t.sales) * 100) : 0}% من مبيعات الكل</span>
                 </div>
               </Link>

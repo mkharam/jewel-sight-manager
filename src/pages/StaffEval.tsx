@@ -2,7 +2,7 @@
 // أقسام منفصلة، كل قسم جدول يقارن الكل جنب بعض، وتحت كل جدول شرح بسيط لكل عمود.
 // النقاط: كل مقياس يُقيَّم بترتيب البائع بين زملائه (الأحسن 100، الأضعف 0، الوسط 50)،
 // ثم مجموع موزون حسب أهمية كل مقياس. هكي النقاط عادلة ولا تتأثر بحجم الأرقام.
-import { without21, type K21Row } from "@/lib/karat21";
+import { split21, without21, type K21Row } from "@/lib/karat21";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -207,7 +207,7 @@ const SECTIONS: { key: string; label: string; intro: string; cols: Col[] }[] = [
   {
     key: "sales", label: "المبيعات", intro: "قدّاش باع كل واحد، وهل يبيع قطع ثقيلة ولا خفيفة.",
     cols: [
-      { key: "grams", label: "الوزن", unit: "جم", explain: "مجموع جرامات الذهب اللي باعها. هذا أهم رقم لأن الوزن هو الربح.", get: (m) => m.grams, fmt: (m) => f(m.grams, m.grams >= 100 ? 0 : 1) },
+      { key: "grams", label: "الوزن", unit: "جم", explain: "جرامات عيار 18 اللي باعها — هذا اللي نقارنوا بيه، لأن عيار 21 في الأندلس والجرابة بس. لو باع عيار 21 يبان تحته بروحه (+).", get: (m) => m.fair.grams, fmt: (m) => f(m.fair.grams, m.fair.grams >= 100 ? 0 : 1), sub: (m) => (m.grams21 ? `+${f(m.grams21)} ع21` : null) },
       { key: "invoices", label: "الفواتير", explain: "عدد الفواتير — يعني كم زبون خدم.", get: (m) => m.invoices, fmt: (m) => f(m.invoices) },
       { key: "avgInv", label: "وزن الفاتورة", unit: "جم", explain: "معدل الجرامات في الفاتورة الوحدة. الأعلى يعني يقنع الزبون بقطع أثقل.", get: (m) => m.avgInv, fmt: (m) => f(m.avgInv, 1) },
       { key: "heavyPct", label: "فواتير ثقيلة", explain: "نسبة الفواتير اللي وزنها 20 جرام أو أكثر.", get: (m) => m.heavyPct, fmt: (m) => `${f(m.heavyPct)}%`, sub: (m) => `(${m.heavy})` },
@@ -366,16 +366,16 @@ function Table({ rows, cols, showScore }: { rows: Who[]; cols: Col[]; showScore?
 type NoteTone = "good" | "bad" | "info";
 export type Note = { tone: NoteTone; text: string };
 
-/** ملاحظات تلقائية لكل واحد: اللي يحسب له (أخضر)، اللي ينتبهله (أحمر)، ومعلومة (رمادي). */
+/** المقارنة بالوزن كلها بعيار 18 (avgGrams كذلك) — عيار 21 عند فرعين بس. ملاحظات تلقائية لكل واحد: اللي يحسب له (أخضر)، اللي ينتبهله (أحمر)، ومعلومة (رمادي). */
 export function notesFor(r: Who, avgGrams: number): Note[] {
   const m = r.m, out: Note[] = [];
   const add = (tone: NoteTone, text: string) => out.push({ tone, text });
   const enough = m.invoices >= 5;
   // البيع
-  if (m.grams > avgGrams * 1.2) add("good", "يبيع وزن أكثر من زملائه");
-  else if (m.grams < avgGrams * 0.5) add("bad", "وزنه المباع قليل مقارنة بزملائه");
-  if (r.prev && r.prev.grams > 0) {
-    const ch = ((m.grams - r.prev.grams) / r.prev.grams) * 100;
+  if (m.fair.grams > avgGrams * 1.2) add("good", "يبيع وزن أكثر من زملائه");
+  else if (m.fair.grams < avgGrams * 0.5) add("bad", "وزنه المباع قليل مقارنة بزملائه");
+  if (r.prev && r.prev.fair.grams > 0) {
+    const ch = ((m.fair.grams - r.prev.fair.grams) / r.prev.fair.grams) * 100;
     if (ch >= 15) add("good", `زاد عن الفترة اللي قبلها (+${f(ch)}%)`);
     if (ch <= -15) add("bad", `نقص عن الفترة اللي قبلها (${f(ch)}%)`);
   }
@@ -444,7 +444,7 @@ const vsBranch = (p: number | null, b: number | null): Stat["tone"] => (p === nu
 export function PersonCard({ r, rank, notes, showEval }: { r: Who; rank: number; notes: Note[]; showEval: boolean }) {
   const m = r.m;
   const cust = m.custPct ?? m.phonePct;
-  const ch = r.prev && r.prev.grams > 0 ? ((m.grams - r.prev.grams) / r.prev.grams) * 100 : null;
+  const ch = r.prev && r.prev.fair.grams > 0 ? ((m.fair.grams - r.prev.fair.grams) / r.prev.fair.grams) * 100 : null;
   return (
     <Card className="space-y-2.5 p-3">
       <div className="flex items-start justify-between gap-2">
@@ -465,7 +465,7 @@ export function PersonCard({ r, rank, notes, showEval }: { r: Who; rank: number;
         </div>
       )}
       <StatGrid title="البيع" items={[
-        { label: "الوزن", value: `${f(m.grams, m.grams >= 100 ? 0 : 1)} جم`, sub: ch === null ? null : `${ch >= 0 ? "▲" : "▼"}${f(Math.abs(ch))}% عن قبل`, tone: ch === null ? "" : ch >= 15 ? "good" : ch <= -15 ? "bad" : "" },
+        { label: "الوزن", value: `${f(m.grams, m.grams >= 100 ? 0 : 1)} جم`, sub: [split21(m.grams, m.grams21), ch === null ? null : `${ch >= 0 ? "▲" : "▼"}${f(Math.abs(ch))}% عن قبل`].filter(Boolean).join(" — ") || null, tone: ch === null ? "" : ch >= 15 ? "good" : ch <= -15 ? "bad" : "" },
         { label: "الفواتير", value: f(m.invoices), sub: `${f(m.avgInv, 1)} جم للفاتورة` },
         { label: "من وزن فرعه", value: pctS(m.share) },
         { label: "أكبر فاتورة", value: f(m.biggest), sub: "د.ل" },
@@ -516,7 +516,7 @@ const SORTS: { key: SortKey; label: string }[] = [
 export function FullList({ rows, unsold, showEval }: { rows: Who[]; unsold: { name: string; branch: string }[]; showEval: boolean }) {
   const [sort, setSort] = useState<SortKey>("score");
   const [onlyBad, setOnlyBad] = useState(false);
-  const avgGrams = rows.reduce((a, r) => a + r.m.grams, 0) / (rows.length || 1);
+  const avgGrams = rows.reduce((a, r) => a + r.m.fair.grams, 0) / (rows.length || 1);
   // السعر: كم أغلى ولا أرخص من فرعه (موزون بالعيارين).
   const priceVs = (m: M) => {
     const parts = [[m.p18, m.b18, m.g18], [m.p21, m.b21, m.g21]].filter(([p, b]) => p !== null && b) as number[][];
@@ -527,7 +527,7 @@ export function FullList({ rows, unsold, showEval }: { rows: Who[]; unsold: { na
     .filter((x) => !onlyBad || x.notes.some((n) => n.tone === "bad"));
   const bad = (x: { notes: Note[] }) => x.notes.filter((n) => n.tone === "bad").length;
   const key: Record<SortKey, (x: (typeof list)[number]) => number> = {
-    score: (x) => x.r.score, grams: (x) => x.r.m.grams, price: (x) => priceVs(x.r.m),
+    score: (x) => x.r.score, grams: (x) => x.r.m.fair.grams, price: (x) => priceVs(x.r.m),
     cust: (x) => x.r.m.custPct ?? x.r.m.phonePct, card: (x) => x.r.m.cardPct ?? -1, issues: (x) => bad(x),
   };
   list.sort((a, b) => key[sort](b) - key[sort](a));

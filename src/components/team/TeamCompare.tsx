@@ -2,6 +2,7 @@
 // الذهب، وتسجيل اسم ورقم الزبون، وتقييم الموظفين (من تقييمهم لبعض) في سطر واحد لكل موظف.
 // الضغط على فرع في الجدول ينزل لموظفينه، والضغط على موظف يفتح تفاصيله تحت سطره.
 // الحساب نفسه في teamBlocks.ts (تستعمله صفحة الفرع برضو).
+import { split21 } from "@/lib/karat21";
 import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
@@ -63,9 +64,11 @@ export default function TeamCompare() {
 type Metric = { key: string; label: string; get: (b: Block) => number | null; fmt: (v: number, b: Block) => string; lowerBetter?: boolean; neutral?: boolean };
 const METRICS: Metric[] = [
   { key: "lyd", label: "المبيعات (ألف د.ل)", get: (b) => b.sales.lyd / 1000, fmt: (v) => int(v) },
-  { key: "grams", label: "الوزن (جم)", get: (b) => b.sales.grams, fmt: (v) => int(v) },
+  { key: "g18", label: "وزن عيار 18 (جم)", get: (b) => b.sales.grams - b.sales.g21, fmt: (v) => int(v) },
+  { key: "g21", label: "وزن عيار 21 (جم)", get: (b) => b.sales.g21 || null, fmt: (v) => int(v), neutral: true },
+  { key: "grams", label: "الوزن الكلي (جم)", get: (b) => b.sales.grams, fmt: (v) => int(v), neutral: true },
   { key: "inv", label: "الفواتير", get: (b) => b.sales.invoices, fmt: (v) => int(v) },
-  { key: "avg", label: "وزن الفاتورة", get: (b) => avgInv(b.sales), fmt: (v) => v.toFixed(1) },
+  { key: "avg", label: "وزن الفاتورة (18)", get: (b) => avgInv(b.sales), fmt: (v) => v.toFixed(1) },
   { key: "above", label: "فوق الذهب", get: (b) => abovePct(b.sales), fmt: (v) => `${Math.round(v)}%` },
   { key: "cust", label: "اسم ورقم الزبون", get: (b) => custPct(b.sales), fmt: (v) => `${Math.round(v)}%` },
   { key: "eval", label: "تقييم الموظفين", get: (b) => b.evalAvg, fmt: (v) => f1(v) },
@@ -134,14 +137,14 @@ export function BranchCard({ b, open, setOpen, title }: {
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <h3 className="font-bold">{title ?? b.name}</h3>
         <span className="text-[11px] text-muted-foreground tabular-nums">
-          {int(b.sales.grams)} جم · {int(b.sales.invoices)} فاتورة{b.evalAvg != null ? ` · التقييم ${f1(b.evalAvg)}` : ""}
+          {int(b.sales.grams)} جم{b.sales.g21 ? ` (${split21(b.sales.grams, b.sales.g21)})` : ""} · {int(b.sales.invoices)} فاتورة{b.evalAvg != null ? ` · التقييم ${f1(b.evalAvg)}` : ""}
         </span>
       </div>
       <table className="w-full text-xs tabular-nums">
         <thead>
           <tr className="text-[10px] text-muted-foreground">
             <th className="py-1 text-right font-normal">الاسم</th>
-            <th className="px-1 font-normal">الوزن</th>
+            <th className="px-1 font-normal">وزن 18</th>
             <th className="px-1 font-normal">فوق الذهب</th>
             <th className="px-1 font-normal">الزبون</th>
             <th className="px-1 font-normal">التقييم</th>
@@ -162,7 +165,7 @@ export function BranchCard({ b, open, setOpen, title }: {
                     </span>
                     {l.person && <Badges p={l.person} />}
                   </td>
-                  <td className="px-1 text-center">{l.sales ? int(l.sales.grams) : "—"}</td>
+                  <td className="px-1 text-center">{l.sales ? int(l.sales.grams - l.sales.g21) : "—"}{!!l.sales?.g21 && <span className="block text-[9px] text-primary">+{int(l.sales.g21)} ع21</span>}</td>
                   <td className="px-1 text-center">{l.sales && abovePct(l.sales) != null ? `${Math.round(abovePct(l.sales)!)}%` : "—"}</td>
                   <td className={`px-1 text-center ${custTone(custPct(l.sales))}`}>{custPct(l.sales) == null ? "—" : `${Math.round(custPct(l.sales)!)}%`}</td>
                   <td className={`px-1 text-center font-bold ${grade(ev).text}`}>{l.person ? f1(ev) : ""}</td>
@@ -190,7 +193,7 @@ function LineDetail({ l }: { l: Line }) {
   const s = l.sales;
   const cells: [string, string][] = [
     ...(s ? ([
-      ["المبيعات", `${int(s.lyd)} د.ل`], ["الفواتير", int(s.invoices)], ["وزن الفاتورة", avgInv(s) == null ? "—" : `${avgInv(s)!.toFixed(1)} جم`],
+      ["المبيعات", `${int(s.lyd)} د.ل`], ["الفواتير", int(s.invoices)], ["وزن الفاتورة (18)", avgInv(s) == null ? "—" : `${avgInv(s)!.toFixed(1)} جم`],
       ["فوق الذهب", abovePct(s) == null ? "—" : `${Math.round(abovePct(s)!)}%`], ["اسم ورقم الزبون", custPct(s) == null ? "—" : `${Math.round(custPct(s)!)}%`],
     ] as [string, string][]) : []),
     ...(p ? ([

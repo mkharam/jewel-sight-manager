@@ -10,20 +10,20 @@ import { buildBoard, type Duty, type Person } from "@/lib/evalBoard";
 import { matchPeople } from "@/lib/teamMatch";
 import { fetchEntryLag, type EntryStat } from "@/lib/entryLag";
 
-type EvalRow = { branch_code: string; branch_name: string; sman: string; salesman_name: string; invoices: number; grams: number; amount: number };
+type EvalRow = { branch_code: string; branch_name: string; sman: string; salesman_name: string; invoices: number; grams: number; grams_21: number; amount: number };
 type GoldRow = { branch_code: string; sman: string; valued_grams: number; amount_lyd: number; gold_lyd: number };
 type CapRow = { branch_code: string; sman: string; invoices: number; with_both: number };
 type Seller = { branch_code: string; sman: string; name: string; profile_id: string | null; shared?: boolean };
 
-export type Sales = { grams: number; invoices: number; lyd: number; goldLyd: number; valuedLyd: number; capInv: number; capBoth: number };
-const noSales = (): Sales => ({ grams: 0, invoices: 0, lyd: 0, goldLyd: 0, valuedLyd: 0, capInv: 0, capBoth: 0 });
+export type Sales = { grams: number; /** منها عيار 21 (فرعين بس) — المقارنة بالباقي. */ g21: number; invoices: number; lyd: number; goldLyd: number; valuedLyd: number; capInv: number; capBoth: number };
+const noSales = (): Sales => ({ grams: 0, g21: 0, invoices: 0, lyd: 0, goldLyd: 0, valuedLyd: 0, capInv: 0, capBoth: 0 });
 const plus = (a: Sales, b: Sales): Sales => ({
-  grams: a.grams + b.grams, invoices: a.invoices + b.invoices, lyd: a.lyd + b.lyd, goldLyd: a.goldLyd + b.goldLyd,
+  grams: a.grams + b.grams, g21: a.g21 + b.g21, invoices: a.invoices + b.invoices, lyd: a.lyd + b.lyd, goldLyd: a.goldLyd + b.goldLyd,
   valuedLyd: a.valuedLyd + b.valuedLyd, capInv: a.capInv + b.capInv, capBoth: a.capBoth + b.capBoth,
 });
 export const abovePct = (s: Sales | null) => (s && s.goldLyd > 0 ? (s.valuedLyd / s.goldLyd - 1) * 100 : null);
 export const custPct = (s: Sales | null) => (s && s.capInv > 0 ? (s.capBoth / s.capInv) * 100 : null);
-export const avgInv = (s: Sales | null) => (s && s.invoices > 0 ? s.grams / s.invoices : null);
+export const avgInv = (s: Sales | null) => (s && s.invoices > 0 ? (s.grams - s.g21) / s.invoices : null);
 const num = (v: unknown) => Number(v ?? 0);
 export const int = (v: number | null) => (v == null ? "—" : Math.round(v).toLocaleString("en-US"));
 
@@ -88,7 +88,7 @@ export function useTeamBlocks(from: string, to: string) {
       const key = k(r.branch_code, r.sman);
       sellerName.set(key, r.salesman_name);
       if (!nameOf.has(r.branch_code)) nameOf.set(r.branch_code, r.branch_name);
-      sales.set(key, plus(sales.get(key) ?? noSales(), { ...noSales(), grams: num(r.grams), invoices: num(r.invoices), lyd: num(r.amount) / 1000 }));
+      sales.set(key, plus(sales.get(key) ?? noSales(), { ...noSales(), grams: num(r.grams), g21: num(r.grams_21), invoices: num(r.invoices), lyd: num(r.amount) / 1000 }));
     }
     for (const g of d.gold) {
       const key = k(g.branch_code, g.sman);
@@ -127,7 +127,7 @@ export function useTeamBlocks(from: string, to: string) {
         lines.push({ key: `s:${key}`, name: s.name, role: "seller", sales: sl, person: null, seller: key });
       }
       const rank = (l: Line) => (l.role === "manager" ? 0 : l.role === "employee" ? 1 : 2);
-      lines.sort((a, b) => rank(a) - rank(b) || (b.sales?.grams ?? -1) - (a.sales?.grams ?? -1));
+      lines.sort((a, b) => rank(a) - rank(b) || (b.sales ? b.sales.grams - b.sales.g21 : -1) - (a.sales ? a.sales.grams - a.sales.g21 : -1));
       const total = [...sales.entries()].filter(([key]) => key.startsWith(`${code}|`)).reduce((a, [, v]) => plus(a, v), noSales());
       const finals = lines.map((l) => l.person?.final).filter((v): v is number => v != null);
       const mgr = lines.find((l) => l.role === "manager")?.person ?? null;

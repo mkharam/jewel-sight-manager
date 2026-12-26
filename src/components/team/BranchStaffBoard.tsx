@@ -5,6 +5,7 @@
 // ترتيب واحد (النقاط، الوزن، الفواتير، القيمة، الربح، السعر، تسجيل الزبون، الولاء، في وقتها، الملاحظات) يمشي على الكل.
 // نقاط الفرع: ترتيبه بين الفروع؛ نقاط الموظف: ترتيبه بين كل البائعين — بنفس مقاييس وأوزان «أرقام البائعين».
 // على اللابتوب كل الأعمدة باينة؛ على التليفون أعمدة أقل (والكرت الكامل بالضغط على الموظف).
+import { split21 } from "@/lib/karat21";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -84,7 +85,7 @@ function StaffTable({ rows, overall, inBranch, total, showBranch, avgGrams, open
             <th className={`${TH} text-right`}>الموظف</th>
             {showBranch && <th className={`${TH} text-right ${MD}`}>الفرع</th>}
             <th className={TH}>النقاط</th>
-            <th className={TH}>الوزن</th>
+            <th className={TH}>وزن 18</th>
             <th className={TH}>التغيير</th>
             <th className={`${TH} ${MD}`}>من فرعه</th>
             <th className={TH}>الجرام 18</th>
@@ -100,7 +101,7 @@ function StaffTable({ rows, overall, inBranch, total, showBranch, avgGrams, open
         </thead>
         <tbody>
           {rows.map((p) => {
-            const m = p.m, c = chg(m.grams, p.prev?.grams), ns = notesFor(p, avgGrams), bad = ns.filter((n) => n.tone === "bad").length;
+            const m = p.m, c = chg(m.fair.grams, p.prev?.fair.grams), ns = notesFor(p, avgGrams), bad = ns.filter((n) => n.tone === "bad").length;
             const pv = priceVs(m), isOpen = open === p.id, o = overall.get(p.id) ?? 0, b = inBranch.get(p.id);
             return (
               <Fragment key={p.id}>
@@ -112,7 +113,7 @@ function StaffTable({ rows, overall, inBranch, total, showBranch, avgGrams, open
                   <td className={`${TD} text-right font-semibold`}>{p.name}{showBranch && <span className="block text-[10px] font-normal text-muted-foreground md:hidden">{p.sub.replace(/^\d+\s*-\s*/, "")}</span>}</td>
                   {showBranch && <td className={`${TD} text-right ${MD}`}>{p.sub.replace(/^\d+\s*-\s*/, "")}</td>}
                   <td className={TD}><ScoreCell r={p} /></td>
-                  <td className={TD}>{f(m.grams)}</td>
+                  <td className={TD}>{f(m.fair.grams)}{!!m.grams21 && <span className="block text-[9px] text-primary">+{f(m.grams21)} ع21</span>}</td>
                   <td className={TD}><Delta c={c} /></td>
                   <td className={`${TD} ${MD}`}>{pctS(m.share)}</td>
                   <td className={`${TD} ${pv === null ? "" : pv > 0.02 ? GOOD : pv < -0.02 ? BAD : ""}`}>{f(m.p18)}{m.b18 ? <span className="block text-[9px] text-muted-foreground">فرعه {f(m.b18)}</span> : null}</td>
@@ -148,7 +149,7 @@ function BranchTable({ rows, entry, ops, blocks, staffCount, onPick }: {
             <th className={`${TH} text-right`}>#</th>
             <th className={`${TH} text-right`}>الفرع</th>
             <th className={TH}>النقاط</th>
-            <th className={TH}>الوزن</th>
+            <th className={TH}>وزن 18</th>
             <th className={TH}>التغيير</th>
             <th className={`${TH} ${MD}`}>القيمة</th>
             <th className={`${TH} ${LG}`}>الربح</th>
@@ -173,8 +174,8 @@ function BranchTable({ rows, entry, ops, blocks, staffCount, onPick }: {
                 <td className={`${TD} text-right font-bold`}>{medal(i)}</td>
                 <td className={`${TD} text-right font-semibold text-primary`}>{r.name.replace(/^\d+\s*-\s*/, "")}<span className="text-[10px] text-muted-foreground"> {r.id}</span></td>
                 <td className={TD}><ScoreCell r={r} /></td>
-                <td className={TD}>{f(m.grams)}</td>
-                <td className={TD}><Delta c={chg(m.grams, r.prev?.grams)} big={10} /></td>
+                <td className={TD}>{f(m.fair.grams)}{!!m.grams21 && <span className="block text-[9px] text-primary">+{f(m.grams21)} ع21</span>}</td>
+                <td className={TD}><Delta c={chg(m.fair.grams, r.prev?.fair.grams)} big={10} /></td>
                 <td className={`${TD} ${MD}`}>{f(lyd(m))}</td>
                 <td className={`${TD} ${LG}`}>{f(m.profitLyd)}</td>
                 <td className={TD}>{f(m.invoices)}</td>
@@ -212,13 +213,13 @@ export default function BranchStaffBoard() {
   // سرعة الرد في قروب الواتساب (لو تحمّل ملف للفترة هذي).
   const wa = useWaReplies(from, to).result;
   const blocks = staff.team.blocks;
-  const avgGrams = staff.who.reduce((a, r) => a + r.m.grams, 0) / (staff.who.length || 1);
+  const avgGrams = staff.who.reduce((a, r) => a + r.m.fair.grams, 0) / (staff.who.length || 1);
 
   const branchVal = (r: Who): number => {
     const m = r.m;
     switch (sort) {
       case "score": return r.score;
-      case "grams": return m.grams;
+      case "grams": return m.fair.grams;
       case "inv": return m.invoices;
       case "lyd": return lyd(m);
       case "profit": return m.profitLyd ?? -Infinity;
@@ -233,7 +234,7 @@ export default function BranchStaffBoard() {
     const m = r.m;
     switch (sort) {
       case "score": return r.score;
-      case "grams": return m.grams;
+      case "grams": return m.fair.grams;
       case "inv": return m.invoices;
       case "lyd": return lyd(m);
       case "profit": return m.profitLyd ?? -Infinity;
@@ -312,7 +313,7 @@ export default function BranchStaffBoard() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-base font-bold">{medal(i)}{i >= 3 ? "." : ""} {r.name}</p>
-                        <p className="text-xs text-muted-foreground">{f(r.m.grams)} جم · {f(r.m.invoices)} فاتورة · {f(lyd(r.m))} د.ل{b ? ` · ${b.people} موظف في التطبيق` : ""}</p>
+                        <p className="text-xs text-muted-foreground">{f(r.m.grams)} جم{r.m.grams21 ? ` (${split21(r.m.grams, r.m.grams21)})` : ""} · {f(r.m.invoices)} فاتورة · {f(lyd(r.m))} د.ل{b ? ` · ${b.people} موظف في التطبيق` : ""}</p>
                       </div>
                       <div className="shrink-0 text-center">
                         <p className={`text-2xl font-black leading-none tabular-nums ${scoreTone(r.score)}`}>{r.score}</p>

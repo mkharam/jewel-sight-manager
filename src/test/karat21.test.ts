@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { board21, without21, type K21Row } from "@/lib/karat21";
+import { board21, of21, split21, without21, type K21Row } from "@/lib/karat21";
 
 const row = (p: Partial<K21Row>): K21Row => ({
   branch_code: "01", sman: "01", seller: "احمد", invoice_no: "1", invoice_date: "2026-11-05", pieces: 1, grams: 100,
@@ -22,5 +22,11 @@ describe("عيار 21 بروحه", () => {
     expect(b[0].now.grams).toBe(20);
     expect(b[0].year.grams).toBe(120);
     expect(b[1].year.invoices).toBe(0);
+  });
+  it("الوزن الكلي ينكتب مفصول، وبلا عيار 21 ما يطلع شي", () => {
+    const g = of21([{ branch_code: "01", ym: "2026-11", grams: 600, lyd: 9 }, { branch_code: "01", ym: "2026-10", grams: 50, lyd: 1 }, { branch_code: "03", ym: "2026-11", grams: 33, lyd: 1 }], "01");
+    expect(g).toEqual({ g21: 650, s21: 10 });
+    expect(split21(3764, g.g21)).toBe("عيار 18: 3,114 · عيار 21: 650 جم");
+    expect(split21(3764, 0)).toBeNull();
   });
 });

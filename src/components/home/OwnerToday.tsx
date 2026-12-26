@@ -1,13 +1,14 @@
 // للمدير العام في أول الرئيسية: «اليوم في المحلات» — مبيعات اليوم في كل فرع من أمارسوفت، وتنبيه لو انمسحت
 // فاتورة، والضغط على فرع يفتح صفحته الكاملة. نفس بيانات «المحلات ← اليوم» (daily_amarsoft) ونفس الكاش،
 // فلما يفتح التفاصيل ما يستناش تحميل ثاني.
+import { fetch21, of21, split21 } from "@/lib/karat21";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ChevronLeft, Loader2, Store } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { sb, tripoliToday } from "@/lib/amarsoft";
+import { daysToRange, sb, tripoliToday } from "@/lib/amarsoft";
 
-type DayBranch = { code: string; name: string; sales: number; net_ld: number; grams: number; deleted_today: number };
+type DayBranch = { code: string; name: string; sales: number; net_ld: number; grams: number; g21?: number; deleted_today: number };
 type DayData = { branches?: DayBranch[]; sync?: { amarsoft_at: string | null } };
 
 const n0 = (n: number | null | undefined) => Math.round(Number(n ?? 0)).toLocaleString("en-US");
@@ -22,9 +23,11 @@ export default function OwnerToday() {
   const { data, isLoading, error } = useQuery({
     queryKey: ["daily-amarsoft", day],
     queryFn: async () => {
-      const { data, error } = await sb.rpc("daily_amarsoft", { p_day: day });
+      const r = daysToRange(day, day);
+      const [{ data, error }, k21] = await Promise.all([sb.rpc("daily_amarsoft", { p_day: day }), fetch21(r.start, r.end)]);
       if (error) throw error;
-      return data as DayData;
+      const d = data as DayData;
+      return { ...d, branches: (d.branches ?? []).map((b) => ({ ...b, g21: of21(k21, b.code).g21 })) };
     },
     refetchInterval: 60_000,
   });
@@ -71,6 +74,7 @@ export default function OwnerToday() {
                       <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{g1(Number(b.grams))} جم · {invs(Number(b.sales))}</span>
                     </div>
                   )}
+                  {!!b.g21 && <p className="text-[11px] font-semibold text-primary">{split21(Number(b.grams), b.g21)}</p>}
                 </div>
                 <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
               </Link>

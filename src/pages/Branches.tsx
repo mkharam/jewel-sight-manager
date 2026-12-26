@@ -1,6 +1,7 @@
 // الفروع: شن دار كل فرع (مبيعات، وزن، سعر الغرام، مصنعية، مخزون، ممسوح ومعدّل)، وصفحة لكل فرع فيها كل شي
 // عليه في مكان واحد: الأرقام، يوم بيوم، موظفينه (المبيعات، فوق الذهب، تسجيل الزبون، التقييم، ومتابعة المشرف)،
 // المخزون حسب العيار، والفواتير الممسوحة والمعدّلة — بلا ما تدوّر في صفحات ثانية.
+import { fetch21, of21, split21 } from "@/lib/karat21";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -20,6 +21,8 @@ type Overview = {
   branch_code: string; branch_id: string; branch_name: string; invoices: number; returns: number; tagged: number;
   grams: number; pure_grams: number; sales_dirhams: number; making_dirhams: number; making_cost_dirhams: number;
   stock_pieces: number; stock_grams: number; salesmen: number; customers: number; deleted: number; edited: number; last_sale: string | null;
+  /** عيار 21 (الأندلس والجرابة بس): وزنه بالجرام وقيمته بالدينار — داخل في grams و sales_dirhams. */
+  g21: number; s21: number;
 };
 type Day = { day: string; invoices: number; grams: number; sales_dirhams: number };
 type StockRow = { branch_code: string; karat: string | null; pieces: number; grams: number };
@@ -51,9 +54,9 @@ function useOverview(period: Sel) {
     queryKey: ["amarsoft-branch-overview", period],
     queryFn: async () => {
       const { start, end } = range(period);
-      const { data, error } = await sb.rpc("amarsoft_branch_overview", { p_start: start, p_end: end });
+      const [{ data, error }, k21] = await Promise.all([sb.rpc("amarsoft_branch_overview", { p_start: start, p_end: end }), fetch21(start, end)]);
       if (error) throw error;
-      return (data ?? []) as Overview[];
+      return ((data ?? []) as Overview[]).map((o) => ({ ...o, ...of21(k21, o.branch_code) }));
     },
   });
 }
@@ -90,7 +93,8 @@ function PeriodTabs({ period, setPeriod }: { period: Sel; setPeriod: (p: Sel) =>
   );
 }
 
-const perGram = (o: Pick<Overview, "sales_dirhams" | "grams">) => (Number(o.grams) ? o.sales_dirhams / 1000 / Number(o.grams) : 0);
+/** سعر الغرام لعيار 18 بس — باش الفرع اللي عنده عيار 21 ما يبانش أغلى. */
+const perGram = (o: Overview) => { const g = Number(o.grams) - o.g21; return g > 0 ? (o.sales_dirhams / 1000 - o.s21) / g : 0; };
 const n0 = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 0 });
 
 export default function Branches() {
@@ -102,8 +106,8 @@ function BranchList() {
   const [period, setPeriod] = useState<Sel>("month");
   const { data, isLoading } = useOverview(period);
   const total = useMemo(() => (data ?? []).reduce((t, o) => ({
-    sales: t.sales + Number(o.sales_dirhams), grams: t.grams + Number(o.grams), invoices: t.invoices + Number(o.invoices),
-  }), { sales: 0, grams: 0, invoices: 0 }), [data]);
+    sales: t.sales + Number(o.sales_dirhams), grams: t.grams + Number(o.grams), g21: t.g21 + o.g21, invoices: t.invoices + Number(o.invoices),
+  }), { sales: 0, grams: 0, g21: 0, invoices: 0 }), [data]);
   const best = Math.max(1, ...(data ?? []).map((o) => Number(o.sales_dirhams)));
 
   return (
@@ -112,7 +116,7 @@ function BranchList() {
       <PeriodTabs period={period} setPeriod={setPeriod} />
       <Card className="p-4 bg-gold-soft border-primary/30 grid grid-cols-3 text-center gap-2">
         <div><div className="text-xs text-muted-foreground">المبيعات</div><div className="font-bold text-lg">{formatLD(total.sales)}</div></div>
-        <div><div className="text-xs text-muted-foreground">الوزن</div><div className="font-bold text-lg">{formatGrams(total.grams)}</div></div>
+        <div><div className="text-xs text-muted-foreground">الوزن</div><div className="font-bold text-lg">{formatGrams(total.grams)}</div><div className="text-[11px] text-muted-foreground">{split21(total.grams, total.g21)}</div></div>
         <div><div className="text-xs text-muted-foreground">الفواتير</div><div className="font-bold text-lg">{total.invoices}</div></div>
       </Card>
       {isLoading ? (
@@ -132,7 +136,8 @@ function BranchList() {
                 <div className="grid grid-cols-3 gap-2 text-sm">
                   <span>{o.invoices} فاتورة</span>
                   <span>{formatGrams(o.grams)}</span>
-                  <span>{n0(perGram(o))} د.ل/جم</span>
+                  <span>{n0(perGram(o))} د.ل/جم{o.g21 ? " (18)" : ""}</span>
+                  {!!o.g21 && <span className="col-span-3 text-xs font-semibold text-primary">{split21(Number(o.grams), o.g21)}</span>}
                   <span className="text-muted-foreground">مخزون {n0(Number(o.stock_pieces))} قطعة</span>
                   <span className="text-muted-foreground">{o.salesmen ? `${o.tagged}/${o.invoices} بالبائع` : "بدون بائعين"}</span>
                   <span className={Number(o.deleted) ? "text-destructive font-bold" : "text-muted-foreground"}>ممسوحة {o.deleted}</span>
@@ -221,9 +226,9 @@ function BranchDetail({ code }: { code: string }) {
           {/* الأساسي بس قدام؛ الباقي تحت «كل الأرقام». */}
           <div className="grid grid-cols-2 gap-2">
             <Stat label="المبيعات" value={formatLD(o.sales_dirhams)} tone="good" />
-            <Stat label="الوزن المباع" value={formatGrams(o.grams)} />
+            <Stat label="الوزن المباع" value={<>{formatGrams(o.grams)}{!!o.g21 && <span className="block text-xs font-semibold text-muted-foreground">{split21(Number(o.grams), o.g21)}</span>}</>} />
             <Stat label="الفواتير" value={`${o.invoices}${o.returns ? ` (+${o.returns} مرتجع)` : ""}`} />
-            <Stat label="متوسط سعر الغرام" value={`${n0(perGram(o))} د.ل`} />
+            <Stat label={o.g21 ? "سعر الغرام عيار 18" : "متوسط سعر الغرام"} value={`${n0(perGram(o))} د.ل`} />
           </div>
           <Fold title="كل الأرقام" note={Number(o.deleted) ? `${o.deleted} ممسوحة` : undefined} bad={!!Number(o.deleted)}>
             <div className="grid grid-cols-2 gap-2">

@@ -1,4 +1,6 @@
 // عيار 21 موجود في حي الأندلس والجرابة بس: ما يدخلش في وزن المقارنة بين الفروع والموظفين، ويتقارن بروحه بينهم.
+import { sb } from "@/lib/amarsoft";
+
 export type K21Row = {
   branch_code: string; sman: string; seller: string; invoice_no: string; invoice_date: string; pieces: number; grams: number;
   amount_lyd: number; gold_lyd: number | null; only21: boolean; items: string | null;
@@ -36,4 +38,23 @@ export function board21(rows: K21Row[], from: string) {
     }).sort((a, b) => b.now.grams - a.now.grams || b.year.grams - a.year.grams);
     return { code, now: sum21(rs.filter((r) => r.invoice_date >= from)), year: sum21(rs), sellers };
   }).sort((a, b) => b.now.grams - a.now.grams || b.year.grams - a.year.grams);
+}
+
+/** وزن وقيمة عيار 21 لكل فرع، شهر بشهر (karat21_monthly). */
+export type K21Month = { branch_code: string; ym: string; grams: number; lyd: number };
+export async function fetch21(start: string, end: string): Promise<K21Month[]> {
+  const { data, error } = await sb.rpc("karat21_monthly", { p_start: start, p_end: end });
+  if (error) throw error;
+  return ((data ?? []) as K21Month[]).map((x) => ({ ...x, grams: N(x.grams), lyd: N(x.lyd) }));
+}
+/** عيار 21 لفرع: الوزن والقيمة بالدينار. */
+export function of21(rows: K21Month[], code: string) {
+  const rs = rows.filter((r) => r.branch_code === code);
+  return { g21: rs.reduce((a, r) => a + r.grams, 0), s21: rs.reduce((a, r) => a + r.lyd, 0) };
+}
+/** «عيار 18: 300 · عيار 21: 50 جم» — تحت الوزن الكلي. فاضي لو ما فيش عيار 21. */
+export function split21(total: number, g21: number): string | null {
+  if (!(Math.abs(g21) > 0.005)) return null;
+  const t = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 1 });
+  return `عيار 18: ${t(total - g21)} · عيار 21: ${t(g21)} جم`;
 }

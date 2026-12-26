@@ -2,6 +2,7 @@
 //   فوق: مبيعات اليوم، وتنبيهات بكل حاجة تحتاج تصرّف (فرع ما باعش، فاتورة انحذفت، خصم ولاء ما تسجّلش…).
 //   تحت: كل فرع، الولاء (من دخل، من ركّب البطاقة، من طلع مستوى)، الفواتير اللي انحذفت ولا تعدّلت، وكل فاتورة.
 // اليوم ولا أمس ولا أي تاريخ؛ اليوم يتحدّث كل دقيقة. كل الأرقام من daily_amarsoft في قاعدة البيانات.
+import { fetch21, of21, split21 } from "@/lib/karat21";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -13,11 +14,11 @@ import type { LucideIcon } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { periodDays, sb, tripoliToday } from "@/lib/amarsoft";
+import { daysToRange, periodDays, sb, tripoliToday } from "@/lib/amarsoft";
 import { SYNC_REASON_AR } from "@/lib/loyalty";
 
 type Branch = {
-  code: string; name: string; sales: number; returns: number; deleted: number; net_ld: number; grams: number;
+  code: string; name: string; sales: number; returns: number; deleted: number; net_ld: number; grams: number; g21?: number;
   with_phone: number; members: number; stamp_members: number; first_at: string | null; last_at: string | null;
   edited: number; deleted_today: number; pay: Record<string, number>; salesmen: { name: string; n: number; ld: number }[];
 };
@@ -109,9 +110,11 @@ export default function AmarsoftDay() {
   const { data, isLoading, isFetching, error } = useQuery({
     queryKey: ["daily-amarsoft", day],
     queryFn: async () => {
-      const { data, error } = await sb.rpc("daily_amarsoft", { p_day: day });
+      const r = daysToRange(day, day);
+      const [{ data, error }, k21] = await Promise.all([sb.rpc("daily_amarsoft", { p_day: day }), fetch21(r.start, r.end)]);
       if (error) throw error;
-      return data as Day;
+      const d = data as Day;
+      return { ...d, branches: (d.branches ?? []).map((b) => ({ ...b, g21: of21(k21, b.code).g21 })) };
     },
     refetchInterval: isToday ? 60_000 : false,
     placeholderData: (prev) => prev,
@@ -254,6 +257,7 @@ function BranchCard({ b, members, isToday }: { b: Branch; members: number; isTod
       <p className="text-xs text-muted-foreground">
         {b.sales ? `${invs(b.sales)} · ${g2(b.grams)} جم` : isToday ? "ما فيش فواتير لين توا" : "ما باعش"}{b.returns ? ` · ${b.returns} مرتجع` : ""}
         {b.first_at && b.last_at ? ` · ${b.first_at === b.last_at ? clock(b.first_at) : `من ${clock(b.first_at)} لـ ${clock(b.last_at)}`}` : ""}
+        {!!b.g21 && <span className="block font-semibold text-primary">{split21(Number(b.grams), b.g21)}</span>}
       </p>
       {payText(b.pay) && <p className="text-xs text-muted-foreground">{payText(b.pay)}</p>}
       {b.salesmen.length > 0 && (

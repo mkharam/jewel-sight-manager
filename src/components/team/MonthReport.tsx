@@ -7,6 +7,7 @@
 //  • الفروع جنب بعض (جدول بالمجموع)، ورسم آخر 12 شهر، وسعر الذهب الخام، والربح بالدينار، والمخزون، والديون المفتوحة.
 // مصمّمة للابتوب (العرض على مجلس الإدارة) والآيباد والتليفون: الجداول تساع، والكروت عمودين ولا ثلاثة على الشاشة العريضة.
 // يتنسخ ولا يتبعت واتساب ولا يتحمّل Excel ولا يتطبع. نفس الحساب اللي في «أرقام البائعين» و«المقارنة».
+import { fetch21, split21 } from "@/lib/karat21";
 import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, Download, Loader2, MessageCircle, Printer } from "lucide-react";
@@ -16,7 +17,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import MonthPicker from "@/components/MonthPicker";
 import { usePeriodParam } from "@/hooks/usePeriodParam";
-import { sb, periodDays, prevMonth, monthName, tripoliToday, isMonthPeriod, type Period } from "@/lib/amarsoft";
+import { daysToRange, sb, periodDays, prevMonth, monthName, tripoliToday, isMonthPeriod, type Period } from "@/lib/amarsoft";
 import { useEntryLag, useEntryLagByBranchId, type EntryStat } from "@/lib/entryLag";
 import { summaryText } from "@/lib/evalBoard";
 import { FullList, StatGrid, f, loadWeights, notesFor, useStaffNumbers, type M, type Note, type Who } from "@/pages/StaffEval";
@@ -31,7 +32,7 @@ export type Ops = {
 
 type Stock = { branch_code: string; pieces: number; grams: number; g18: number; g21: number; old_pieces: number; old_grams: number };
 type Debt = { branch_code: string; n: number; open: number };
-type TrendRow = { ym: string; branch_code: string; grams: number; lyd: number; invoices: number };
+type TrendRow = { ym: string; branch_code: string; grams: number; /** الوزن بلا عيار 21. */ g18: number; lyd: number; invoices: number };
 type GoldRow = { ym: string; raw18: number; raw21: number; days: number };
 const num = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "string" && k !== "branch_code" && k !== "ym" ? Number(v) : v])) as T;
 
@@ -48,7 +49,7 @@ const NOTE_CLS: Record<Note["tone"], string> = {
 export function branchNotes(m: M, prev: M | undefined, o: Ops | undefined, e: EntryStat | undefined, b: Block | undefined): Note[] {
   const out: Note[] = [];
   const add = (tone: Note["tone"], text: string) => out.push({ tone, text });
-  const c = chg(m.grams, prev?.grams);
+  const c = chg(m.fair.grams, prev?.fair.grams); // عيار 18 — عيار 21 عند فرعين بس
   if (c !== null && c >= 10) add("good", `الوزن زاد ${f(c)}% عن الشهر اللي قبله`);
   if (c !== null && c <= -10) add("bad", `الوزن نقص ${f(-c)}% عن الشهر اللي قبله`);
   if (o) {
@@ -87,7 +88,7 @@ function Notes({ notes }: { notes: Note[] }) {
 
 function BranchReport({ r, o, e, b, st, d }: { r: Who; o?: Ops; e?: EntryStat; b?: Block; st?: Stock; d?: Debt }) {
   const m = r.m;
-  const c = chg(m.grams, r.prev?.grams);
+  const c = chg(m.fair.grams, r.prev?.fair.grams);
   const cl = r.prev ? chg(lyd(m), lyd(r.prev)) : null;
   const mgr = b?.lines.find((l) => l.role === "manager" && l.person)?.person ?? null;
   return (
@@ -99,7 +100,8 @@ function BranchReport({ r, o, e, b, st, d }: { r: Who; o?: Ops; e?: EntryStat; b
         </div>
         <div className="text-left">
           <p className="text-xl font-black tabular-nums">{f(m.grams)} <span className="text-xs font-normal">جم</span></p>
-          {c !== null && <p className={`text-xs font-bold ${c >= 0 ? "text-green-700" : "text-red-700"}`}>{c >= 0 ? "▲" : "▼"}{f(Math.abs(c))}% عن قبل</p>}
+          {!!m.grams21 && <p className="text-xs font-semibold text-primary">{split21(m.grams, m.grams21)}</p>}
+          {c !== null && <p className={`text-xs font-bold ${c >= 0 ? "text-green-700" : "text-red-700"}`}>{c >= 0 ? "▲" : "▼"}{f(Math.abs(c))}% عن قبل{m.grams21 || r.prev?.grams21 ? " (عيار 18)" : ""}</p>}
         </div>
       </div>
       <Notes notes={branchNotes(m, r.prev, o, e, b)} />
@@ -197,19 +199,21 @@ const BR_VARS = "[--br1:#257de0] [--br2:#f47230] [--br3:#00b894] [--br4:#f2a600]
 const shortYm = (ym: string) => `${Number(ym.slice(5, 7))}/${ym.slice(2, 4)}`;
 
 function TrendCharts({ trend, gold, names }: { trend: TrendRow[]; gold: GoldRow[]; names: Map<string, string> }) {
-  const [metric, setMetric] = useState<"grams" | "lyd">("grams");
+  const [metric, setMetric] = useState<"g18" | "grams" | "lyd">("g18");
   const codes = [...new Set(trend.map((t) => t.branch_code))].sort();
   const months = [...new Set(trend.map((t) => t.ym))].sort();
   const data = months.map((ym) => Object.fromEntries([["ym", shortYm(ym)], ...codes.map((c) => [c, trend.find((t) => t.ym === ym && t.branch_code === c)?.[metric] ?? 0])]));
+  const title = { g18: "وزن عيار 18 (جم)", grams: "الوزن الكلي مع عيار 21 (جم)", lyd: "قيمة المبيعات (د.ل)" };
   const goldData = gold.map((g) => ({ ym: shortYm(g.ym), raw18: g.raw18 }));
   const tip = { contentStyle: { background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 12, direction: "rtl" as const }, labelStyle: { color: "hsl(var(--foreground))" } };
   return (
     <div className={`grid gap-2 lg:grid-cols-3 ${BR_VARS}`}>
       <Card className="p-3 lg:col-span-2 break-inside-avoid">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <p className="font-bold">آخر 12 شهر — {metric === "grams" ? "الوزن المباع (جم)" : "قيمة المبيعات (د.ل)"} لكل فرع</p>
+          <p className="font-bold">آخر 12 شهر — {title[metric]} لكل فرع</p>
           <div className="flex gap-1 print:hidden">
-            <Button size="sm" className="h-7 text-xs" variant={metric === "grams" ? "default" : "outline"} onClick={() => setMetric("grams")}>الوزن</Button>
+            <Button size="sm" className="h-7 text-xs" variant={metric === "g18" ? "default" : "outline"} onClick={() => setMetric("g18")}>عيار 18</Button>
+            <Button size="sm" className="h-7 text-xs" variant={metric === "grams" ? "default" : "outline"} onClick={() => setMetric("grams")}>الوزن الكلي</Button>
             <Button size="sm" className="h-7 text-xs" variant={metric === "lyd" ? "default" : "outline"} onClick={() => setMetric("lyd")}>القيمة</Button>
           </div>
         </div>
@@ -305,7 +309,7 @@ function StaffTable({ rows, avgGrams }: { rows: Who[]; avgGrams: number }) {
               <th className="px-1 py-2 text-right">#</th>
               <th className="px-1 py-2 text-right">الاسم</th>
               <th className="px-1 py-2">النقاط</th>
-              <th className="px-1 py-2">الوزن</th>
+              <th className="px-1 py-2">وزن 18</th>
               <th className="px-1 py-2">التغيير</th>
               <th className="px-1 py-2">الجرام 18<span className="block font-normal text-muted-foreground">(فرعه)</span></th>
               <th className={`px-1 py-2 ${hide}`}>الربح</th>
@@ -318,13 +322,13 @@ function StaffTable({ rows, avgGrams }: { rows: Who[]; avgGrams: number }) {
           </thead>
           <tbody>
             {sorted.map((r, i) => {
-              const m = r.m, c = chg(m.grams, r.prev?.grams), bad = notesFor(r, avgGrams).filter((n) => n.tone === "bad").length;
+              const m = r.m, c = chg(m.fair.grams, r.prev?.fair.grams), bad = notesFor(r, avgGrams).filter((n) => n.tone === "bad").length;
               return (
                 <tr key={r.id} className="border-t">
                   <td className="px-1 py-1.5 text-muted-foreground">{i + 1}</td>
                   <td className="px-1 py-1.5"><span className="font-semibold">{r.name}</span><span className="block text-[10px] text-muted-foreground">{r.sub.replace(/^\d+\s*-\s*/, "")}</span></td>
                   <td className={`px-1 py-1.5 text-center font-black ${tone(r.score >= 65, r.score < 35)}`}>{r.score}</td>
-                  <td className="px-1 py-1.5 text-center">{f(m.grams)}</td>
+                  <td className="px-1 py-1.5 text-center">{f(m.fair.grams)}{!!m.grams21 && <span className="block text-[9px] text-primary">+{f(m.grams21)} ع21</span>}</td>
                   <td className={`px-1 py-1.5 text-center ${tone((c ?? 0) >= 15, (c ?? 0) <= -15)}`}>{c === null ? "—" : `${c >= 0 ? "+" : ""}${f(c)}%`}</td>
                   <td className={`px-1 py-1.5 text-center ${tone(m.p18 !== null && !!m.b18 && m.p18 > m.b18 * 1.02, m.p18 !== null && !!m.b18 && m.p18 < m.b18 * 0.98)}`}>{f(m.p18)}<span className="block text-[9px] text-muted-foreground">{m.b18 ? f(m.b18) : ""}</span></td>
                   <td className={`px-1 py-1.5 text-center ${hide}`}>{f(m.profitLyd)}</td>
@@ -387,11 +391,13 @@ export default function MonthReport() {
   const extra = useQuery({
     queryKey: ["month-report-extra", to],
     queryFn: async () => {
-      const [t, g, st, dbt] = await Promise.all([
+      const r12 = daysToRange(`${Number(to.slice(0, 4)) - 1}-${to.slice(5, 7)}-01`, to);
+      const [t, g, st, dbt, k21] = await Promise.all([
         sb.rpc("month_report_trend", { p_to: to, p_months: 12 }),
         sb.rpc("month_report_gold", { p_to: to, p_months: 13 }),
         sb.rpc("month_report_stock"),
         sb.rpc("credit_debts"),
+        fetch21(r12.start, r12.end),
       ]);
       const debts = new Map<string, Debt>();
       for (const x of (dbt.data ?? []) as { branch_code: string; credit_dirhams: number; paid_dirhams: number }[]) {
@@ -401,7 +407,7 @@ export default function MonthReport() {
         debts.set(x.branch_code, { ...cur, n: cur.n + 1, open: cur.open + open });
       }
       return {
-        trend: ((t.data ?? []) as TrendRow[]).map(num),
+        trend: ((t.data ?? []) as TrendRow[]).map(num).map((x) => ({ ...x, g18: Math.max(0, x.grams - (k21.find((k) => k.ym === x.ym && k.branch_code === x.branch_code)?.grams ?? 0)) })),
         gold: ((g.data ?? []) as GoldRow[]).map(num),
         stock: new Map(((st.data ?? []) as Stock[]).map((x) => [x.branch_code, num(x)])),
         debts,
@@ -419,7 +425,7 @@ export default function MonthReport() {
   const opsMap = ops.data ?? new Map<string, Ops>();
   const branches = useMemo(() => [...br.who].sort((a, b) => a.id.localeCompare(b.id)), [br.who]);
   const people = staff.who;
-  const avgGrams = people.reduce((a, r) => a + r.m.grams, 0) / (people.length || 1);
+  const avgGrams = people.reduce((a, r) => a + r.m.fair.grams, 0) / (people.length || 1);
 
   // ===== الخلاصة =====
   const summary = useMemo(() => {
@@ -436,9 +442,9 @@ export default function MonthReport() {
       const cg = goldPrev ? chg(goldNow.raw18, goldPrev.raw18) : null;
       out.push({ tone: "info", text: `سعر الجرام الخام 18 متوسط الشهر ${f(goldNow.raw18)} د.ل${cg !== null ? ` (${cg >= 0 ? "▲" : "▼"}${f(Math.abs(cg), 1)}% عن الشهر اللي قبله)` : ""}` });
     }
-    const best = [...branches].sort((a, b) => b.m.grams - a.m.grams)[0];
-    out.push({ tone: "good", text: `أكثر فرع باع: ${best.name} (${f(best.m.grams)} جم)` });
-    const grow = branches.map((r) => ({ r, c: chg(r.m.grams, r.prev?.grams) })).filter((x) => x.c !== null).sort((a, b) => b.c! - a.c!);
+    const best = [...branches].sort((a, b) => b.m.fair.grams - a.m.fair.grams)[0];
+    out.push({ tone: "good", text: `أكثر فرع باع عيار 18: ${best.name} (${f(best.m.fair.grams)} جم)` });
+    const grow = branches.map((r) => ({ r, c: chg(r.m.fair.grams, r.prev?.fair.grams) })).filter((x) => x.c !== null).sort((a, b) => b.c! - a.c!);
     if (grow.length > 1) {
       if (grow[0].c! > 0) out.push({ tone: "good", text: `أكثر فرع تحسّن: ${grow[0].r.name} (▲${f(grow[0].c!)}%)` });
       const w = grow[grow.length - 1];
@@ -446,7 +452,7 @@ export default function MonthReport() {
     }
     const top = [...people].sort((a, b) => b.score - a.score).slice(0, 3);
     if (top.length) out.push({ tone: "good", text: `أحسن الموظفين بالنقاط: ${top.map((x) => `${x.name} (${x.score})`).join("، ")}` });
-    const moved = people.filter((x) => x.prev && x.prev.grams >= 50).map((x) => ({ x, c: chg(x.m.grams, x.prev!.grams)! }));
+    const moved = people.filter((x) => x.prev && x.prev.fair.grams >= 50).map((x) => ({ x, c: chg(x.m.fair.grams, x.prev!.fair.grams)! }));
     const up = [...moved].sort((a, b) => b.c - a.c)[0], down = [...moved].sort((a, b) => a.c - b.c)[0];
     if (up && up.c >= 15) out.push({ tone: "good", text: `أكثر واحد تحسّن: ${up.x.name} (▲${f(up.c)}% في الوزن)` });
     if (down && down.c <= -15) out.push({ tone: "bad", text: `أكثر واحد نقص: ${down.x.name} (▼${f(-down.c)}% في الوزن)` });
@@ -481,9 +487,11 @@ export default function MonthReport() {
   const p = (v: number) => `${f(v)}%`;
   const matrixRows: MRow[] = [
     { group: "البيع", label: "", get: () => null },
-    { label: "الوزن (جم)", get: (c) => bm(c)?.grams ?? null, better: "high" },
-    { label: "التغيير عن الشهر اللي قبله", get: (c) => { const r = branches.find((x) => x.id === c); return r ? chg(r.m.grams, r.prev?.grams) : null; }, fmt: (v) => `${v >= 0 ? "+" : ""}${f(v)}%`, better: "high",
-      total: () => chg(branches.reduce((a, r) => a + r.m.grams, 0), branches.reduce((a, r) => a + (r.prev?.grams ?? 0), 0)) },
+    { label: "وزن عيار 18 (جم)", get: (c) => bm(c)?.fair.grams ?? null, better: "high" },
+    { label: "وزن عيار 21 (جم)", get: (c) => bm(c)?.grams21 || null },
+    { label: "الوزن الكلي (جم)", get: (c) => bm(c)?.grams ?? null },
+    { label: "تغيير وزن 18 عن الشهر اللي قبله", get: (c) => { const r = branches.find((x) => x.id === c); return r ? chg(r.m.fair.grams, r.prev?.fair.grams) : null; }, fmt: (v) => `${v >= 0 ? "+" : ""}${f(v)}%`, better: "high",
+      total: () => chg(branches.reduce((a, r) => a + r.m.fair.grams, 0), branches.reduce((a, r) => a + (r.prev?.fair.grams ?? 0), 0)) },
     { label: "القيمة (د.ل)", get: (c) => { const m = bm(c); return m ? lyd(m) : null; }, better: "high" },
     { label: "الربح فوق الذهب (د.ل)", get: (c) => bm(c)?.profitLyd ?? null, better: "high" },
     { label: "الفواتير", get: (c) => bm(c)?.invoices ?? null, better: "high" },
@@ -529,9 +537,9 @@ export default function MonthReport() {
     const L: string[] = [`تقرير شهر ${monthName(ym)}`, `(من ${from} لـ ${to})`, "", "الخلاصة:", ...summary.map((x) => `• ${x.text}`)];
     L.push("", "الفروع:");
     for (const r of branches) {
-      const e = entryMap.get(r.id), o = opsMap.get(r.id), c = chg(r.m.grams, r.prev?.grams);
+      const e = entryMap.get(r.id), o = opsMap.get(r.id), c = chg(r.m.fair.grams, r.prev?.fair.grams);
       const st = stockMap.get(r.id), d = debtMap.get(r.id);
-      L.push("", `${r.name}: ${f(r.m.grams)} جم${c !== null ? ` (${c >= 0 ? "+" : ""}${f(c)}%)` : ""} · ${f(r.m.invoices)} فاتورة · ${f(lyd(r.m))} د.ل · ربح فوق الذهب ${f(r.m.profitLyd)} د.ل`,
+      L.push("", `${r.name}: ${f(r.m.grams)} جم${r.m.grams21 ? ` (${split21(r.m.grams, r.m.grams21)})` : ""}${c !== null ? ` (${c >= 0 ? "+" : ""}${f(c)}%)` : ""} · ${f(r.m.invoices)} فاتورة · ${f(lyd(r.m))} د.ل · ربح فوق الذهب ${f(r.m.profitLyd)} د.ل`,
         `  ديون مفتوحة ${f(d?.open ?? 0)} د.ل · المخزون ${f(st?.pieces ?? 0)} قطعة (${f(st?.grams ?? 0)} جم)`,
         `  الجرام 18: ${f(r.m.p18)} · 21: ${f(r.m.p21)} · فوق الذهب ${f(r.m.abovePerGram)} د.ل/جم`,
         `  اسم ورقم ${f(custOf(r.m))}% · ولاء ${r.m.cardPct === null ? "—" : `${f(r.m.cardPct)}%`} · في وقتها ${e ? `${e.pct}%` : "—"}`

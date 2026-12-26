@@ -216,7 +216,7 @@ export default function MeetingBoard() {
     return {
       // قطع فرع ثاني جت للبيعة: وزنها يطلع من الفرع اللي باعها ويرجع لفرعها (نفس حسبة الجوايز).
       code, name: branchName(code), grams: (b?.m.fair.grams ?? 0) + (q.data?.lent ?? []).reduce((a, l) => a + (l.lender === code ? l.grams : 0) - (l.branch_code === code ? l.grams : 0), 0),
-      invoices: sum("invoices"), active: ps.filter((p) => !isShared(p) && p.invoices >= MIN_INV).length,
+      g21: b?.m.grams21 ?? 0, invoices: sum("invoices"), active: ps.filter((p) => !isShared(p) && p.invoices >= MIN_INV).length,
       with_both: sum("with_both"), level_card: sum("level_card"), stamp_card: sum("stamp_card"), cards: ps.reduce((a, p) => a + p.cards, 0),
       customers: sum("customers"), returners: sum("returners"),
       pieces: sum("pieces"), old_pieces: sum("old_pieces"), new_pieces: sum("new_pieces"), light: sum("light"), mid: sum("mid"), heavy: sum("heavy"),
@@ -309,7 +309,7 @@ export default function MeetingBoard() {
   ];
   const branchCols: Col<B>[] = [
     { key: "name", label: "الفرع", name: true, sort: (b) => b.code, render: (b) => <span className="font-semibold">{b.name}</span> },
-    { key: "grams", label: "الوزن (جم) بلا عيار 21", sort: (b) => b.grams, render: (b) => <span className="font-bold">{Math.round(b.grams).toLocaleString("en-US")}</span> },
+    { key: "grams", label: "الوزن (جم) بلا عيار 21", sort: (b) => b.grams, render: (b) => <span className="font-bold">{Math.round(b.grams).toLocaleString("en-US")}{!!b.g21 && <span className="block text-[10px] font-normal text-primary">+{Math.round(b.g21).toLocaleString("en-US")} عيار 21</span>}</span> },
     { key: "inv", label: "فواتير", sort: (b) => b.invoices, render: (b) => <span className="font-bold">{b.invoices}</span> },
     { wide: true, key: "active", label: "بائعين ناشطين", sort: (b) => b.active, render: (b) => b.active },
     { key: "rec", label: "سجّلوا الزبون", sort: (b) => ratio(b.with_both, b.invoices), render: (b) => of(b.with_both, b.invoices, true) },
