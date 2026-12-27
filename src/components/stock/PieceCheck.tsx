@@ -12,7 +12,7 @@ import PieceHistory from "@/components/stock/PieceHistory";
 import RecentChanges from "@/components/stock/RecentChanges";
 import { useAuth } from "@/hooks/useAuth";
 import { sb, branchLabel, BRANCH_NAMES, formatTripoli } from "@/lib/amarsoft";
-import { REASONS, TONE, verdict, machineLabel, whenTripoli, NOTE_STATUS, type CheckResult } from "@/lib/stockIssues";
+import { REASONS, TONE, verdict, machineLabel, whenTripoli, NOTE_STATUS, moveLabel, movementBranches, hasMovements, type CheckResult } from "@/lib/stockIssues";
 import { supabase } from "@/integrations/supabase/client";
 import { getImageUrl, getThumbUrl } from "@/lib/constants";
 import { Link } from "react-router-dom";
@@ -230,6 +230,20 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
               <p className="text-xs">ما نعرفوش متى تصفّرت: كانت صفر من أول ما بدينا نقروا مخزون أمارسوفت، يعني صارت قبل المتابعة. شوف حركتها في أمارسوفت نفسه (مستند الإدخال TSF {Number(r.tag.slice(2)) || "—"}).</p>
             )}
             {v === "elsewhere" && <p className="text-sm font-semibold">أمارسوفت يقول هي في: {r.stock.filter((s) => s.in_stock).map((s) => branchLabel(s.branch)).join("، ")}</p>}
+            {hasMovements(r) && (() => {
+              // رصيد أمارسوفت المخزّن فيه أغلاط؛ حركات القطعة (إدخال، بيع، تحويل…) هي الأصح.
+              const mv = movementBranches(r);
+              const amar = r.stock.filter((s) => s.in_stock).map((s) => s.branch);
+              const last = [...r.stock].filter((s) => s.mv_last_on).sort((a, b) => (b.mv_last_on ?? "").localeCompare(a.mv_last_on ?? ""))[0];
+              const differs = mv.join() !== amar.join();
+              return (
+                <p className={`rounded p-2 text-sm ${differs ? "bg-white/70 font-semibold dark:bg-black/20" : ""}`}>
+                  حسب حركاتها: {mv.length ? <>موجودة في {mv.map(branchLabel).join("، ")}</> : "طالعة من المخزون"}
+                  {last && <> · آخر حركة: {moveLabel(last.mv_last_type, last.mv_last_no, last.mv_last_on)}</>}
+                  {differs && <span className="block text-xs font-normal">رصيد أمارسوفت المخزّن يقول غير هكي ({amar.length ? amar.map(branchLabel).join("، ") : "مش موجودة"}) — الرصيد هذا غلط ولازم أمارسوفت يعيد احتسابه.</span>}
+                </p>
+              );
+            })()}
             {repl.data ? (
               <p className="rounded bg-emerald-100 p-2 text-sm text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
                 القطعة غالباً <b>انعادت بباركود جديد</b>: <b dir="ltr">{repl.data.tag}</b> ({repl.data.grams} جم، دخلت {repl.data.received_on}). <b>بيعها بالرقم الجديد</b>،
@@ -269,6 +283,7 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
                 <p key={i} className="text-xs">
                   {branchLabel(s.branch)}: {s.in_stock ? <span className="text-emerald-700">موجودة ({s.grams} جم)</span> : <span className="text-red-600">مش موجودة (الوزن {s.grams})</span>}
                   {s.sold_on && ` · مبيوعة ${s.sold_on}`}{s.changed_at && ` · تبدّلت ${whenTripoli(s.changed_at)}`}
+                  {s.mv_pcs != null && <> · حسب الحركات: {s.mv_pcs > 0 ? <span className="text-emerald-700">موجودة</span> : <span className="text-red-600">طالعة</span>} (آخر حركة {moveLabel(s.mv_last_type, s.mv_last_no, s.mv_last_on)})</>}
                 </p>
               ))}
             </div>

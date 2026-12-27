@@ -242,6 +242,38 @@ function To-Date([string]$yyyymmdd) {
     if ($yyyymmdd -match '^\d{8}$') { $yyyymmdd.Insert(6, '-').Insert(4, '-') } else { $null }
 }
 
+function To-Signed([string]$value) {
+    $v = [decimal]0
+    [void][decimal]::TryParse($value, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$v)
+    $v
+}
+
+# Each labelled piece's balance worked out from Amarsoft's movement log (trn_stockdB): tagging (TSF) and
+# receipts from another branch (SRC) and sale returns (SRT) bring the piece in, sales (RSL) and transfers
+# out (STB) take it away; deleted documents do not count. Amarsoft's stored balance (stk4wd.GRCLSQTY) is
+# often wrong: sold pieces still in stock, transfers left at the old branch, pieces at 0 that nothing took out.
+# 'touched' = pieces with a movement (live or deleted) since $sinceKey, so recent runs resend them.
+function Read-Moves([string]$yearPath, [string]$sinceKey) {
+    $moves = @{}; $touched = @{}
+    $path = Join-Path $yearPath 'trn_stockdB.DBF'
+    if (-not (Test-Path $path)) { return $null }
+    foreach ($m in Read-Dbf $path @('ITEMSUB', 'TRNTYPE', 'TRNNO', 'TRNDATE', 'PCS', 'GROSSQTY')) {
+        if ($m.ITEMSUB -notmatch '^\d{6,}$') { continue }
+        $x = $moves[$m.ITEMSUB]
+        if (-not $x) { $x = @{ pcs = [decimal]0; grams = [decimal]0; type = $null; no = $null; date = '' }; $moves[$m.ITEMSUB] = $x }
+        $x.pcs += To-Signed $m.PCS
+        $x.grams += To-Signed $m.GROSSQTY
+        if ($m.TRNDATE -ge $x.date) { $x.date = $m.TRNDATE; $x.type = $m.TRNTYPE; $x.no = $m.TRNNO }
+        if ($sinceKey -and $m.TRNDATE -ge $sinceKey) { $touched[$m.ITEMSUB] = $true }
+    }
+    if ($sinceKey) {
+        foreach ($m in Read-Dbf $path @('ITEMSUB', 'TRNDATE') -Deleted) {
+            if ($m.TRNDATE -ge $sinceKey -and $m.ITEMSUB -match '^\d{6,}$') { $touched[$m.ITEMSUB] = $true }
+        }
+    }
+    @{ moves = $moves; touched = $touched }
+}
+
 # Tagged-piece stock (stk4wd) and the customer list (guest) from the branch's current year folder.
 # $sinceKey limits stock to pieces received or sold since then; '' sends every piece.
 function Read-Master($branch, [string]$sinceKey) {
@@ -254,12 +286,18 @@ function Read-Master($branch, [string]$sinceKey) {
 
     $stock = New-Object System.Collections.Generic.List[object]
     $stkFile = Join-Path $year.FullName 'stk4wd.dbf'
+    $mv = Read-Moves $year.FullName $sinceKey
     if (Test-Path $stkFile) {
         foreach ($s in Read-Dbf $stkFile @('ITEMCODE', 'ITEMSUB', 'CARAT', 'TYPE', 'SUPPCODE', 'M_LAST', 'SALPR1', 'LASTPDATE',
-                                           'LASTSDATE', 'GRTINQTY', 'PUTINQTY', 'GRCLSQTY', 'PUCLSQTY', 'M_TINVAL', 'SPURITY')) {
+                                           'LASTSDATE', 'GRTINQTY', 'PUTINQTY', 'GRCLSQTY', 'PUCLSQTY', 'M_TINVAL', 'SPURITY', 'GROPNQTY')) {
             if ($s.ITEMSUB -notmatch '^\d{6,}$') { continue }   # only labelled pieces, not bulk gold
-            if ($sinceKey -and $s.LASTPDATE -lt $sinceKey -and $s.LASTSDATE -lt $sinceKey) { continue }
+            if ($sinceKey -and $s.LASTPDATE -lt $sinceKey -and $s.LASTSDATE -lt $sinceKey -and -not ($mv -and $mv.touched[$s.ITEMSUB])) { continue }
             $grams = if ($s.GRCLSQTY) { [decimal]$s.GRCLSQTY } else { 0 }
+            # Balance from the movement log, plus the year's opening balance (pieces carried over from last year).
+            $m = if ($mv) { $mv.moves[$s.ITEMSUB] } else { $null }
+            $opening = To-Signed $s.GROPNQTY
+            $mvPcs = if ($mv) { $(if ($m) { $m.pcs } else { [decimal]0 }) + $(if ($opening -gt 0) { 1 } else { 0 }) } else { $null }
+            $mvGrams = if ($mv) { $(if ($m) { $m.grams } else { [decimal]0 }) + $opening } else { $null }
             $stock.Add(@{
                 tag              = $s.ITEMSUB
                 item_code        = $s.ITEMCODE
@@ -279,6 +317,11 @@ function Read-Master($branch, [string]$sinceKey) {
                 supplier_name    = $suppliers[$s.SUPPCODE]
                 received_on      = To-Date $s.LASTPDATE
                 sold_on          = To-Date $s.LASTSDATE
+                mv_pcs           = $mvPcs
+                mv_grams         = $mvGrams
+                mv_last_type     = if ($m) { $m.type } else { $null }
+                mv_last_no       = if ($m) { $m.no } else { $null }
+                mv_last_on       = if ($m) { To-Date $m.date } else { $null }
             })
         }
     }

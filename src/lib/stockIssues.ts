@@ -63,7 +63,8 @@ export const whenTripoli = (iso: string | null | undefined) =>
 
 export type CheckResult = {
   tag: string; my_branch: string | null; stock_synced_at: string | null;
-  stock: { branch: string; in_stock: boolean; grams: number; grams_in: number; type: string | null; karat: string | null; received_on: string | null; sold_on: string | null; changed_at: string | null }[];
+  stock: { branch: string; in_stock: boolean; grams: number; grams_in: number; type: string | null; karat: string | null; received_on: string | null; sold_on: string | null; changed_at: string | null
+    mv_pcs?: number | null; mv_grams?: number | null; mv_last_type?: string | null; mv_last_no?: string | null; mv_last_on?: string | null }[];
   entry: { status: "A" | "E" | "D" | string; at: string; machine: string | null }[];
   invoices: { branch: string; no: string; at: string; deleted: boolean; seller: string | null; grams: number | null }[];
   returns: { branch: string; no: string; at: string }[];
@@ -83,6 +84,17 @@ export function verdict(r: CheckResult, branch: string | null): Reason {
   if (r.stock.some((s) => s.sold_on)) return "sold_no_invoice";
   return "zeroed";
 }
+
+/** أنواع مستندات أمارسوفت في سجل الحركة (trn_stockdB). */
+const MOVE_NAMES: Record<string, string> = {
+  TSF: "إدخال (تكويد)", SRC: "استلام من فرع", STB: "تحويل لفرع", RSL: "بيع", SRT: "رجوع بيع", OPN: "رصيد أول السنة", PUR: "شراء",
+};
+export const moveLabel = (type: string | null | undefined, no?: string | null, on?: string | null) =>
+  type ? `${MOVE_NAMES[type] ?? type}${no ? ` ${no}` : ""}${on ? ` · ${on}` : ""}` : "—";
+
+/** وين القطعة حسب حركاتها في أمارسوفت (مش رصيده المخزّن اللي فيه أغلاط): الفروع اللي صافي حركتها فيها أكثر من صفر. */
+export const movementBranches = (r: CheckResult) => r.stock.filter((s) => (s.mv_pcs ?? 0) > 0).map((s) => s.branch);
+export const hasMovements = (r: CheckResult) => r.stock.some((s) => s.mv_pcs != null);
 
 export const NOTE_STATUS: Record<string, string> = {
   fixing: "قيد الإصلاح في أمارسوفت",
