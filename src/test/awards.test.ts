@@ -1,6 +1,6 @@
 // جوايز نوفمبر 2026 بالأرقام الحقيقية — القواعد تطلّع نفس اللي يطلع بالعقل.
 import { describe, expect, it } from "vitest";
-import { recPts, recTxt, awardMoney, computeAwards, everyone, extraSellerIds, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
+import { gapClosed, recPts, recTxt, awardMoney, computeAwards, everyone, extraSellerIds, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
 
 const B = (code: string, name: string, grams: number, prevGrams: number, invoices: number, rec: number, onTime: number, waPct: number, team: string[], cards: number,
   customers: number, returners: number, old?: number): AwardBranch => ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team, cards, customers, returners, old });
@@ -321,5 +321,17 @@ describe("القديم «على قد مخزون الفرع» في الفروع �
     const sc = (p: AwardPerson) => Number(ev({ ...p, name: p.id }).score.split(" ")[0]);
     expect(sc(name)).toBeGreaterThan(sc(none));
     expect(sc(full)).toBeGreaterThan(sc(name));
+  });
+});
+
+describe("gapClosed — اللي واصل الحد", () => {
+  it("كان كامل وقعد كامل = البند كامل، مش صفر", () => {
+    expect(gapClosed(100, 100)).toBe(1);
+    expect(gapClosed(100, 28)).toBe(1);
+  });
+  it("الباقي زي ما هو: سكّر النص، ونزل من الكامل = بالسالب", () => {
+    expect(gapClosed(70, 40)).toBe(0.5);
+    expect(gapClosed(80, 100)).toBeLessThan(0);
+    expect(gapClosed(null, 100)).toBeNull();
   });
 });
