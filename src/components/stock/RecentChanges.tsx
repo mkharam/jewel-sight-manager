@@ -10,7 +10,7 @@ import { sb, branchLabel } from "@/lib/amarsoft";
 import { CHANGE_GROUPS, TONE, describeChange, whenTripoli, type ChangeGroup, type ChangeRow } from "@/lib/stockIssues";
 
 const RANGES = [{ days: 7, label: "أسبوع" }, { days: 30, label: "شهر" }, { days: 90, label: "3 شهور" }, { days: 800, label: "من البداية" }] as const;
-type Piece = { tag: string; type_name: string | null; karat: string | null; grams_in: number | null; in_stock: boolean; branch_code: string };
+type Piece = { tag: string; type_name: string | null; karat: string | null; grams_in: number | null; in_stock: boolean; branch_code: string; mv_pcs: number | null };
 
 export default function RecentChanges({ onPick }: { onPick: (tag: string) => void }) {
   const [days, setDays] = useState<number>(30);
@@ -26,8 +26,9 @@ export default function RecentChanges({ onPick }: { onPick: (tag: string) => voi
       const tags = [...new Set(rows.map((r) => r.tag))].slice(0, 600);
       const pieces = new Map<string, Piece>();
       for (let i = 0; i < tags.length; i += 200) {
-        const { data: st } = await sb.from("amarsoft_stock").select("tag, type_name, karat, grams_in, in_stock, branch_code").in("tag", tags.slice(i, i + 200));
-        for (const p of (st ?? []) as Piece[]) { const cur = pieces.get(p.tag); if (!cur || (p.in_stock && !cur.in_stock)) pieces.set(p.tag, p); }
+        const { data: st } = await sb.from("amarsoft_stock").select("tag, type_name, karat, grams_in, in_stock, branch_code, mv_pcs").in("tag", tags.slice(i, i + 200));
+        // موجودة = زي ما شاشة البيع في أمارسوفت تشوفها (حركات القطعة)، مش رصيده المخزّن.
+        for (const raw of (st ?? []) as Piece[]) { const p = { ...raw, in_stock: raw.mv_pcs != null ? raw.mv_pcs > 0 : raw.in_stock }; const cur = pieces.get(p.tag); if (!cur || (p.in_stock && !cur.in_stock)) pieces.set(p.tag, p); }
       }
       const machines = Object.fromEntries((((await sb.from("amarsoft_machines").select("machine, person")).data ?? []) as { machine: string; person: string }[]).map((m) => [m.machine, m.person]));
       return { rows, pieces, machines: machines as Record<string, string> };
