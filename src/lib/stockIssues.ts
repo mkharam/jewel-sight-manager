@@ -27,9 +27,9 @@ export const REASONS: Record<Reason, { label: string; tone: "red" | "amber" | "s
     fix: "لو القطعة في المحل: رجّع وزنها في أمارسوفت. لو مش في المحل: اختار «مش في المحل».",
   },
   elsewhere: {
-    label: "في فرع ثاني في أمارسوفت", tone: "amber",
-    why: "أمارسوفت يقول القطعة موجودة في فرع ثاني — يعني تحوّلت من غير ما يتعمل تحويل في أمارسوفت.",
-    fix: "في أمارسوفت: اعمل تحويل للقطعة للفرع اللي هي فيه فعلاً، وبعدها تتباع عادي.",
+    label: "محسوبة على فرع ثاني — عادي", tone: "slate",
+    why: "القطعة بباركود فرع ثاني وأمارسوفت يحسبها هناك: تحوّلت بين الفروع والباركود قعد على فرعها الأول لأنها محسوبة من وزنه. هذا عادي، مش مشكلة.",
+    fix: "تتباع على حساب فرعها الأول زي ما تعوّدتوا. لو تبي أمارسوفت يحسبها هنا: اعمل تحويل.",
   },
   sold_before: {
     label: "متباعة قبل", tone: "red",
@@ -72,9 +72,12 @@ export type CheckResult = {
   note: { status: string; note: string | null; at: string } | null;
 };
 
+export const isLive = (s: CheckResult["stock"][number]) => (s.mv_pcs != null ? s.mv_pcs > 0 : s.in_stock);
+
 /** نفس منطق stock_issues() في قاعدة البيانات — للقطعة الوحدة، ومع فرع اللي يشيّك. */
 export function verdict(r: CheckResult, branch: string | null): Reason {
-  const live = r.stock.filter((s) => s.in_stock).map((s) => s.branch);
+  // موجودة = زي ما شاشة البيع في أمارسوفت تشوفها (حركاتها)؛ الرصيد المخزّن بس لو الحركات مش محسوبة.
+  const live = r.stock.filter(isLive).map((s) => s.branch);
   if (live.length) return !branch || live.includes(branch) ? "in_stock" : "elsewhere";
   const sold = r.invoices.find((i) => !i.deleted);
   if (sold && !r.returns.some((x) => x.at > sold.at)) return "sold_before";

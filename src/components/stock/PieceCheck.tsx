@@ -12,7 +12,7 @@ import PieceHistory from "@/components/stock/PieceHistory";
 import RecentChanges from "@/components/stock/RecentChanges";
 import { useAuth } from "@/hooks/useAuth";
 import { sb, branchLabel, BRANCH_NAMES, formatTripoli } from "@/lib/amarsoft";
-import { REASONS, TONE, verdict, machineLabel, whenTripoli, NOTE_STATUS, moveLabel, movementBranches, hasMovements, type CheckResult } from "@/lib/stockIssues";
+import { REASONS, TONE, verdict, machineLabel, whenTripoli, NOTE_STATUS, moveLabel, movementBranches, hasMovements, isLive, type CheckResult } from "@/lib/stockIssues";
 import { supabase } from "@/integrations/supabase/client";
 import { getImageUrl, getThumbUrl } from "@/lib/constants";
 import { Link } from "react-router-dom";
@@ -87,7 +87,7 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
   const here = branch ?? r?.my_branch ?? null;
   const v = r ? verdict(r, here) : null;
   const info = v ? REASONS[v] : null;
-  const row = r?.stock.find((s) => s.in_stock) ?? r?.stock[0];
+  const row = r?.stock.find(isLive) ?? r?.stock[0];
   // انمسح مستندها؟ نشوفو لو تدخّلت قطعة شبهها بباركود جديد.
   const repl = useQuery({
     queryKey: ["stock-tag-replacement", r?.tag],
@@ -229,7 +229,7 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
             {v === "zeroed" && !r.stock.some((s) => s.changed_at) && (
               <p className="text-xs">ما نعرفوش متى تصفّرت: كانت صفر من أول ما بدينا نقروا مخزون أمارسوفت، يعني صارت قبل المتابعة. شوف حركتها في أمارسوفت نفسه (مستند الإدخال TSF {Number(r.tag.slice(2)) || "—"}).</p>
             )}
-            {v === "elsewhere" && <p className="text-sm font-semibold">أمارسوفت يقول هي في: {r.stock.filter((s) => s.in_stock).map((s) => branchLabel(s.branch)).join("، ")}</p>}
+            {v === "elsewhere" && <p className="text-sm font-semibold">محسوبة على: {r.stock.filter(isLive).map((s) => branchLabel(s.branch)).join("، ")}</p>}
             {hasMovements(r) && (() => {
               // رصيد أمارسوفت المخزّن فيه أغلاط؛ حركات القطعة (إدخال، بيع، تحويل…) هي الأصح.
               const mv = movementBranches(r);
@@ -240,7 +240,7 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
                 <p className={`rounded p-2 text-sm ${differs ? "bg-white/70 font-semibold dark:bg-black/20" : ""}`}>
                   حسب حركاتها: {mv.length ? <>موجودة في {mv.map(branchLabel).join("، ")}</> : "طالعة من المخزون"}
                   {last && <> · آخر حركة: {moveLabel(last.mv_last_type, last.mv_last_no, last.mv_last_on)}</>}
-                  {differs && <span className="block text-xs font-normal">رصيد أمارسوفت المخزّن يقول غير هكي ({amar.length ? amar.map(branchLabel).join("، ") : "مش موجودة"}) — الرصيد هذا غلط ولازم أمارسوفت يعيد احتسابه.</span>}
+                  {differs && <span className="block text-xs font-normal">رصيد أمارسوفت المخزّن يقول غير هكي ({amar.length ? amar.map(branchLabel).join("، ") : "مش موجودة"}) — الخانة هذي غلط، لكن ما تأثرش على البيع: أمارسوفت يبيع حسب الحركات.</span>}
                 </p>
               );
             })()}
@@ -281,7 +281,7 @@ export default function PieceCheck({ initialTag = "" }: { initialTag?: string })
               {!r.stock.length && <p className="text-xs">ما فيش.</p>}
               {r.stock.map((s, i) => (
                 <p key={i} className="text-xs">
-                  {branchLabel(s.branch)}: {s.in_stock ? <span className="text-emerald-700">موجودة ({s.grams} جم)</span> : <span className="text-red-600">مش موجودة (الوزن {s.grams})</span>}
+                  {branchLabel(s.branch)}: {isLive(s) ? <span className="text-emerald-700">موجودة ({Number(s.grams) || s.mv_grams || s.grams_in} جم)</span> : <span className="text-red-600">مش موجودة</span>}
                   {s.sold_on && ` · مبيوعة ${s.sold_on}`}{s.changed_at && ` · تبدّلت ${whenTripoli(s.changed_at)}`}
                   {s.mv_pcs != null && <> · حسب الحركات: {s.mv_pcs > 0 ? <span className="text-emerald-700">موجودة</span> : <span className="text-red-600">طالعة</span>} (آخر حركة {moveLabel(s.mv_last_type, s.mv_last_no, s.mv_last_on)})</>}
                 </p>
