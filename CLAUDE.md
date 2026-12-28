@@ -18,8 +18,11 @@ Gold/jewellery shops management app (4 branches, Tripoli). React + Vite + TypeSc
   Other agents (Lovable bot) also push to `main`: always merge, never overwrite.
 - Checks: `npx tsc --noEmit -p tsconfig.app.json`, `npx vitest run`, `npx eslint <changed files>`.
 - Branch codes: 01 حي الأندلس · 02 القادسية · 03 الجرابة · 05 النوفليين (04 بن عاشور, separate).
-- Amarsoft (the shops' FoxPro accounting program) syncs invoices/stock into `amarsoft_*` tables (1–6 min lag;
-  server clock ~7 min behind). Invoices before Nov 2026 have no salesman (`sman` null → treated as '').
+- Amarsoft (the shops' FoxPro accounting program) syncs invoices/stock into `amarsoft_*` tables (1–6 min lag).
+  **Read `docs/amarsoft.md` before any Amarsoft question or change**: every table, the movement log
+  (`amarsoft_movements`), the document log, rules (stock = movements, other-branch barcodes are normal) and ready SQL.
+  Everything is answerable with SQL; the shop server is only needed to change the sync script itself.
+  Invoices before Nov 2026 have no salesman (`sman` null → treated as '').
   Payment accounts: CASH, BANK, C (card), SELL (credit; older CRE).
 - Shared salesman accounts (`amarsoft_salesmen.shared`: «بيعة مشتركة», «اشرف و محمد», «محل», SHOP) are left out
   of **employee** numbers only; branch weight/invoices include them. Internal customers (مسبوك/كسر) are excluded everywhere.

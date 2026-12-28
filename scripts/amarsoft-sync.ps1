@@ -390,6 +390,62 @@ function Send([hashtable]$payload, [string]$name) {
         -Body ([Text.Encoding]::UTF8.GetBytes($json))
 }
 
+# Every line of the branch's movement log (trn_stockdB), deleted lines included, mirrored into amarsoft_movements
+# so a piece's whole story (tagged, transferred, sold, returned, deleted) can be traced with SQL away from this server.
+# Only lines that are new or changed since the last successful send go out; the state is kept per branch and year
+# in mv-state-<branch>-<year>.txt (one signature per record). No state, -Full, or a file that shrank (packed): resend all.
+function Sync-Movements($branch) {
+    $year = Get-ChildItem $branch.FullName -Directory | Where-Object Name -match '^\d{4}$' | Sort-Object Name | Select-Object -Last 1
+    if (-not $year) { return $null }
+    $path = Join-Path $year.FullName 'trn_stockdB.DBF'
+    if (-not (Test-Path $path)) { return $null }
+    $stateFile = Join-Path $Home_ "mv-state-$($branch.Name)-$($year.Name).txt"
+    $old = if ((Test-Path $stateFile) -and -not $Full) { [IO.File]::ReadAllLines($stateFile) } else { @() }
+
+    $want = @('TRNTYPE', 'TRNNO', 'TRNDATE', 'ITEMSUB', 'ITEMCODE', 'CARAT', 'PCS', 'GROSSQTY', 'PUREQTY', 'MD_RATE', 'AMOUNT')
+    $sigs = New-Object System.Collections.Generic.List[string]
+    $rows = New-Object System.Collections.Generic.List[object]
+    $fs = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
+    try {
+        $br = New-Object IO.BinaryReader($fs)
+        $head = $br.ReadBytes(32)
+        $count = [BitConverter]::ToUInt32($head, 4); $headLen = [BitConverter]::ToUInt16($head, 8); $recLen = [BitConverter]::ToUInt16($head, 10)
+        $f = @{}; $offset = 1
+        while ($true) {
+            $d = $br.ReadBytes(32)
+            if ($d.Length -lt 32 -or $d[0] -eq 0x0D) { break }
+            $name = [Text.Encoding]::ASCII.GetString($d, 0, 11).Trim([char]0)
+            if ($want -contains $name) { $f[$name] = @($offset, [int]$d[16]) }
+            $offset += $d[16]
+        }
+        $fs.Position = $headLen
+        $reset = ($old.Count -eq 0) -or ($count -lt $old.Count)
+        for ($i = 0; $i -lt $count; $i++) {
+            $rec = $br.ReadBytes($recLen)
+            if ($rec.Length -lt $recLen) { $count = $i; break }
+            $v = @{}
+            foreach ($k in $f.Keys) { $v[$k] = $arabic.GetString($rec, $f[$k][0], $f[$k][1]).Trim() }
+            $del = ($rec[0] -eq 0x2A)
+            $sig = '{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}' -f [int]$del, $v.TRNTYPE, $v.TRNNO, $v.TRNDATE, $v.ITEMSUB, $v.GROSSQTY, $v.PCS, $v.AMOUNT
+            $sigs.Add($sig)
+            if ($reset -or $i -ge $old.Count -or $old[$i] -ne $sig) {
+                $rows.Add(@{ r = $i; d = $del; t = $v.TRNTYPE; n = $v.TRNNO; dt = (To-Date $v.TRNDATE); tag = $v.ITEMSUB; ic = $v.ITEMCODE
+                             c = $v.CARAT; pcs = $v.PCS; g = $v.GROSSQTY; pg = $v.PUREQTY; mr = $v.MD_RATE; a = $v.AMOUNT })
+            }
+        }
+    } finally { $fs.Close() }
+
+    $sent = 0; $first = $true
+    for ($s = 0; $s -lt [math]::Max(1, $rows.Count); $s += 3000) {
+        $chunk = if ($rows.Count) { $rows.GetRange($s, [math]::Min(3000, $rows.Count - $s)).ToArray() } else { @() }
+        if (-not $chunk.Count -and $old.Count -eq $count) { break }   # nothing new and nothing removed
+        $res = Send @{ kind = 'movements'; branch = $branch.Name; year = $year.Name; count = $count; reset = ($reset -and $first); rows = $chunk } "$($branch.Name)-movements"
+        $first = $false; $sent += $chunk.Count
+    }
+    if (-not $DryRun) { [IO.File]::WriteAllLines($stateFile, $sigs) }
+    @{ count = $count; sent = $sent; reset = $reset }
+}
+
 # Record count and size of a .dbf, read through an open handle (the directory entry lags while Amarsoft has it open).
 function Dbf-Count([string]$Path) {
     if (-not (Test-Path $Path)) { return '-' }
@@ -503,6 +559,16 @@ try {
         } catch {
             $stockOk = $false
             Log "Branch $($branch.Name) stock/customers: FAILED - $($_.Exception.Message)"
+        }
+
+        try {
+            $t = [Diagnostics.Stopwatch]::StartNew()
+            $mvRes = Sync-Movements $branch
+            if ($mvRes -and ($mvRes.sent -or $mvRes.reset)) {
+                Log ("Branch {0}: movement lines {1}, sent {2}{3} ({4:n1}s)" -f $branch.Name, $mvRes.count, $mvRes.sent, $(if ($mvRes.reset) { ' (full)' } else { '' }), $t.Elapsed.TotalSeconds)
+            }
+        } catch {
+            Log "Branch $($branch.Name) movements: FAILED - $($_.Exception.Message)"
         }
     }
     if ($fullStock -and $stockOk -and -not $DryRun) { Set-Content -Path $stateFile -Value (Get-Date).ToString('o') }

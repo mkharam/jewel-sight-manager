@@ -30,6 +30,15 @@ Deno.serve(async (req) => {
   } catch {
     return json(400, { error: "invalid json" });
   }
+  // kind "movements" = lines of one branch's movement log (trn_stockdB), new or changed since the last send.
+  if (payload.kind === "movements") {
+    if (!Array.isArray(payload.rows)) return json(400, { error: "rows must be an array" });
+    const { data: mv, error: mvErr } = await supabase.rpc("amarsoft_ingest_movements", { p: payload });
+    if (mvErr) return json(500, { error: mvErr.message });
+    await supabase.from("amarsoft_sync_keys").update({ last_used_at: new Date().toISOString() }).eq("key_hash", hash);
+    return json(200, mv);
+  }
+
   // kind "master" = one branch's stock + customers; anything else = a sales batch.
   const master = payload.kind === "master";
   if (master ? !Array.isArray(payload.stock) : !Array.isArray(payload.invoices)) {
