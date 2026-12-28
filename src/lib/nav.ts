@@ -136,6 +136,7 @@ export const NAV: NavSection[] = [
       { to: "/admin/repairs", label: "الصيانة", hint: "قطع الزبائن عند الفني", icon: Wrench, roles: AMS, keywords: "تصليح" },
       { to: "/stock", label: "المخزون والجرد", hint: "المخزون، شيّك قطعة والجرد، والمشاكل", icon: Boxes, roles: AMS, keywords: "جرد مسح باركود امارسوفت شيك قطعة مشاكل مختفية" },
       { to: "/stock?tab=check", label: "شيّك وجرد", hint: "شيّك قطعة، والجرد بالباركود، في صفحة وحدة", icon: ScanLine, roles: AMS, searchOnly: true, keywords: "شيك قطعة جرد باركود" },
+      { to: "/stock?tab=nostock", label: "موجودة و No Stock", hint: "قطع في المحل وأمارسوفت ما يبيعهاش — السبب والحل", icon: AlertTriangle, roles: AMS, searchOnly: true, keywords: "no stock available مفيش فستوك موجودة ما تتباعش" },
       { to: "/stock?tab=gaps", label: "كل الناقص", hint: "قطع الفرع حسب حركات أمارسوفت اللي مش مسجّلة في التطبيق", icon: AlertTriangle, roles: AMS, searchOnly: true, keywords: "ناقص ضايع جرد حركات" },
       { to: "/stock?tab=photos", label: "القطع المصوّرة", hint: "القطع المصوّرة مقارنة بأمارسوفت", icon: ClipboardCheck, roles: AS, searchOnly: true, keywords: "صور مصورة جرد بالصور" },
       { to: "/stock?tab=amarsoft", label: "مخزون الفروع", hint: "شن موجود في كل فرع من أمارسوفت", icon: Boxes, roles: AMS, searchOnly: true, keywords: "مخزون بضاعة موجود" },
