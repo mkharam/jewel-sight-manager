@@ -1,8 +1,11 @@
-// «المخزون والجرد»: شن موجود في كل فرع (أمارسوفت)، والجرد بمسح الباركود، وجرد قطع التطبيق، وتقرير
-// التطبيق الشهري — 3 خانات: المخزون (وتحته تقرير التطبيق)، قطع مختفية، والجرد (وتحته جرد قطع التطبيق والجرد بالصور).
-// /count القديم يفتح على خانته.
+// «المخزون والجرد»: 3 خانات —
+//   المخزون: شن موجود في كل فرع (أمارسوفت)، وتحته تقرير التطبيق الشهري.
+//   شيّك وجرد: كل اللي تشيّك بيه في صفحة وحدة — شيّك قطعة، والجرد بالباركود، وجرد قطع التطبيق.
+//   المشاكل: قطع مختفية، كل الناقص (حسب حركات أمارسوفت)، والجرد بالصور.
+// الروابط القديمة (?tab=scan، appcount، photos، /check للإدارة…) تفتح على قسمها.
 import { lazy } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { sb } from "@/lib/amarsoft";
 import PageTabs, { type PageTab } from "@/components/PageTabs";
 import { useAuth } from "@/hooks/useAuth";
@@ -11,33 +14,44 @@ const PosStock = lazy(() => import("@/pages/PosStock"));
 const PosCount = lazy(() => import("@/pages/PosCount"));
 const StockTake = lazy(() => import("@/pages/StockTake"));
 const Reports = lazy(() => import("@/pages/Reports"));
+const PieceCheck = lazy(() => import("@/components/stock/PieceCheck"));
 const MissingPieces = lazy(() => import("@/components/stock/MissingPieces"));
+const MovementReport = lazy(() => import("@/components/stock/MovementReport"));
 const BranchPhotoInventory = lazy(() => import("@/components/stock/BranchPhotoInventory"));
 
 export default function StockHub() {
   const { roles } = useAuth();
+  const [params] = useSearchParams();
   const isAdmin = roles.includes("admin");
   const canApp = isAdmin || roles.includes("supervisor");
-  // قطع اختفت آخر يومين + بلاغات الموظفين المفتوحة — رقم أحمر على خانة «قطع مختفية».
+  // قطع اختفت آخر يومين + بلاغات الموظفين المفتوحة — رقم أحمر على خانة «المشاكل».
   const { data: recent } = useQuery({
     queryKey: ["stock-issues-recent"],
     refetchInterval: 5 * 60_000,
     queryFn: async () => ((await sb.rpc("stock_issues_recent")).data ?? null) as { vanished: number; reports: number } | null,
   });
-  // 3 خانات؛ جرد قطع التطبيق وتقرير التطبيق صاروا «تفاصيل أكثر» تحت خانتهم.
+  const tag = params.get("tag") ?? "";
   const tabs: PageTab[] = [
     { key: "amarsoft", label: "المخزون", render: () => <PosStock />,
       hint: "القطع الموجودة في كل فرع حسب أمارسوفت، بالنوع والعيار والوزن.",
       sections: isAdmin ? [{ key: "app", label: "تقرير مخزون التطبيق الشهري", render: () => <Reports />,
         hint: "مخزون التطبيق، الحركة، والتحويلات شهر بشهر." }] : undefined },
-    { key: "missing", label: "قطع مختفية", render: () => <MissingPieces />, count: (recent?.vanished ?? 0) + (recent?.reports ?? 0) || undefined,
-      hint: "قطع في المحل لكن أمارسوفت يقول «No Stock» — السبب، مين مسح مستندها، وبلاغات الموظفين." },
-    { key: "scan", label: "الجرد", render: () => <PosCount />,
-      hint: "امسح ليبل كل قطعة في الفرع — يقارنها فوراً بمخزون أمارسوفت ويوريك الناقص والزايد.",
-      sections: canApp ? [{ key: "appcount", label: "جرد قطع التطبيق", render: () => <StockTake />,
-        hint: "جرد القطع المسجّلة في التطبيق واحدة واحدة: موجودة ولا ناقصة." },
-        { key: "photos", label: "جرد بالصور", render: () => <BranchPhotoInventory />,
-          hint: "لكل فرع: القطع المصوّرة مقارنة بأمارسوفت، المشاكل بصورها وسببها، وحسابات أمارسوفت." }] : undefined },
+    { key: "check", label: "شيّك وجرد", render: () => <div className="mx-auto max-w-xl"><PieceCheck key={tag} initialTag={tag} /></div>,
+      hint: "اكتب ولا امسح باركود قطعة — يقولك وين هي وليش ما تتباعش لو فيها مشكلة.",
+      sections: [
+        { key: "scan", label: "الجرد بالباركود", render: () => <PosCount />,
+          hint: "امسح ليبل كل قطعة في الفرع — يقارنها فوراً بمخزون أمارسوفت ويوريك الناقص والزايد." },
+        ...(canApp ? [{ key: "appcount", label: "جرد قطع التطبيق", render: () => <StockTake />,
+          hint: "جرد القطع المسجّلة في التطبيق واحدة واحدة: موجودة ولا ناقصة." }] : []),
+      ] },
+    { key: "missing", label: "المشاكل", render: () => <MissingPieces />, count: (recent?.vanished ?? 0) + (recent?.reports ?? 0) || undefined,
+      hint: "قطع مختفية: في المحل لكن أمارسوفت يقول «No Stock» — السبب، مين مسح مستندها، وبلاغات الموظفين.",
+      sections: [
+        { key: "gaps", label: "كل الناقص", render: () => <div className="mx-auto max-w-xl"><MovementReport /></div>,
+          hint: "قطع الفرع حسب حركاتها في أمارسوفت اللي مش مسجّلة في التطبيق، والمسجّلة اللي طلعت." },
+        ...(canApp ? [{ key: "photos", label: "القطع المصوّرة", render: () => <BranchPhotoInventory />,
+          hint: "لكل فرع: القطع المصوّرة مقارنة بأمارسوفت، المشاكل بصورها وسببها، وحسابات أمارسوفت." }] : []),
+      ] },
   ];
   return <PageTabs tabs={tabs} />;
 }
