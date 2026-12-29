@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeSale, leftOf, matchesFilter, matchesSearch, payState, type WatchSale } from "@/lib/watches";
+import { activeSale, leftOf, matchesFilter, matchesSearch, ownPhotos, payState, watchPhotoUrl, type WatchSale } from "@/lib/watches";
 
 const sale = (o: Partial<WatchSale> = {}, paid: number[] = []): WatchSale => ({
   id: "s", watch_id: "w", branch_id: null, sale_no: null, sold_on: null, price_usd: 10000, customer_name: null, customer_phone: null,
@@ -30,5 +30,10 @@ describe("watches", () => {
   it("finds a serial however it is typed", () => {
     expect(matchesSearch("44 ye-67", ["44YE6762"])).toBe(true);
     expect(matchesSearch("zzz", ["44YE6762", null])).toBe(false);
+  });
+  it("shows shared model photos from the app and never deletes them", () => {
+    expect(watchPhotoUrl("watch-models/126610ln-1.webp")).toBe("/watch-models/126610ln-1.webp");
+    expect(watchPhotoUrl(null)).toBeNull();
+    expect(ownPhotos(["watch-models/126610ln-1.webp", "watches/a/1.jpg", null])).toEqual(["watches/a/1.jpg", null]);
   });
 });

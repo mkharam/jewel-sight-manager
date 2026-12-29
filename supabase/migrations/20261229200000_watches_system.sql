@@ -10,7 +10,8 @@ alter table public.watches
   add column received_on date,
   add column price_usd numeric(12, 2) check (price_usd >= 0),
   add column amarsoft_tag text,
-  add column check_note text;
+  add column check_note text,
+  add column photo_is_model boolean not null default false; -- the photo is of the model (from the web), not of this piece
 create unique index watches_code_key on public.watches (upper(code)) where code is not null;
 
 create table public.watch_costs (

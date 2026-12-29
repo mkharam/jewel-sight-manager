@@ -13,11 +13,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
-import { formatCurrency, getImageUrl, normalizeDecimalInput } from "@/lib/constants";
+import { formatCurrency, normalizeDecimalInput } from "@/lib/constants";
 import { formatTripoli, tripoliToday } from "@/lib/amarsoft";
 import { compressImage, makeThumbnail } from "@/lib/image-compress";
 import { removeUnreferencedFiles, uploadProductImage } from "@/lib/productImages";
-import { activeSale, leftOf, matchesFilter, matchesSearch, paidOf, payState, usd, type WatchFilter, type WatchSale } from "@/lib/watches";
+import { activeSale, leftOf, matchesFilter, matchesSearch, paidOf, payState, usd, watchPhotoUrl, ownPhotos, type WatchFilter, type WatchSale } from "@/lib/watches";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any; // جداول الساعات مش في الأنواع المولّدة بعد.
@@ -28,7 +28,7 @@ type WatchRow = {
   id: string; list_no: string | null; brand: string; model: string | null; code: string | null; reference: string | null;
   gender: Gender | null; movement: string | null; color: string | null; size_mm: number | null; condition: "new" | "used" | null;
   card_date: string | null; received_on: string | null; price_usd: number | null; status: Status; branch_id: string | null;
-  amarsoft_tag: string | null; notes: string | null; check_note: string | null; photo_path: string | null; thumb_path: string | null;
+  amarsoft_tag: string | null; notes: string | null; check_note: string | null; photo_path: string | null; thumb_path: string | null; photo_is_model: boolean;
   branch: { name: string } | null;
 };
 type Cost = { watch_id: string; cost_usd: number | null; supplier: string | null; note: string | null };
@@ -186,7 +186,7 @@ export default function Watches() {
       ) : (
         <div className="space-y-2">
           {shown.map((w) => {
-            const url = getImageUrl(w.thumb_path || w.photo_path);
+            const url = watchPhotoUrl(w.thumb_path || w.photo_path);
             const s = activeSale(salesOf(w.id));
             const state = s && payState(s);
             return (
@@ -257,7 +257,7 @@ function WatchDetail({ w, sales, cost, amar, branches, canEdit, isAdmin, canSell
   const qc = useQueryClient();
   const confirm = useConfirm();
   const [panel, setPanel] = useState<"sell" | "move" | null>(null);
-  const url = getImageUrl(w.photo_path);
+  const url = watchPhotoUrl(w.photo_path);
   const sale = activeSale(sales);
   const sold = w.status === "sold";
 
@@ -280,7 +280,7 @@ function WatchDetail({ w, sales, cost, amar, branches, canEdit, isAdmin, canSell
     mutationFn: async () => {
       const { error } = await db.from("watches").delete().eq("id", w.id);
       if (error) throw error.code === "23503" ? new Error("الساعة عندها بيعة مسجّلة، ما تنمسحش") : error;
-      await removeUnreferencedFiles([w.photo_path, w.thumb_path]);
+      await removeUnreferencedFiles(ownPhotos([w.photo_path, w.thumb_path]));
     },
     onSuccess: () => { toast.success("انمسحت"); onClose(); refresh(qc); }, onError: fail,
   });
@@ -289,6 +289,7 @@ function WatchDetail({ w, sales, cost, amar, branches, canEdit, isAdmin, canSell
     <div className="space-y-3">
       <SheetHeader className="text-start"><SheetTitle className="text-xl">{title(w)}</SheetTitle></SheetHeader>
       {url && <div className="aspect-square max-h-[40dvh] mx-auto bg-muted rounded-xl overflow-hidden"><img src={url} alt={title(w)} className="w-full h-full object-contain" /></div>}
+      {url && w.photo_is_model && <p className="text-center text-xs text-muted-foreground">صورة للموديل من النت، مش للقطعة نفسها</p>}
       <div className="text-center">
         <div className="text-3xl font-bold text-primary tabular-nums" dir="ltr">{usd(w.price_usd)}</div>
         <span className={`inline-block mt-1 rounded-full px-3 py-0.5 text-sm ${STATUS[w.status].cls}`}>{STATUS[w.status].label}</span>
@@ -497,7 +498,7 @@ function WatchForm({ w, cost, isAdmin, branches, onDone }: { w: WatchRow | null;
     amarsoft_tag: w?.amarsoft_tag ?? "", notes: w?.notes ?? "", cost: cost?.cost_usd?.toString() ?? "", supplier: cost?.supplier ?? "", cost_note: cost?.note ?? "",
   });
   const [file, setFile] = useState<File | null>(null);
-  const preview = useMemo(() => (file ? URL.createObjectURL(file) : getImageUrl(w?.photo_path)), [file, w?.photo_path]);
+  const preview = useMemo(() => (file ? URL.createObjectURL(file) : watchPhotoUrl(w?.photo_path)), [file, w?.photo_path]);
   const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }));
 
   const save = useMutation({
@@ -517,6 +518,7 @@ function WatchForm({ w, cost, isAdmin, branches, onDone }: { w: WatchRow | null;
         const full = await compressImage(file);
         const thumb = await makeThumbnail(file);
         row.photo_path = `watches/${id}/${stamp}.jpg`;
+        row.photo_is_model = false;
         await uploadProductImage(row.photo_path as string, full);
         if (thumb) { row.thumb_path = `watches/${id}/${stamp}-thumb.jpg`; await uploadProductImage(row.thumb_path as string, thumb); }
         else row.thumb_path = null;
@@ -527,7 +529,7 @@ function WatchForm({ w, cost, isAdmin, branches, onDone }: { w: WatchRow | null;
         const { error: e2 } = await db.from("watch_costs").upsert({ watch_id: id, cost_usd: num(f.cost), supplier: text(f.supplier), note: text(f.cost_note), updated_at: new Date().toISOString() });
         if (e2) throw new Error(`الساعة انحفظت لكن التكلفة لا: ${e2.message}`);
       }
-      if (w && file) await removeUnreferencedFiles([w.photo_path, w.thumb_path]);
+      if (w && file) await removeUnreferencedFiles(ownPhotos([w.photo_path, w.thumb_path]));
     },
     onSuccess: () => { toast.success(w ? "تم التعديل" : "تمت إضافة الساعة"); refresh(qc); onDone(); }, onError: fail,
   });

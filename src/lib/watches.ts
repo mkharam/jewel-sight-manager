@@ -1,3 +1,4 @@
+import { getImageUrl } from "@/lib/constants";
 // حسبة الساعات: الأسعار بالدولار. البيعة «مش معروف دفعها» (انباعت قبل البرنامج) ما تنحسبش دين ولا خالصة.
 export type WatchPayment = { id: string; amount_usd: number; amount_lyd: number | null; method: string; paid_on: string; note: string | null };
 export type WatchSale = {
@@ -45,3 +46,10 @@ export function matchesSearch(term: string, fields: (string | null | undefined)[
   const squash = (v: string) => v.toLowerCase().replace(/[\s.\-/]/g, "");
   return fields.some((f) => f && (f.toLowerCase().includes(t) || (squash(t) && squash(f).includes(squash(t)))));
 }
+
+// Photos of the model from the web ship with the app (public/watch-models) and are shared by several watches,
+// so they are never deleted from storage. A photo taken in the shop lives in storage like product photos.
+const isModelPhoto = (path: string | null | undefined) => !!path?.startsWith("watch-models/");
+export const watchPhotoUrl = (path: string | null | undefined) =>
+  isModelPhoto(path) ? `${import.meta.env.BASE_URL}${path}` : getImageUrl(path);
+export const ownPhotos = (paths: (string | null | undefined)[]) => paths.filter((p) => !isModelPhoto(p));
