@@ -19,7 +19,9 @@ type Item = {
   mv_last_type: string | null; mv_last_no: string | null; mv_last_on: string | null;
   sale: { no: string; branch: string; at: string } | null; entry_del: { at: string; machine: string | null } | null;
   note_status: string | null; note_text: string | null;
+  twins: Twin[] | null;
 };
+type Twin = { tag: string; br: string; type_name: string | null; received_on: string | null; grams_in: number; in_app: boolean };
 type Why = "entry_deleted" | "sold" | "transferred" | "elsewhere" | "zeroed" | "unknown_tag";
 
 const WHY: Record<Why, { label: string; tone: "red" | "amber" | "slate"; fix: string }> = {
@@ -45,6 +47,26 @@ function Evidence({ it }: { it: Item }) {
   if (it.scanned_at) bits.push(`انمسحت في جرد ${whenTripoli(it.scanned_at)}`);
   if (it.reports) bits.push(`بلاغ${it.reports > 1 ? ` (${it.reports})` : ""} من ${it.reported_by ?? "موظف"} ${whenTripoli(it.reported_at)}`);
   return <p className="text-[11px] text-muted-foreground">الدليل إنها في المحل: {bits.join(" · ")}</p>;
+}
+
+// قطع مازالت في المخزون بنفس الوزن والعيار. للقطعة «المبيوعة»: بس اللي دخلت قبل البيع — الأرجح هي اللي انباعت فعلاً.
+function Twins({ it }: { it: Item }) {
+  if (it.reason !== "sold") return null;
+  const soldOn = it.sale?.at?.slice(0, 10);
+  const list = (it.twins ?? []).filter((t) => !soldOn || !t.received_on || t.received_on <= soldOn);
+  if (!list.length) return null;
+  return (
+    <div className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs">
+      <p className="font-bold">الأرجح الليبل متبدّل — نفس الوزن ومازالت في المخزون:</p>
+      {list.map((t) => (
+        <p key={t.tag}>
+          <Link to={`/stock?tab=check&tag=${t.tag}`} dir="ltr" className="font-bold tabular-nums underline">{t.tag}</Link>
+          {" "}· {branchLabel(t.br)} · {t.type_name ?? "—"} · {t.grams_in} جم{t.in_app ? " · مسجّلة في التطبيق" : " · مش مصوّرة في التطبيق"}
+        </p>
+      ))}
+      <p className="mt-1">دوّر عليها في المحل. لو مش موجودة، هي اللي خرجت مع الزبون: صلّح الفاتورة {it.sale?.no} في أمارسوفت على الكود هذا، وهكي القطعتين يتصلحوا.</p>
+    </div>
+  );
 }
 
 function WhyLine({ it }: { it: Item }) {
@@ -117,6 +139,7 @@ export default function NoStockPresent() {
                 <p><WhyLine it={it} /></p>
                 <p className="mt-1"><b>الحل:</b> {WHY[it.reason].fix}</p>
               </div>
+              <Twins it={it} />
               <Evidence it={it} />
               {it.report_note && <p className="text-[11px] text-muted-foreground">البلاغ: «{it.report_note}»</p>}
               {it.note_status && <p className="text-[11px] font-semibold">{NOTE_STATUS[it.note_status] ?? it.note_status}{it.note_text ? ` — ${it.note_text}` : ""}</p>}
