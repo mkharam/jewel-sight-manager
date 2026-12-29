@@ -16,6 +16,7 @@ import { useLatestQuotes } from "@/hooks/useLatestQuotes";
 import { useGoldPrices } from "@/hooks/useGoldPrices";
 import { businessToday, daysBetween } from "@/lib/dates";
 import ImageSearchButton from "@/components/ImageSearchButton";
+import BarcodeLookup from "@/components/stock/BarcodeLookup";
 import AiAssistantSheet from "@/components/AiAssistantSheet";
 import MyWorkCard from "@/components/MyWorkCard";
 import { useConfirm } from "@/components/ConfirmDialogProvider";
@@ -720,6 +721,7 @@ export default function ProductSearch() {
                 }}
               />
             </div>
+          <BarcodeLookup q={debounced.q} />
           <div className="grid grid-cols-2 gap-2">
           <AiAssistantSheet className="h-12" />
           <Sheet>
