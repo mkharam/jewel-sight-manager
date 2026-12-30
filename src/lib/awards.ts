@@ -18,6 +18,7 @@
 //    الفواتير في وقتها، الوزن (كم جرام باع الفرع) وعدد الفواتير، و7 لبطاقة الولاء (17 ديسمبر 2026: كانت 10) — و5 للزباين اللي رجعوا
 //    و5 للجدد و5 للقطع القديمة و4 للرد في الواتساب (4 من 76 = 5% — ديسمبر 2026: كانت 10 من 85).) الرد بالفرع: أول واحد يرد من الفرع
 //    ينحسب للفرع خلاص، واللي ما ردش من زملاءه ما ينقصش عليه شي (الواتساب مش في نقاط الموظفين).
+//    «التطوّر» هنا من ديسمبر 2026 (المالك، 30 ديسمبر): نصه الوزن قدام عادته ونصه عدد الفواتير قدام عادتها (growthMixed).
 //  * أكثر فرع تطوّر (المالك، 16 ديسمبر 2026 — مش الوزن بس، الشهر اللي ما فيهش خدمة ما يظلمش): من 100، الفرع قدام نفسه:
 //    30 الوزن قدام عادته، 20 عدد الفواتير قدام عادته (نصيبه من الفروع قدام نصيبه المعتاد في الـ12 شهر)، و«كم سكّر من
 //    اللي كان ناقصه» قدام الثلاث شهور اللي قبل (الفرع كامل، بنفس القاعدة): تسجيل الزبون 25، بطاقة الولاء 10، في وقتها 15 (17 ديسمبر 2026: كانت 20/15/15).
@@ -68,6 +69,8 @@ export type AwardBranch = {
   oldShare?: number | null;
   /** فواتيره على قد عادته (نصيبه المعتاد من فواتير الفروع في الـ12 شهر) — «أكثر فرع تطوّر». */
   prevInvoices?: number;
+  /** «التطوّر» في «أحسن فرع» نصه وزن ونصه فواتير (GROWTH_MIX_FROM). بلاها: بالوزن بس، زي نوفمبر. */
+  growthMix?: boolean;
   /** نسب الفرع كامل الشهر هذا والثلاث شهور اللي قبل (بنفس قاعدة «في وقتها») — «أكثر فرع تطوّر». */
   ratesNow?: TeamRates | null; ratesBase?: TeamRates | null;
 };
@@ -223,6 +226,16 @@ export const MIN_REC = 0.2;
 
 const growthOf = (b: AwardBranch) => (b.prevGrams > 0 ? (b.grams / b.prevGrams - 1) * 100 : null);
 const growthRatio = (b: AwardBranch) => (b.prevGrams > 0 ? b.grams / b.prevGrams : null);
+/** أول شهر «التطوّر» في «أحسن فرع» ينحسب فيه بالوزن والفواتير (المالك، 30 ديسمبر 2026) — نوفمبر جوايزه انعطت بالوزن بس. */
+export const GROWTH_MIX_FROM = "2026-12-01";
+/**
+ * «التطوّر» في «أحسن فرع»: متوسط الوزن قدام عادته والفواتير قدام عادتها — باش بيعة وحدة كبيرة ما تعملش التطوّر
+ * لحالها، واللي خدم زباين أكثر من عادته ينحسبله.
+ */
+export const growthMixed = (b: AwardBranch): number | null => {
+  const g = growthRatio(b);
+  return b.growthMix && g != null && b.prevInvoices ? (g + b.invoices / b.prevInvoices) / 2 : g;
+};
 const rate = (a: number, b: number) => (b > 0 ? a / b : null);
 const avg = (xs: (number | null)[]) => { const v = xs.filter((x): x is number => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 const r0 = (v: number | null) => (v == null ? "—" : Math.round(v));
@@ -373,8 +386,10 @@ function scoring(branches: AwardBranch[], people: AwardPerson[], riseMap?: RiseM
   const brOldIdx = branches.some((b) => oldIndex(b.old, b.pieces, b.oldShare) != null);
   const branchCrits: Crit<AwardBranch>[] = [
     // التطوّر بالنسبة (وزن الشهر ÷ اللي كان يبيعه على قد عادته): 1.5 = +50% — باش النقاط تنحسب بالنسبة للأحسن حتى لو فرع نزل.
-    { label: "التطوّر", val: growthRatio, w: 10, fmt: sgR, medalMin: 1 + 1e-9,
-      goal: (b, top) => `يبيع أكثر من ${fmtG(b.prevGrams * top)} جم (على قد عادته كان يبيع ${fmtG(b.prevGrams)}، يعني ${sgR(top)})` },
+    { label: "التطوّر", val: growthMixed, w: 10, fmt: sgR, medalMin: 1 + 1e-9,
+      goal: (b, top) => b.growthMix && b.prevInvoices
+        ? `يتطوّر على عادته أكثر من ${sgR(top)} (نصه وزن ونصه فواتير — توا الوزن ${sgR(growthRatio(b))} والفواتير ${sgR(b.invoices / b.prevInvoices)}): بنفس فواتيره يبيع أكثر من ${fmtG(Math.max(b.grams, b.prevGrams * (2 * top - b.invoices / b.prevInvoices)))} جم`
+        : `يبيع أكثر من ${fmtG(b.prevGrams * top)} جم (على قد عادته كان يبيع ${fmtG(b.prevGrams)}، يعني ${sgR(top)})` },
     { label: "تسجيل الزبون", val: (b) => pctOf(recPts(b), b.invoices), max: 100, w: 15, fmt: pc,
       goal: (b, top) => `يسجّل الزبون في ${Math.min(b.invoices, Math.floor((top / 100) * b.invoices) + 1)} من ${b.invoices} فاتورة (بدل ${b.rec})` },
     { label: "الفواتير في وقتها", val: (b) => b.onTime, max: 100, w: 15, fmt: pc, goal: (b, top) => `${moreThan(top, 100, (v) => `${Math.round(v)}%`)} من فواتيره تتسجّل وقت البيع (بدل ${pc(b.onTime)})` },
@@ -584,7 +599,7 @@ export function computeAwards(branches: AwardBranch[], people: AwardPerson[], op
     runnerUp: b2 ? `${b2.name} (${ptsTxt(total(b2))})` : null,
     close: nearOf(branches, total, bb).map((b) => ({ name: b.name, branch: b.name, award: "أحسن فرع",
       note: `${ptsTxt(total(b))} والفايز ${ptsTxt(bb ? total(bb) : 0)}${bb && total(b) === total(bb) ? " (تعادل — الفايز يسجّل الزبون أكثر)" : ""}` })),
-    why: bb ? `${ptsTxt(total(bb))} من ${maxPts(S.branchCrits)}: باع ${fmtG(bb.grams)} جم في ${invTxt(bb.invoices)}، تطوّر ${sg(growthOf(bb))} على عادته، الزبون مسجّل في ${bb.rec} من ${bb.invoices} فاتورة، `
+    why: bb ? `${ptsTxt(total(bb))} من ${maxPts(S.branchCrits)}: باع ${fmtG(bb.grams)} جم في ${invTxt(bb.invoices)}، تطوّر ${sgR(growthMixed(bb))} على عادته${bb.growthMix && bb.prevInvoices ? ` (الوزن ${sg(growthOf(bb))} والفواتير ${sgR(bb.invoices / bb.prevInvoices)})` : ""}، الزبون مسجّل في ${bb.rec} من ${bb.invoices} فاتورة، `
       + `بطاقة الولاء في ${bb.cards} من ${bb.invoices}، الفواتير في وقتها ${pc(bb.onTime)}، الرد في الواتساب ${bb.waPct == null ? "— (ارفع ملف الواتساب)" : pc(bb.waPct)}، `
       + `زباين رجعوله ${bb.returners} وجدد ${newOf(bb)}${bb.old != null ? `، وباع ${pcsTxt(bb.old)} من البضاعة القديمة` : ""}.` : "ما فيش أرقام كافية.",
   });

@@ -19,7 +19,7 @@ import { riseFrom, teamFloor, toQualityRow } from "@/lib/leaderboardPoints";
 import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
-import {
+import { GROWTH_MIX_FROM,
   AWARD_KEYS, AWARD_SHARES, IMP_POINTS, LOYALTY_TARGET, recPts, REC_NAME_SHARE, REC_PHONE_SHARE, CLOSE_RATIO, CRIT_POINTS, MGR_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
   awardMoney, computeAwards, everyone, ratesOf, extraSellerIds, extrasPay, improvements, jointShares, lentShares, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson, type RiseMap,
@@ -260,7 +260,7 @@ export default function MeetingBoard() {
     pieces: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.pieces, 0),
     oldShare: riseQ.data?.oldShare.get(b.code) ?? null,
     // «أكثر فرع تطوّر»: فواتيره على قد عادته، ونسب الفرع كامل الشهر هذا والثلاث شهور اللي قبل.
-    prevInvoices: q.data?.trend.get(b.code)?.prevInv ?? 0,
+    prevInvoices: q.data?.trend.get(b.code)?.prevInv ?? 0, growthMix: from >= GROWTH_MIX_FROM,
     ratesNow: riseQ.data?.brNow.get(b.code) ?? null, ratesBase: riseQ.data?.brBase.get(b.code) ?? null,
   }));
   const gramsOf = (id: string) => staff.who.find((w) => w.id === id)?.m.fair.grams ?? 0;
@@ -497,7 +497,7 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             ⚖️ <b>الوزن وعدد الفواتير داخلين في «أحسن فرع»</b>: {VOLUME_POINTS} نقاط لكل واحد زي باقي البنود
             (الأكثر وزن ياخذ {VOLUME_POINTS}، والباقي على قد وزنه منه) — جهد الفرع اللي يبيع أكثر ينحسب، والتسجيل والوقت والواتساب والولاء معاه.
-            و«التطوّر» يقعد زي ما هو: الفرع قدام عادته.
+            و«التطوّر» الفرع قدام عادته: من ديسمبر 2026 نصه وزن ونصه عدد فواتير (قبل كان بالوزن بس).
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             💳 <b>بطاقة الولاء داخلة في كل الجوايز</b> (فاتورة لزبون عنده بطاقة المستويات ولا الخمس شريات): نقطة من نقاط «أحسن فرع» و«أحسن مشرف»،

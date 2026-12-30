@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useAuth, hasRole } from "@/hooks/useAuth";
 import { sb, periodDays, periodLabel, daysToRange, type Period, sharedSalesmen, isSoloSeller, isMonthPeriod, prevMonth, tripoliToday, DATA_START_MONTH } from "@/lib/amarsoft";
-import { MIN_INV, extraSellerIds, type RaceKey } from "@/lib/awards";
+import { GROWTH_MIX_FROM, MIN_INV, extraSellerIds, type RaceKey } from "@/lib/awards";
 import { useAwardExtras } from "@/components/team/AwardExtras";
 import { RACES, branchBoard, buildBoard, ptsWord, raceBoard, toQualityRow, type BranchTrend, type BoardItem, type QualityRow, type RaceView } from "@/lib/leaderboardPoints";
 import MonthPicker from "@/components/MonthPicker";
@@ -156,7 +156,7 @@ export default function Leaderboard() {
     },
   });
   const branchRows = useMemo(() => (isAdmin && rowsQ.data && trendQ.data
-    ? branchBoard(rowsQ.data, trendQ.data, (c) => bName(c).replace(/^\d+\s*-\s*/, "")) : []), [isAdmin, rowsQ.data, trendQ.data, bName]);
+    ? branchBoard(rowsQ.data, trendQ.data, (c) => bName(c).replace(/^\d+\s*-\s*/, ""), periodDays(period).from >= GROWTH_MIX_FROM) : []), [isAdmin, rowsQ.data, trendQ.data, bName, period]);
   // المشرف المريض (غازي، award_extras.manager): يقعد في قايمة المشرفين، واللي مكانه في فرعه (سراج) «بدله — مؤقت».
   const sick = (useAwardExtras().data ?? []).filter((x) => x.manager && x.sman);
   const sickIds = extraSellerIds(sick);

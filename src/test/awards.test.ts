@@ -1,6 +1,6 @@
 // جوايز نوفمبر 2026 بالأرقام الحقيقية — القواعد تطلّع نفس اللي يطلع بالعقل.
 import { describe, expect, it } from "vitest";
-import { gapClosed, recPts, recTxt, awardMoney, computeAwards, everyone, extraSellerIds, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
+import { gapClosed, growthMixed, recPts, recTxt, awardMoney, computeAwards, everyone, extraSellerIds, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
 
 const B = (code: string, name: string, grams: number, prevGrams: number, invoices: number, rec: number, onTime: number, waPct: number, team: string[], cards: number,
   customers: number, returners: number, old?: number): AwardBranch => ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team, cards, customers, returners, old });
@@ -334,4 +334,11 @@ describe("gapClosed — اللي واصل الحد", () => {
     expect(gapClosed(80, 100)).toBeLessThan(0);
     expect(gapClosed(null, 100)).toBeNull();
   });
+});
+
+describe("growthMixed — التطوّر في «أحسن فرع» نصه وزن ونصه فواتير", () => {
+  const b = { ...branches[0], grams: 1500, prevGrams: 1000, invoices: 90, prevInvoices: 100 };
+  it("من ديسمبر: متوسط الزوز (+50% و−10% = +20%)", () => expect(growthMixed({ ...b, growthMix: true })).toBeCloseTo(1.2));
+  it("نوفمبر وقبل: بالوزن بس", () => expect(growthMixed(b)).toBeCloseTo(1.5));
+  it("بلا عادة للفواتير: الوزن بس", () => expect(growthMixed({ ...b, growthMix: true, prevInvoices: 0 })).toBeCloseTo(1.5));
 });

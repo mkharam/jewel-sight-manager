@@ -1,7 +1,7 @@
 // ورق الاجتماع (ينطبع من صفحة «للاجتماع»): شرح كل نقطة بمثال من أرقام الشهر نفسه — الأمثلة تتحسب من الأرقام
 // (مش مكتوبة باليد)، فدايماً صحيحة: الأحسن والأقل في كل نقطة بالاسم والعدد. وقائمة «قبل الاجتماع — تصليحات».
 // بلا واجهة، تنجرّب لوحدها.
-import { MIN_INV, type AwardBranch, type AwardPerson } from "@/lib/awards";
+import { growthMixed, MIN_INV, type AwardBranch, type AwardPerson } from "@/lib/awards";
 
 export type WaBranchLite = { code: string; asked: number; replied: number; pct: number; median: number | null };
 export type HowItem = { title: string; what: string; examples: string[] };
@@ -114,9 +114,12 @@ export function howCounted(branches: AwardBranch[], people: AwardPerson[], wa?: 
 
   // التطوّر
   {
-    const ex = bs.filter((b) => b.prevGrams > 0).sort((a, b) => b.grams / b.prevGrams - a.grams / a.prevGrams)
-      .map((b) => `${b.name}: ${g0(b.grams)} جم قدام ${g0(b.prevGrams)} جم على قد عادته = ${sg(Math.round((b.grams / b.prevGrams - 1) * 100))}`);
-    out.push({ title: "التطوّر (للفروع)", what: "كل فرع ينقارن بعادته: نصيبه من بيع الفروع الشهر هذا قدام نصيبه المعتاد في السنة اللي فاتت (الوزن اللي كان يبيعه على قد عادته) — الفرع الصغير والكبير يتقارنوا بالعدل، والموسم (رمضان، الأعياد) ونص الشهر يجوا على الكل فما يظلموش حد. كل بيع الفرع حتى المشترك؛ المسبوك والكسر بس ما ينحسبوش.", examples: ex });
+    const pct = (r: number) => sg(Math.round((r - 1) * 100));
+    const ex = bs.filter((b) => b.prevGrams > 0).sort((a, b) => (growthMixed(b) ?? 0) - (growthMixed(a) ?? 0))
+      .map((b) => (b.growthMix && b.prevInvoices
+        ? `${b.name}: الوزن ${g0(b.grams)} جم قدام ${g0(b.prevGrams)} (${pct(b.grams / b.prevGrams)})، والفواتير ${b.invoices} قدام ${Math.round(b.prevInvoices)} (${pct(b.invoices / b.prevInvoices)}) = ${pct(growthMixed(b)!)}`
+        : `${b.name}: ${g0(b.grams)} جم قدام ${g0(b.prevGrams)} جم على قد عادته = ${pct(b.grams / b.prevGrams)}`));
+    out.push({ title: "التطوّر (للفروع)", what: "كل فرع ينقارن بعادته: نصيبه من بيع الفروع الشهر هذا قدام نصيبه المعتاد في السنة اللي فاتت (الوزن اللي كان يبيعه على قد عادته) — الفرع الصغير والكبير يتقارنوا بالعدل، والموسم (رمضان، الأعياد) ونص الشهر يجوا على الكل فما يظلموش حد. من ديسمبر 2026 نصه وزن ونصه عدد فواتير، باش بيعة وحدة كبيرة ما تعملش التطوّر لحالها. كل بيع الفرع حتى المشترك؛ المسبوك والكسر بس ما ينحسبوش.", examples: ex });
   }
 
   // الوزن وعدد الفواتير (أحسن فرع)
