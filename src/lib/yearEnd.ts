@@ -43,3 +43,13 @@ export function outreachPhone(raw: string): string | null {
   }
   return null;
 }
+
+/** زبون في قائمة التواصل (loyalty_outreach ورابط الفرع outreach_link_open). */
+export type OutreachCustomer = {
+  phone9: string; phone: string; full_name: string; branch_code: string; branch_name: string; purchase_days: number; total_ld: number; last_at: string;
+  has_card: boolean; card_installed: boolean; contacted: string[];
+};
+export type Who = "none" | "card" | "all";
+/** «بلا بطاقة · ذهبي» — اسم المجموعة في الرابط. */
+export const groupName = (who: Who, tier: TierKey | null) =>
+  [who === "none" ? "بلا بطاقة" : who === "card" ? "عندهم بطاقة" : "كل الزباين", tier ? TIER_ROWS.find((t) => t.key === tier)!.label : ""].filter(Boolean).join(" · ");

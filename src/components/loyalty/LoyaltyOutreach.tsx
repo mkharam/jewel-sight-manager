@@ -3,6 +3,8 @@
 // الزبائن اللي يستاهلو مكالمة ولا رسالة — ذهبي بلا بطاقة، 5 شريات
 // (هدية 1,250 + 50 على القرام)، ذهبي عنده بطاقة. الرسالة تنفتح في واتساب جاهزة، وانت تبعتها بيدك، وبعدها «تم».
 import { useMemo, useState } from "react";
+import OutreachRow from "@/components/loyalty/OutreachRow";
+import GroupLink from "@/components/loyalty/GroupLink";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, MessageCircle, Phone } from "lucide-react";
 import { toast } from "sonner";
@@ -10,7 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { normalizeAr } from "@/lib/arabic-search";
-import { SILVER, TIER_ROWS, outreachPhone, tierOf, yearText, type TierKey } from "@/lib/yearEnd";
+import { TIER_ROWS, outreachPhone, tierOf, yearText, type TierKey, type Who } from "@/lib/yearEnd";
 import { sb } from "@/lib/amarsoft";
 import { CONTACT_LABELS, INSTALL_URL as INSTALL, cardPhone, waPhone } from "@/lib/loyalty";
 
@@ -48,8 +50,6 @@ const GROUPS = [
 // ===== حملة نهاية السنة =====
 const YEAR_KEY = "year_end_2026";
 const PAGE = 40;
-const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
-type Who = "none" | "card" | "all";
 const WHO: { key: Who; label: string; pick: (r: Row) => boolean }[] = [
   { key: "none", label: "بلا بطاقة", pick: (r) => !r.has_card },
   { key: "card", label: "عندهم بطاقة", pick: (r) => r.has_card },
@@ -160,7 +160,7 @@ function YearEnd({ data }: { data: Row[] }) {
         })}
       </div>
       <Card className="space-y-2 p-3 text-sm">
-        {branch === "all" ? <p className="text-muted-foreground">اضغط على فرع تشوف زباينه بس وتحط رقمه. توا: كل الفروع.</p>
+        {branch === "all" ? <p className="text-muted-foreground">اضغط على فرع: تشوف زباينه بس، وتبعتله رابط المجموعة. توا: كل الفروع.</p>
           : phones && <BranchPhone key={`${branch}-${phones.get(branch) ?? ""}`} code={branch} name={branches.find(([c]) => c === branch)?.[1] ?? branch} phone={phones.get(branch) ?? null} />}
         <Input value={find} onChange={(e) => { setFind(e.target.value); reset(); }} placeholder="دوّر بالاسم ولا الرقم" className="h-9" />
         <div className="flex flex-wrap gap-1.5">
@@ -170,6 +170,8 @@ function YearEnd({ data }: { data: Row[] }) {
           ))}
         </div>
         {tier !== "all" && <p className="text-xs text-muted-foreground">{TIER_ROWS.find((t) => t.key === tier)!.hint}</p>}
+        {branch !== "all" && <GroupLink branch={branch} branchName={branches.find(([c]) => c === branch)?.[1] ?? branch} phone={phones?.get(branch) ?? null} who={who} tier={tier === "all" ? null : tier}
+          total={inBranch.filter((r) => tier === "all" || tierOf(r) === tier).length} left={inBranch.filter((r) => (tier === "all" || tierOf(r) === tier) && !isDone(r)).length} />}
         <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={hideDone} onChange={(e) => { setHideDone(e.target.checked); reset(); }} /> خبّي اللي بعتنالهم ({doneN} من {inBranch.length})</label>
         {list[0] && (
           <details className="text-xs">
@@ -179,29 +181,7 @@ function YearEnd({ data }: { data: Row[] }) {
         )}
       </Card>
       {!list.length && <Card className="p-8 text-center text-muted-foreground">ما فيش حد في القائمة هذي.</Card>}
-      {list.slice(0, shown).map((r) => {
-        const done = isDone(r), t = tierOf(r), bad = !outreachPhone(r.phone);
-        return (
-          <Card key={r.phone9} className={`flex items-center gap-2 p-3 ${done ? "opacity-60" : ""}`}>
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-bold">{r.full_name}
-                <span className="ms-1.5 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-normal">{TIER_ROWS.find((x) => x.key === t)!.label}</span>
-                <span className={`ms-1 rounded-full px-1.5 py-0.5 text-[10px] font-normal ${r.has_card ? "bg-emerald-500/15 text-emerald-600" : "bg-amber-500/15 text-amber-600"}`}>
-                  {r.has_card ? `عنده بطاقة${r.card_installed ? "" : " (مش مركّبة)"}` : "بلا بطاقة"}
-                </span>
-              </p>
-              <p className="text-xs text-muted-foreground">
-                <span dir="ltr">{outreachPhone(r.phone)?.startsWith("218") ? `0${r.phone9}` : r.phone}</span> · {r.branch_name} · {fmt(r.total_ld)} د.ل · {r.purchase_days} شرية
-                · آخر شرية {new Date(r.last_at).toLocaleDateString("en-GB", { timeZone: "Africa/Tripoli" })}
-                {t === "near" ? ` · باقيله ${fmt(SILVER - r.total_ld)} للفضي` : ""}
-                {bad && <span className="font-semibold text-destructive"> · الرقم مش واضح</span>}
-              </p>
-            </div>
-            <Button size="icon" disabled={bad} onClick={() => send(r)} aria-label="افتح الرسالة في واتساب"><MessageCircle className="size-4" /></Button>
-            <Button size="icon" variant={done ? "default" : "outline"} onClick={() => mark(r, !done)} aria-label={done ? "إلغاء تم" : "تم التواصل"}><Check className="size-4" /></Button>
-          </Card>
-        );
-      })}
+      {list.slice(0, shown).map((r) => <OutreachRow key={r.phone9} r={r} done={isDone(r)} onSend={() => send(r)} onMark={() => mark(r, !isDone(r))} />)}
       {list.length > shown && <Button variant="outline" className="w-full" onClick={() => setShown(shown + PAGE)}>وريني أكثر (باقي {list.length - shown})</Button>}
     </div>
   );
