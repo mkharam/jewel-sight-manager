@@ -207,7 +207,8 @@ export default function MeetingBoard() {
     })();
   }, [managerSync]);
   const emps = people.filter((p) => !isShared(p) && !outIds.has(p.id) && !managers.has(p.id));
-  const mgrs = people.filter((p) => !isShared(p) && !outIds.has(p.id) && managers.has(p.id));
+  // المشرف اللي برا الميزانية (غازي) يقعد في جداول المشرفين — الجوايز والفلوس بس هي اللي برا.
+  const mgrs = people.filter((p) => !isShared(p) && managers.has(p.id));
   const codes = [...new Set(people.map((p) => p.branch_code))].sort();
   const branches = codes.map((code) => {
     const ps = people.filter((p) => p.branch_code === code);
@@ -274,7 +275,7 @@ export default function MeetingBoard() {
   );
   const lent = lentShares(q.data?.lent ?? [], people.filter((p) => !isShared(p)).map((p) => ({ id: p.id, code: p.branch_code })));
   const skipTeam = (id: string) => (q.data?.shared.has(id) ?? false) || outIds.has(id);
-  const awardPeople: AwardPerson[] = people.filter((p) => !isShared(p) && !outIds.has(p.id)).map((p) => {
+  const awardAll: AwardPerson[] = people.filter((p) => !isShared(p) && (!outIds.has(p.id) || managers.has(p.id))).map((p) => {
     const j = joint.get(p.id)?.grams ?? 0;
     const l = lent.get(p.id);
     return {
@@ -291,13 +292,15 @@ export default function MeetingBoard() {
       } : {}),
     };
   });
+  const awardPeople = awardAll.filter((p) => !outIds.has(p.id));
+  const outsideMgrs = awardAll.filter((p) => outIds.has(p.id));
   // نستنوا نقاط الشهرين ونسبة القديم في المخزون زادة — باش الجوايز ما تبانش بالعدد وبعدها تتبدّل.
   const loading = q.isLoading || staff.q.isLoading || br.q.isLoading || riseQ.isLoading;
   const oldLabel = OLD_CHOICES.find(([d]) => d === oldDays)?.[1] ?? `${oldDays} يوم`;
 
   const personCols = (ranked: boolean): Col<Person>[] => [
     { key: "name", label: ranked ? "الموظف" : "المشرف", name: true, sort: (p) => p.salesman_name,
-      render: (p) => <><span className="font-semibold">{p.salesman_name}</span><span className="block text-[10px] text-muted-foreground">{branchName(p.branch_code)}{p.invoices < MIN_INV ? " · فواتير قليلة" : ""}</span></> },
+      render: (p) => <><span className="font-semibold">{p.salesman_name}</span><span className="block text-[10px] text-muted-foreground">{branchName(p.branch_code)}{p.invoices < MIN_INV ? " · فواتير قليلة" : ""}{outIds.has(p.id) ? " · برا ميزانية الجوايز" : ""}</span></> },
     { key: "score", label: "الجودة", sort: (p) => p.score, render: (p) => <span className={`text-base font-black ${scoreCls(p.score)}`}>{p.score ?? "—"}</span> },
     { wide: true, key: "inv", label: "فواتير", sort: (p) => p.invoices, render: (p) => <span className="font-bold">{p.invoices}</span> },
     { key: "rec", label: "سجّل الزبون", sort: (p) => ratio(p.with_both, p.invoices), render: (p) => of(p.with_both, p.invoices, true) },
@@ -378,7 +381,7 @@ export default function MeetingBoard() {
         : (<>
           <FixCard items={fixList({ branches: awardBranches, people: awardPeople, open: to >= tripoliToday(), noWa: !wa, waPart, checks: checks.data, extras: extrasList })} />
           <div id="m-awards" className="scroll-mt-20"><AwardsCard key={from} branches={awardBranches} people={awardPeople} rise={riseQ.data?.rise} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} waPart={waPart} /></div>
-          <div id="m-everyone" className="scroll-mt-20"><EveryoneCard branches={awardBranches} people={awardPeople} rise={riseQ.data?.rise} /></div>
+          <div id="m-everyone" className="scroll-mt-20"><EveryoneCard branches={awardBranches} people={awardPeople} outside={outsideMgrs} rise={riseQ.data?.rise} /></div>
           <Card id="m-tables" className="min-w-0 scroll-mt-20 space-y-2 p-3 print:break-before-page print:shadow-none">
             <h3 className="font-bold">الفروع</h3>
             <SortTable rows={branches} rowKey={(b) => b.code} initial="grams" cols={branchCols} />
@@ -705,8 +708,14 @@ function AwardsCard({ branches, people, rise, label, open, noWa, waPart }: {
 }
 
 /** «كل واحد وشن دار»: كل فرع ومشرف وموظف — حتى اللي ما ربحوش ولا فواتيرهم قليلة — بترتيبه وأحسن حاجة دارها. */
-function EveryoneCard({ branches, people, rise }: { branches: AwardBranch[]; people: AwardPerson[]; rise?: RiseMap }) {
-  const list = everyone(branches, people, computeAwards(branches, people, { rise }), { rise });
+function EveryoneCard({ branches, people, outside, rise }: { branches: AwardBranch[]; people: AwardPerson[]; outside: AwardPerson[]; rise?: RiseMap }) {
+  const awards = computeAwards(branches, people, { rise });
+  // برا الميزانية: يبان بنقاطه بين المشرفين، بلا ترتيب — ونقاط الباقيين وترتيبهم ما يتأثروش بيه.
+  const names = new Set(outside.map((p) => p.name));
+  const outRows = outside.length ? everyone(branches, [...people, ...outside], awards, { rise })
+    .filter((x) => x.kind === "manager" && names.has(x.name))
+    .map((x) => ({ ...x, rank: null, won: [], medals: [], note: `برا ميزانية الجوايز — ياخذ نصيبه لحاله لو فرعه ربح. شغله: ${x.score}` })) : [];
+  const list = [...everyone(branches, people, awards, { rise }), ...outRows];
   const groups = [
     { kind: "branch", title: "الفروع", how: "بنقاط «أحسن فرع»." },
     { kind: "manager", title: "المشرفين", how: "بنقاط «أحسن مشرف»: تطوّر فريقهم قدام عادته وتحسّن موظفينهم، أضعف موظف، القديم، بيعهم هم، وتقييم موظفينهم — وميدالياتهم على شغلهم هم وعلى فريقهم." },
