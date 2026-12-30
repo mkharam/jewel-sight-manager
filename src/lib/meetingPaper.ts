@@ -154,7 +154,7 @@ const dm = (d: string) => `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`;
 
 /** «قبل الاجتماع — تصليحات»: حاجات تتصلّح قبل ما تنعلن الأرقام، وحاجات للعلم — كل وحدة بتفاصيلها. */
 export function fixList(o: {
-  branches: AwardBranch[]; people: AwardPerson[]; open: boolean; noWa: boolean; checks?: MeetingChecks | null;
+  branches: AwardBranch[]; people: AwardPerson[]; open: boolean; noWa: boolean; waPart?: string | null; checks?: MeetingChecks | null;
   extras?: { name: string }[];
 }): FixItem[] {
   const bName = (code: string) => o.branches.find((b) => b.code === code)?.name ?? code;
@@ -167,7 +167,7 @@ export function fixList(o: {
     ...(noEvalE.length ? [`الموظفين: ${noEvalE.map((p) => `${p.name} (${bName(p.code)})`).join("، ")} — مشرفهم ما قيّمهمش، فالتقييم مش داخل في «أحسن موظف».`] : []),
     "كمّلوهم من لوحة التقييم ← «مين اتقيّم ومين لا»، والجوايز تتحسب من جديد وحدها.",
   ] });
-  if (o.noWa) out.push({ tone: "red", title: "ما فيش ملف واتساب للشهر", lines: ["«أحسن فرع» انحسب بلا سرعة الرد. ارفع ملف القروب من «الموظفين ← الحضور ← سرعة الرد في الواتساب» قبل ما تطبع."] });
+  if (o.noWa) out.push({ tone: "red", title: o.waPart ? `ملف الواتساب ناقص — فيه ${o.waPart} بس` : "ما فيش ملف واتساب للشهر", lines: ["«أحسن فرع» انحسب بلا سرعة الرد. ارفع ملف القروب من «الموظفين ← الحضور ← سرعة الرد في الواتساب» قبل ما تطبع."] });
   for (const s of o.checks?.suspect ?? []) out.push({ tone: "amber", title: `فاتورة تبي مراجعة: ${bName(s.branch_code)} رقم ${s.invoice_no} (${dm(s.date)})`, lines: [
     `${s.lines > 1 ? `${s.lines} قطع` : "قطعة"} وزنها ${s.grams} جم، بلا اسم زبون، والجرام بـ ${g0(s.rate)} د.ل والمعتاد في الفرع ${g0(s.usual)} — غالباً بيعة جملة ولا مسبوك ما تكتبش اسمه.`,
     `توا محسوبة${s.seller ? ` على ${s.seller} و` : " "}على الفرع. لو هي جملة ولا مسبوك: اكتبوا في اسم الزبون في أمارسوفت «ذهب مسبوك» ولا «كسر» وتطلع من الحسبة وحدها.`,

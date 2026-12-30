@@ -226,7 +226,9 @@ export default function MeetingBoard() {
   type B = (typeof branches)[number];
   // جوايز الشهر: نفس الأرقام + التطوّر + الرد في الواتساب + التقييم.
   const waQ = useWaReplies(from, to);
-  const wa = waQ.result;
+  // ملف ناقص (يومين من الشهر) ما ينحسبش لأي فرع — لين يترفع الملف كامل.
+  const wa = waQ.cover.complete ? waQ.result : null;
+  const waPart = !wa && waQ.cover.have > 0 ? `${waQ.cover.have} من ${waQ.cover.need} يوم` : null;
   // «قبل الاجتماع — تصليحات»: فواتير تبي مراجعة (بلا زبون بسعر واطي، بلا بائع، مسبوك وكسر).
   const checks = useQuery({
     queryKey: ["meeting-checks", from, to],
@@ -374,8 +376,8 @@ export default function MeetingBoard() {
       {loading ? <div className="flex justify-center py-10"><Loader2 className="size-6 animate-spin text-primary" /></div>
         : !people.length ? <Card className="p-4 text-sm">ما فيش بائعين في فواتير الفترة هذي — اسم البائع بدا يتسجّل من نوفمبر 2026. اختار نوفمبر ولا بعده.</Card>
         : (<>
-          <FixCard items={fixList({ branches: awardBranches, people: awardPeople, open: to >= tripoliToday(), noWa: !wa, checks: checks.data, extras: extrasList })} />
-          <div id="m-awards" className="scroll-mt-20"><AwardsCard key={from} branches={awardBranches} people={awardPeople} rise={riseQ.data?.rise} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} /></div>
+          <FixCard items={fixList({ branches: awardBranches, people: awardPeople, open: to >= tripoliToday(), noWa: !wa, waPart, checks: checks.data, extras: extrasList })} />
+          <div id="m-awards" className="scroll-mt-20"><AwardsCard key={from} branches={awardBranches} people={awardPeople} rise={riseQ.data?.rise} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} waPart={waPart} /></div>
           <div id="m-everyone" className="scroll-mt-20"><EveryoneCard branches={awardBranches} people={awardPeople} rise={riseQ.data?.rise} /></div>
           <Card id="m-tables" className="min-w-0 scroll-mt-20 space-y-2 p-3 print:break-before-page print:shadow-none">
             <h3 className="font-bold">الفروع</h3>
@@ -418,8 +420,8 @@ const AWARD_LABEL: Record<AwardKey, string> = {
 const fmt = (v: number) => Math.round(v).toLocaleString("en-US");
 
 /** جوايز الشهر: الفايزين وليش، ويستحقوا الشكر (قربوا)، والفلوس وكشف الصرف. */
-function AwardsCard({ branches, people, rise, label, open, noWa }: {
-  branches: AwardBranch[]; people: AwardPerson[]; rise?: RiseMap; label: string; open: boolean; noWa: boolean;
+function AwardsCard({ branches, people, rise, label, open, noWa, waPart }: {
+  branches: AwardBranch[]; people: AwardPerson[]; rise?: RiseMap; label: string; open: boolean; noWa: boolean; waPart: string | null;
 }) {
   const [budget, setBudgetS] = useState(() => load("meeting.awards.budget.v2", 10000));
   const [shares, setSharesS] = useState<Record<AwardKey, number>>(() => ({ ...AWARD_SHARES, ...load("meeting.awards.shares.v2", {}) }));
@@ -458,7 +460,7 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
     <Card className="min-w-0 space-y-3 border-primary/40 bg-gold-soft p-3 print:break-before-page print:shadow-none">
       <h3 className="text-lg font-bold">🏅 جوايز {label}</h3>
       {open && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">الشهر هذا لسه ما كملش — الجوايز تتبدّل لين آخر يوم. أعلنها بعد ما يكمل.</p>}
-      {noWa && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">ما فيش ملف واتساب للشهر هذا — «أحسن فرع» انحسب بلا سرعة الرد. ارفعه من <TabLink to="/team" tab="replies" className="underline">سرعة الرد في الواتساب</TabLink>.</p>}
+      {noWa && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">{waPart ? `ملف الواتساب ناقص (فيه ${waPart} بس) وما انحسبش لأي فرع` : "ما فيش ملف واتساب للشهر هذا"} — «أحسن فرع» انحسب بلا سرعة الرد. ارفعه من <TabLink to="/team" tab="replies" className="underline">سرعة الرد في الواتساب</TabLink>.</p>}
       {noEvalM.length + noEvalE.length > 0 ? (
         <p className="rounded-lg bg-red-500/10 p-2 text-xs font-semibold text-red-800 dark:text-red-300 print:hidden">
           ⚠️ قبل ما تعلن: ناقصهم تقييم الشهر — {[

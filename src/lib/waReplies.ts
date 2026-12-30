@@ -283,6 +283,19 @@ const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`)
 export const waDays = (r: WaResult) => new Set(r.requests.map((x) => x.at.slice(0, 10))).size;
 
 /** شهر من البيانات: حسبته (نفس حسبة الشهر في الصفحة بالظبط)، كم يوم فيه طلبات، ومين بعت رسايل فيه (كان موجود). */
+/**
+ * الملف كامل للفترة؟ لازم فيه رسايل في 90% من الأيام اللي فاتت منها (لين أمس) — ملف يومين من الشهر ما ينحسبش على
+ * الفرع كأنه الشهر كله (المالك، 30 ديسمبر 2026). day = أيام الرسايل (YYYY-MM-DD).
+ */
+export const WA_MIN_COVER = 0.9;
+export function waCover(msgDays: Iterable<string>, from: string, to: string, today: string): { have: number; need: number; complete: boolean } {
+  const day = (s: string) => Date.parse(`${s}T00:00:00Z`) / 86400_000;
+  const end = to < today ? day(to) : day(today) - 1;
+  const need = Math.max(0, end - day(from) + 1);
+  const have = new Set([...msgDays].filter((d) => day(d) >= day(from) && day(d) <= end)).size;
+  return { have, need, complete: need > 0 && have / need >= WA_MIN_COVER };
+}
+
 export type WaMonth = { mon: string; days: number; result: WaResult; active: Set<string> };
 
 /** كل شهر في الرسايل لوحده — الشهور اللي ما فيهاش طلبات تطيح. */

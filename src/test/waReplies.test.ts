@@ -1,6 +1,6 @@
 // سرعة الرد في قروب الواتساب: قراءة التصدير (آيفون وأندرويد) والحسبة.
 import { describe, expect, it } from "vitest";
-import { computeReplies, parseChat, verdictOf, vsUsual, waAllTime, waMonths, waRows, type WaMsg, type WaPerson } from "@/lib/waReplies";
+import { computeReplies, waCover, parseChat, verdictOf, vsUsual, waAllTime, waMonths, waRows, type WaMsg, type WaPerson } from "@/lib/waReplies";
 
 const ios = [
   "[1/11/2026, 2:00:00 PM] Uncle Mohamed: ‎image omitted",
@@ -180,5 +180,15 @@ describe("كل الوقت: كل واحد مقارنة بعادته", () => {
     expect(all.requests).toHaveLength(60);
     expect(all.people.find((p) => p.name === "عبدالرحمن")!.replies).toBe(42);
     expect(all.branches.find((b) => b.code === "03")).toMatchObject({ asked: 60, replied: 60 });
+  });
+});
+
+describe("waCover — ملف ناقص ما ينحسبش", () => {
+  const days = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => `2026-12-${String(a + i).padStart(2, "0")}`);
+  it("يومين من ديسمبر = ناقص", () => expect(waCover(days(1, 2), "2026-12-01", "2026-12-31", "2026-12-30")).toEqual({ have: 2, need: 29, complete: false }));
+  it("لين أمس = كامل، والشهر المقفول بـ28 من 31 = كامل", () => {
+    expect(waCover(days(1, 29), "2026-12-01", "2026-12-31", "2026-12-30").complete).toBe(true);
+    expect(waCover(days(1, 28), "2026-12-01", "2026-12-31", "2027-01-03").complete).toBe(true);
+    expect(waCover(days(1, 20), "2026-12-01", "2026-12-31", "2027-01-03").complete).toBe(false);
   });
 });
