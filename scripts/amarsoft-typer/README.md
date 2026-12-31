@@ -13,6 +13,11 @@ makes both shortcuts and starts the typer. No sign-in: the typer shows a 4-digit
 1920×1080 screen and Remote Desktop to Amarsoft full screen on «مبيعات المفرق». Sellers' sales carry their Amarsoft
 code only when `amarsoft_salesmen.profile_id` links their app account (else the PC asks «مين البياع؟»).
 
+**Hidden (31 Dec 2026, owner):** no taskbar button and no window while all is fine, so nobody closes it by mistake.
+While it types only the red «وقّف» shows. The window opens by itself when someone is needed (a stop, an invoice to
+review, a print problem, the new-PC code, a stop point at start-up, no sales list for 3 min). Its X hides it (it keeps
+running); paused, the X refuses until «كمّل». The gold «ف» next to the clock (or under ^) opens it.
+
 ## Updates (every branch, by itself)
 
 After any change here: run `release.ps1` (writes `version.txt`, `amarsoft-typer-install.zip`, `release.json`), commit all, and

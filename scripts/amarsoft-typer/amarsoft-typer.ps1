@@ -15,7 +15,7 @@ try { [void][AT.App]::SetCurrentProcessExplicitAppUserModelID('Makhrram.Amarsoft
 $isFirst = $false
 $script:onlyOne = New-Object Threading.Mutex($true, 'Local\Makhrram.AmarsoftTyper', [ref]$isFirst)
 if (-not $isFirst) {
-  [void][Windows.Forms.MessageBox]::Show('كاتب الفواتير مفتوح من قبل — تلقاه في شريط المهام (دائرة ذهبية فيها «ف»).', 'كاتب الفواتير', 'OK', 'Information', 'Button1', 'RightAlign, RtlReading')
+  [void][Windows.Forms.MessageBox]::Show('كاتب الفواتير شغال من قبل (مخفي) — تلقاه جنب الساعة: دائرة ذهبية فيها «ف» (لو مش باينة، اضغط السهم ^ جنب الساعة).', 'كاتب الفواتير', 'OK', 'Information', 'Button1', 'RightAlign, RtlReading')
   exit
 }
 . (Join-Path $PSScriptRoot 'auth.ps1')
@@ -76,10 +76,12 @@ $script:lastInputBefore = 0
 $form = New-Object Windows.Forms.Form
 $form.Text = "كاتب الفواتير $(Get-ATVersion $PSScriptRoot)".Trim()   # the version, to see at a glance which PC has what
 $form.RightToLeft = 'Yes'; $form.RightToLeftLayout = $true
-# Minimize button + taskbar (owner, 13 Dec). Left minimized, it stays minimized after a sale that went fine
-# (saved and printed); it opens by itself only when someone is needed (stopped, print failed, invoice to review).
-$form.TopMost = $true; $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false; $form.MinimizeBox = $true
-$script:keepMin = $false
+# Hidden (owner, 31 Dec 2026): no taskbar button, so nobody closes it by mistake. While it types only the red «وقّف»
+# shows; the window opens by itself only when someone is needed (stopped, print failed, invoice to review, new PC
+# code, no connection for 3 min). Its X hides it again (it keeps running); the gold «ف» by the clock opens it.
+$form.TopMost = $true; $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false; $form.MinimizeBox = $false
+$form.ShowInTaskbar = $false; $form.Opacity = 0   # starts hidden: the first Shown hides it before it is drawn
+$script:quitting = $false
 # icon: a gold circle with «ف» (فواتير), on the window and its taskbar button
 try {
   $ib = New-Object Drawing.Bitmap 64, 64; $ig = [Drawing.Graphics]::FromImage($ib); $ig.SmoothingMode = 'AntiAlias'; $ig.TextRenderingHint = 'AntiAliasGridFit'
@@ -88,8 +90,24 @@ try {
   $ig.DrawString('ف', (New-Object Drawing.Font('Segoe UI', 30, [Drawing.FontStyle]::Bold)), [Drawing.Brushes]::White, (New-Object Drawing.RectangleF 0, -2, 64, 64), $sf); $ig.Dispose()
   $form.Icon = [Drawing.Icon]::FromHandle($ib.GetHicon())
 } catch {}
-# after a sale: back to normal, unless the employee had it minimized and all went fine
-function Show-Window([bool]$fine) { if (-not ($fine -and $script:keepMin)) { $form.WindowState = 'Normal' } }
+function Show-Main { $form.Opacity = 1; if (-not $form.Visible) { $form.Show() }; $form.WindowState = 'Normal'; [Windows.Forms.Application]::DoEvents() }
+function Hide-Main { if ($form.Visible) { $form.Hide() }; [Windows.Forms.Application]::DoEvents() }
+# after a sale: shown only when something needs the employee; all fine = stays hidden
+function Show-Window([bool]$fine) { if (-not $fine) { Show-Main } }
+# X = hide, not close. Paused, it stays open: a hidden paused typer would type nothing without anyone knowing.
+$form.Add_FormClosing({
+  param($s, $e)
+  if ($script:quitting -or $e.CloseReason -ne 'UserClosing') { return }
+  $e.Cancel = $true
+  if ($script:paused -and $mode -ne 'review') { Show-Note 'كاتب الفواتير موقوف — اضغط «كمّل» قبل ما تسكّره' 'DarkRed'; return }
+  Hide-Main
+})
+# the gold «ف» next to the clock: click = open the window
+$tray = New-Object Windows.Forms.NotifyIcon
+$tray.Text = 'كاتب الفواتير'
+$tray.Icon = if ($form.Icon) { $form.Icon } else { [Drawing.SystemIcons]::Application }
+$tray.Visible = $true
+$tray.Add_Click({ Show-Main; $form.Activate() })
 $form.Font = New-Object Drawing.Font('Segoe UI', 11)
 $form.Size = New-Object Drawing.Size(470, 352)
 $wa = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
@@ -172,6 +190,7 @@ function Refresh-Feed {
   if ($script:busy) { return }
   try {
     $script:feed = Get-ATFeed
+    $script:feedFailSince = $null
     # redraw only when something changed: every 5 s it would flicker and lose the selected sale
     $sig = ConvertTo-Json @($script:feed.sales) -Compress -Depth 6
     if ($sig -ne $script:listSig) { $script:listSig = $sig; $list.Items.Clear()
@@ -197,7 +216,12 @@ function Refresh-Feed {
   } catch {
     $msg = $_.Exception.Message
     if ($msg -like 'NOT_PAIRED*') { $script:feed = $null; $script:listSig = $null; $list.Items.Clear(); Start-Pairing }
-    else { Set-Status "ما قدرتش نجيب البيعات: $msg" 'DarkRed' }
+    else {
+      Set-Status "ما قدرتش نجيب البيعات: $msg" 'DarkRed'
+      # a short internet cut doesn't open the window; 3 minutes without the sales list does
+      if (-not $script:feedFailSince) { $script:feedFailSince = Get-Date }
+      elseif (((Get-Date) - $script:feedFailSince).TotalMinutes -ge 3) { Show-Main }
+    }
   }
 }
 
@@ -207,8 +231,8 @@ function Start-Pairing { if (-not $pairTick.Enabled) { $pairTick.Start(); Step-P
 function Step-Pairing {
   try {
     $r = Step-ATPairing
-    if ($r.state -eq 'paired') { $pairTick.Stop(); AM-Log 'this PC was approved in the app'; Set-Status 'تمام — الكمبيوتر هذا توا يكتب الفواتير' 'DarkGreen'; Refresh-Feed; return }
-    Set-Status "كمبيوتر جديد: افتح التطبيق ← «بيع من التلفون» ووافق على الكود  $($r.code)" 'DarkBlue'
+    if ($r.state -eq 'paired') { $pairTick.Stop(); AM-Log 'this PC was approved in the app'; Set-Status 'تمام — الكمبيوتر هذا توا يكتب الفواتير' 'DarkGreen'; Refresh-Feed; Hide-Main; return }
+    Show-Main; Set-Status "كمبيوتر جديد: افتح التطبيق ← «بيع من التلفون» ووافق على الكود  $($r.code)" 'DarkBlue'
   } catch { Set-Status "ما قدرتش نوصل للتطبيق (الإنترنت؟): $($_.Exception.Message)" 'DarkRed' }
 }
 $pairTick.Add_Tick({ Step-Pairing })
@@ -237,7 +261,7 @@ function Select-Sman($sale) {
   $lb.Add_DoubleClick({ if ($lb.SelectedIndex -ge 0) { $d.DialogResult = 'OK'; $d.Close() } })
   # in front of the full-screen Remote Desktop, with a sound, so someone sees it
   $d.Add_Shown({ [void][ATWin2]::Front($d.Handle); $d.Activate(); [Media.SystemSounds]::Question.Play() })
-  $r = $d.ShowDialog($form); $i = $lb.SelectedIndex; $d.Dispose()
+  $r = if ($form.Visible) { $d.ShowDialog($form) } else { $d.ShowDialog() }; $i = $lb.SelectedIndex; $d.Dispose()
   if ($r -ne 'OK' -or $i -lt 0) { return $null }
   return $codes[$i]
 }
@@ -254,8 +278,7 @@ function Type-Sale($sale, [bool]$save, $resume = $null) {
     $sale | Add-Member -NotePropertyName sman -NotePropertyValue $code -Force
   }
   $script:busy = $true; $script:typing = $true; $script:AM_PauseAsked = $false; $script:note = $null
-  $script:keepMin = ($form.WindowState -eq 'Minimized')
-  $form.WindowState = 'Minimized'; Show-StopBar; [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 400
+  Hide-Main; Show-StopBar; [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 400
   try {
     $amMode = if ($save) { 'save' } else { 'type' }
     # the salesman list is recognised by this branch's codes
@@ -270,7 +293,7 @@ function Type-Sale($sale, [bool]$save, $resume = $null) {
       return $true
     }
     if ($r.state -eq 'gone') {
-      $form.WindowState = 'Normal'
+      Show-Main
       Show-Note "الفاتورة $($r.invoice_no) ما عادش مفتوحة (تلغت؟) — ما عاودتش كتبتها وحدي. لو تبوها تنكتب: دبل كليك عليها في القائمة" 'DarkOrange'
       return $false
     }
@@ -285,9 +308,9 @@ function Type-Sale($sale, [bool]$save, $resume = $null) {
       AM-Log "TYPED sale $($sale.id) (waiting for the employee to save)"
       if ($script:printAuto -and $r.invoice_no) {
         $script:printWait = @{ no = [string]$r.invoice_no; since = Get-Date }; $printTick.Start()
-        $form.WindowState = 'Normal'; Show-Note "راجع الفاتورة $($r.invoice_no) واحفظها — الطباعة نديرها أنا (ما تضغطش F8)" 'DarkBlue'
+        Show-Main; Show-Note "راجع الفاتورة $($r.invoice_no) واحفظها — الطباعة نديرها أنا (ما تضغطش F8)" 'DarkBlue'
       } else {
-        $form.WindowState = 'Normal'; Show-Note 'راجع الفاتورة في أمارسوفت، احفظها واطبعها' 'DarkBlue'
+        Show-Main; Show-Note 'راجع الفاتورة في أمارسوفت، احفظها واطبعها' 'DarkBlue'
       }
       [Media.SystemSounds]::Asterisk.Play()
     }
@@ -299,7 +322,7 @@ function Type-Sale($sale, [bool]$save, $resume = $null) {
     $at = $script:AM_At
     $where = Where-Text $at $sale
     $script:paused = $true; Update-PauseButton
-    $form.WindowState = 'Normal'
+    Show-Main
     if ($raw -like 'AMPAUSE|*') {
       Save-Resume $sale
       AM-Log "PAUSED sale $($sale.id) at $($at.step) $($at.line) (invoice $($at.qayd))"
@@ -338,21 +361,21 @@ function Print-Saved([string]$no) {
 function Finish-Saving($r) {
   $sale = [pscustomobject]@{ id = [string]$r.sale_id; sman = [string]$r.sman; items = @() }
   $script:busy = $true; $script:typing = $true; $script:AM_PauseAsked = $false; $script:note = $null
-  $form.WindowState = 'Minimized'; Show-StopBar; [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 400
+  Hide-Main; Show-StopBar; [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 400
   try {
     AM-FindAnchor | Out-Null
     $shown = (AM-Read 470 -86 552 -64) -replace '\D', ''; $editing = AM-IsEditing
     AM-Log "finish after save: screen shows $shown editing=$editing (wanted $($r.qayd))"
     Clear-Resume
-    $form.WindowState = 'Normal'
+    Show-Main
     if ($shown -ne [string]$r.qayd -or $editing) { Show-Note "الفاتورة $($r.qayd) مش ظاهرة محفوظة في أمارسوفت (الشاشة فيها $shown) — شوفها بيدك" 'DarkRed'; return }
     Report $sale 'saved' $null $r.qayd
     AM-Log "SAVED sale $($r.sale_id) as invoice $($r.qayd) (seen after resume)"
-    $form.WindowState = 'Minimized'
+    Hide-Main
     $done = Print-Saved $r.qayd
-    $script:keepMin = $false; Show-Window $true; Show-Note $done[0] $done[1]
+    Show-Window $true; Show-Note $done[0] $done[1]
   } catch {
-    $m = $_.Exception.Message; AM-Log "finish after save failed: $m"; $form.WindowState = 'Normal'
+    $m = $_.Exception.Message; AM-Log "finish after save failed: $m"; Show-Main
     $script:paused = $true; Update-PauseButton   # resume.json stays: «كمّل» tries again
     Show-Note ('⚠️ ' + $(if ($m -like 'AMFAIL|*') { ($m -split '\|', 3)[2] } else { $m })) 'DarkRed'
   } finally { Hide-StopBar; $script:typing = $false; $script:busy = $false; Refresh-Feed }
@@ -453,7 +476,7 @@ $printTick.Add_Tick({
       Start-Sleep -Milliseconds 1200   # let Amarsoft finish saving
       $res = AM-PrintSaved $w.no
       if ($res -eq 'already') { Show-Note "الفاتورة $($w.no) انحفظت — الطباعة مفتوحة" 'DarkGreen' }
-      else { Show-Note "✅ الفاتورة $($w.no) انحفظت وانطبعت 🖨️" 'DarkGreen' }
+      else { Show-Note "✅ الفاتورة $($w.no) انحفظت وانطبعت 🖨️" 'DarkGreen'; Hide-Main }
     }
   } catch {
     $pm = $_.Exception.Message; AM-Log "print $($w.no): $pm"; $script:printWait = $null; $printTick.Stop()
@@ -478,15 +501,19 @@ function Check-Update {
     $tick.Stop(); $script:onlyOne.Dispose()   # let the new copy in
     $ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
     (New-Object -ComObject Shell.Application).ShellExecute($ps, "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'amarsoft-typer.ps1')`"", $PSScriptRoot)
-    $form.Close()
+    $script:quitting = $true; $tray.Visible = $false; $form.Close()
   } catch {
     $m = $_.Exception.Message
     if ($m -ne $script:updateError) { $script:updateError = $m; AM-Log "update check: $m" }   # once, not every 30 min
   } finally { $script:busy = $false }
 }
 $form.Add_Shown({
+  Hide-Main; $form.Opacity = 1
   Refresh-Feed
-  if ($script:resume) { $s = Resume-Target; Show-Note "⏸ موقوف عند $(Where-Text $script:resume $s) — «كمّل» يكمّل من هنا" 'DarkBlue' }
+  if ($script:resume) { Show-Main; $s = Resume-Target; Show-Note "⏸ موقوف عند $(Where-Text $script:resume $s) — «كمّل» يكمّل من هنا" 'DarkBlue' }
   $tick.Start()
 })
-[void]$form.ShowDialog()
+$script:feedFailSince = $null
+# Application.Run, not ShowDialog: hiding a ShowDialog window would end it
+[Windows.Forms.Application]::Run($form)
+$tray.Visible = $false; $tray.Dispose()
