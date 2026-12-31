@@ -18,6 +18,7 @@ import { daysToRange, periodDays, periodLabel, prevMonth, sb, tripoliToday, type
 import { riseFrom, teamFloor, toQualityRow } from "@/lib/leaderboardPoints";
 import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
+import { rpcAll } from "@/lib/rpcAll";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import { GROWTH_MIX_FROM,
   AWARD_KEYS, AWARD_SHARES, IMP_POINTS, LOYALTY_TARGET, recPts, REC_NAME_SHARE, REC_PHONE_SHARE, CLOSE_RATIO, CRIT_POINTS, MGR_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
@@ -116,7 +117,7 @@ export default function MeetingBoard() {
       const [rows, stamps, levels, shared, trend, rowsAward, lent] = await Promise.all([
         sb.rpc("meeting_staff", { p_start: r.start, p_end: r.end, p_old_days: oldDays }),
         sb.rpc("meeting_stamps"),
-        sb.rpc("loyalty_levels"),
+        rpcAll<unknown>("loyalty_levels", {}, "phone9").then((data) => ({ data }), () => ({ data: [] as unknown[] })), // فوق 1000 زبون
         sb.from("amarsoft_salesmen").select("branch_code, sman").eq("shared", true),
         sb.rpc("meeting_branch_trend", { p_start: r.start, p_end: r.end }),
         oldDays === AWARD_OLD_DAYS ? Promise.resolve(null) : sb.rpc("meeting_staff", { p_start: r.start, p_end: r.end, p_old_days: AWARD_OLD_DAYS }),

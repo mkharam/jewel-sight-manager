@@ -5,9 +5,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ upsert: vi.fn(), update: vi.fn(), insert: vi.fn(), rpc: vi.fn(), rows: [] as unknown[], links: [] as unknown[] }));
 vi.mock("@/lib/amarsoft", () => ({
   sb: {
-    rpc: async (fn: string, a: unknown) => {
+    rpc: (fn: string, a: unknown) => {
       h.rpc(fn, a);
-      return { data: fn === "outreach_link_open" ? { branch_name: "النوفليين", branch_phone: "0911111111", who: "none", tier: null, category: "year_end_2026", rows: h.rows } : h.rows, error: null };
+      const r = { data: fn === "outreach_link_open" ? { branch_name: "النوفليين", branch_phone: "0911111111", who: "none", tier: null, category: "year_end_2026", rows: h.rows } : h.rows, error: null };
+      const q = { order: () => q, range: async () => r, then: (ok: (v: unknown) => unknown) => Promise.resolve(r).then(ok) };
+      return q;
     },
     from: (t: string) => t === "outreach_links" ? {
       select: () => ({ eq: () => ({ gt: () => ({ order: async () => ({ data: h.links, error: null }) }) }) }),

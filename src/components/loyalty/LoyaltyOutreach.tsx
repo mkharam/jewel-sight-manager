@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { normalizeAr } from "@/lib/arabic-search";
 import { TIER_ROWS, outreachPhone, tierOf, yearText, type TierKey, type Who } from "@/lib/yearEnd";
 import { sb } from "@/lib/amarsoft";
+import { rpcAll } from "@/lib/rpcAll";
 import { CONTACT_LABELS, INSTALL_URL as INSTALL, cardPhone, waPhone } from "@/lib/loyalty";
 
 type Row = {
@@ -191,11 +192,8 @@ export default function LoyaltyOutreach() {
   const [mode, setMode] = useState<"year" | "groups">("year");
   const { data, isLoading } = useQuery({
     queryKey: ["loyalty-outreach"],
-    queryFn: async () => {
-      const { data, error } = await sb.rpc("loyalty_outreach");
-      if (error) throw error;
-      return (data ?? []) as Row[];
-    },
+    // 955 زبون في ديسمبر — صفحات، باش ما يطيحش حد لما يفوتوا الـ1000.
+    queryFn: async () => (await rpcAll<Row>("loyalty_outreach", {}, "phone9")).sort((a, b) => b.total_ld - a.total_ld),
   });
   if (isLoading) return <div className="flex justify-center py-12"><Loader2 className="size-6 animate-spin text-primary" /></div>;
   return (

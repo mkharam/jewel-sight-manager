@@ -1,13 +1,14 @@
 // خانة «المستويات»: كل زبون ومستواه اللي يستاهله من مشترياته (آخر 12 شهر، حسب قواعد الولاء)،
 // وعنده بطاقة ولا لا، وبطاقته على نفس المستوى ولا لا. باش نعرفوا مين الذهبي اللي ما عندهش بطاقة ونكلموه.
 // وأصحاب بطاقة الأختام وبطاقة الهدايا يطلعوا زادة (other_cards)، حتى اللي ما عندهمش بطاقة المستويات.
+import { rpcAll } from "@/lib/rpcAll";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, MessageCircle } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { sb, branchLabel, formatTripoli } from "@/lib/amarsoft";
+import { branchLabel, formatTripoli } from "@/lib/amarsoft";
 import { TIERS, type Tier, waPhone } from "@/lib/loyalty";
 
 type Row = {
@@ -29,9 +30,8 @@ export default function LoyaltyLevels() {
   const { data, isLoading, error } = useQuery({
     queryKey: ["loyalty-levels"],
     queryFn: async () => {
-      const { data, error } = await sb.rpc("loyalty_levels");
-      if (error) throw error;
-      return ((data ?? []) as Row[]).map((r) => ({ ...r, total_ld: Number(r.total_ld), window_ld: Number(r.window_ld), visits: Number(r.visits) }));
+      const data = await rpcAll<Row>("loyalty_levels", {}, "phone9"); // فوق 1000 زبون
+      return data.map((r) => ({ ...r, total_ld: Number(r.total_ld), window_ld: Number(r.window_ld), visits: Number(r.visits) }));
     },
   });
 

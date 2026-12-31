@@ -24,6 +24,7 @@ import MonthPicker from "@/components/MonthPicker";
 import { usePeriodParam } from "@/hooks/usePeriodParam";
 import { compressImage } from "@/lib/image-compress";
 import { tagKey } from "@/lib/tagReader";
+import { rpcAll } from "@/lib/rpcAll";
 import {
   ACCOUNTS, AMARSOFT_PAYMENT, GEN_CODE, LATE_MINUTES, PAYMENTS, READ_LABEL, codeFloorDirhams, codeKarat, floorDirhams, isBarcode, invoiceMoney, issueText, itemWarning, paymentLabel, phoneOk,
   hasLetters, itemCode, piecesMoney, splitProblem, statusView, suggestTags,
@@ -88,11 +89,7 @@ function useBranchStock(code: string) {
     queryKey: ["phone-sale-stock", code],
     staleTime: 60_000,
     refetchInterval: 2 * 60_000,
-    queryFn: async () => {
-      const { data, error } = await sb.rpc("phone_sale_stock", { p_branch: code });
-      if (error) throw error;
-      return (data ?? []) as StockTag[];
-    },
+    queryFn: () => rpcAll<StockTag>("phone_sale_stock", { p_branch: code }, "tag"),
   });
 }
 
@@ -412,7 +409,7 @@ function NewSale({ code }: { code: string }) {
         {pieces.length > 0 && <span className="text-xs text-muted-foreground">{pieces.length} قطعة</span>}
       </div>
 
-      <BarcodeEntry stock={stock.data ?? []} state={stock.isError ? "error" : stock.isLoading ? "loading" : "ok"} taken={taken} onAdd={addTag} onNoTag={addNoTag} />
+      <BarcodeEntry code={code} stock={stock.data ?? []} state={stock.isError ? "error" : stock.isLoading ? "loading" : "ok"} taken={taken} onAdd={addTag} onNoTag={addNoTag} />
 
       {pieces.map((p, i) => (
         <PieceCard key={p.key} p={p} n={i + 1} code={code} floor={floors[i]} rateKnown={goldRate != null}
@@ -678,8 +675,8 @@ function InvoiceSheet({ s, onNext }: { s: Sheet; onNext: () => void }) {
 }
 
 /** خانة الباركود زي أمارسوفت: تكتب بداية الرقم وتطلع الاقتراحات من مخزون الفرع. جنبها القارئ. */
-function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
-  stock: StockTag[]; state: "loading" | "error" | "ok"; taken: string[];
+function BarcodeEntry({ code, stock, state, taken, onAdd, onNoTag }: {
+  code: string; stock: StockTag[]; state: "loading" | "error" | "ok"; taken: string[];
   onAdd: (tag: string, read: TagRead) => Promise<boolean>; onNoTag: (code?: string) => void;
 }) {
   const [q, setQ] = useState("");
@@ -689,6 +686,22 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
   const letters = hasLetters(q);
   const digits = letters ? "" : q.replace(/\D/g, "");
   const list = useMemo(() => suggestTags(stock, digits, taken), [stock, digits, taken]);
+  // ما طلعش في مخزون الفرع: نسألو أمارسوفت على الباركود كامل (3567 في الأندلس = 01003567) — انباع ولا في فرع ثاني؟
+  const full = digits.length === 8 ? digits : digits.length >= 4 && digits.length <= 6 ? `${code}${digits.padStart(6, "0")}` : "";
+  const where = useQuery({
+    queryKey: ["phone-sale-where", full],
+    enabled: !!full && !list.length && state === "ok" && !taken.includes(full),
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await sb.rpc("amarsoft_lookup_tag", { p_code: full });
+      if (error) throw error;
+      return ((data ?? [])[0] ?? null) as { found: boolean; in_stock: boolean; branch_name: string | null; type_name: string | null; grams: number | null; sold_on: string | null } | null;
+    },
+  }).data;
+  const whereText = !where?.found ? null
+    : `${full} (${[where.type_name, where.grams != null ? `${where.grams} جم` : null].filter(Boolean).join(" · ")}): `
+      + (where.in_stock ? `موجودة في ${(where.branch_name ?? "فرع ثاني").replace(/^\d+\s*-\s*/, "")}`
+        : where.sold_on ? `انباعت يوم ${where.sold_on.split("-").reverse().join("/")}` : "مش في المخزون");
   // على التلفون نسكّروا الكيبورد بعد ما تتزاد القطعة باش الصفحة ما تنزلش تحت. على الكمبيوتر (قارئ البلوتوث) نرجعوا للخانة بلا ما نحرّكوا الصفحة.
   const refocus = () => {
     if (window.matchMedia?.("(pointer: coarse)").matches) input.current?.blur();
@@ -748,8 +761,9 @@ function BarcodeEntry({ stock, state, taken, onAdd, onNoTag }: {
               {taken.includes(digits) ? "القطعة هذي مزيودة في البيعة"
                 : state === "loading" ? "يحمّل مخزون الفرع…"
                 : state === "error" ? "الاقتراحات مش شغالة توا — اكتب الرقم كامل واضغط Enter"
+                : whereText ? whereText
                 : digits.length >= 8 ? "مش في مخزون الفرع — اضغط Enter باش تزيده على كل حال"
-                : "ما فيش قطعة في مخزون الفرع تبدا بالرقم هذا"}
+                : "ما فيش قطعة في مخزون الفرع فيها الرقم هذا"}
             </p>
           )}
         </div>
