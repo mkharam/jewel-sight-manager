@@ -10,18 +10,18 @@ import { sb } from "@/lib/amarsoft";
 import type { AwardExtra } from "@/lib/awards";
 
 const KEY = ["award_extras"];
-type DbRow = { id: string; name: string; branch_code: string; mode: AwardExtra["mode"]; amount: number | string | null; sman: string | null; manager: boolean | null };
+type DbRow = { id: string; name: string; branch_code: string; mode: AwardExtra["mode"]; amount: number | string | null; sman: string | null; manager: boolean | null; period: string | null; reason: string | null };
 const fmt = (v: number) => Math.round(v).toLocaleString("en-US");
 
 export function useAwardExtras() {
   return useQuery({
     queryKey: KEY,
     queryFn: async (): Promise<AwardExtra[]> => {
-      const { data, error } = await sb.from("award_extras").select("id, name, branch_code, mode, amount, sman, manager")
+      const { data, error } = await sb.from("award_extras").select("id, name, branch_code, mode, amount, sman, manager, period, reason")
         .eq("active", true).order("mode").order("name");
       if (error) throw error;
       return ((data ?? []) as DbRow[]).map((r) => ({
-        id: r.id, name: r.name, code: r.branch_code, mode: r.mode, amount: r.amount == null ? null : Number(r.amount), sman: r.sman, manager: !!r.manager,
+        id: r.id, name: r.name, code: r.branch_code, mode: r.mode, amount: r.amount == null ? null : Number(r.amount), sman: r.sman, manager: !!r.manager, period: r.period, reason: r.reason,
       }));
     },
     staleTime: 60_000,
@@ -53,7 +53,7 @@ export function AwardExtrasEditor({ extras, branches, totals }: {
       <p className="text-[11px] leading-relaxed text-muted-foreground">
         ما يبيعوش، فما يدخلوش في تقسيم جايزة الفرع (لو دخلوا ينقّصوا نصيب البياعين). ياخذوا من <b>برا الميزانية</b>:
         «لما فرعه يربح» = نصيب بياع من فريق فرعه في كل جايزة فرع يربحها (أحسن فرع، أكثر فرع تطوّر) — ولا المبلغ لو كتبته؛
-        «ثابت كل شهر» = نفس المبلغ كل شهر.
+        «ثابت كل شهر» = نفس المبلغ كل شهر. «الشهر هذا بس» = مكافأة للي ما خذاش جايزة، ما تتعاودش.
       </p>
       {extras.map((x) => {
         const total = totals.get(x.id) ?? 0;
@@ -65,11 +65,11 @@ export function AwardExtrasEditor({ extras, branches, totals }: {
               onChange={(e) => void upd(x.id, { branch_code: e.target.value })}>
               {branches.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}
             </select>
-            <select value={x.mode} className="h-8 rounded-md border bg-background px-1.5 text-xs" aria-label="متى ياخذ"
+            {x.period ? <span className="rounded-md bg-muted px-2 py-1 text-xs">الشهر هذا بس</span> : <select value={x.mode} className="h-8 rounded-md border bg-background px-1.5 text-xs" aria-label="متى ياخذ"
               onChange={(e) => void upd(x.id, { mode: e.target.value, amount: e.target.value === "fixed" ? (x.amount ?? 250) : null })}>
               <option value="branch_win">لما فرعه يربح</option>
               <option value="fixed">ثابت كل شهر</option>
-            </select>
+            </select>}
             <span className="flex items-center gap-1 text-xs">
               <Input type="number" inputMode="numeric" min={0} defaultValue={x.amount ?? ""} className="h-8 w-24 text-center tabular-nums"
                 placeholder={x.mode === "branch_win" ? "نصيب بياع" : "0"} aria-label="المبلغ"
@@ -86,6 +86,10 @@ export function AwardExtrasEditor({ extras, branches, totals }: {
             <Button size="icon" variant="ghost" className="size-8 text-muted-foreground" disabled={busy} onClick={() => del(x)} aria-label={`نشيل ${x.name}`}>
               <Trash2 className="size-4" />
             </Button>
+            {x.period && (
+              <Input defaultValue={x.reason ?? ""} placeholder="السبب" aria-label="السبب" className="h-8 w-full text-xs"
+                onBlur={(e) => { const v = e.target.value.trim(); if (v !== (x.reason ?? "")) void upd(x.id, { reason: v || null }); }} />
+            )}
           </div>
         );
       })}

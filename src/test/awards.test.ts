@@ -1,6 +1,6 @@
 // جوايز نوفمبر 2026 بالأرقام الحقيقية — القواعد تطلّع نفس اللي يطلع بالعقل.
 import { describe, expect, it } from "vitest";
-import { gapClosed, personalOutIds, growthMixed, recPts, recTxt, awardMoney, computeAwards, everyone, extraSellerIds, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
+import { gapClosed, personalOutIds, growthMixed, recPts, recTxt, awardMoney, computeAwards, everyone, extraSellerIds, extrasFor, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
 
 const B = (code: string, name: string, grams: number, prevGrams: number, invoices: number, rec: number, onTime: number, waPct: number, team: string[], cards: number,
   customers: number, returners: number, old?: number): AwardBranch => ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team, cards, customers, returners, old });
@@ -355,5 +355,17 @@ describe("غازي: مشرف عادي، ونصيبه من جايزة الفرع 
   it("الجايزة على 3، وهو نصيب بياع من برا، و«أحسن مشرف» ما تتحسبلهش مرتين", () => {
     const pay = extrasPay([x({})], [{ key: "branch", title: "أحسن فرع", code: "02", amount: 3000, each: 1000 }, { key: "manager", title: "أحسن مشرف", code: "02", amount: 1500, each: 1500 }]);
     expect(pay[0].total).toBe(1000);
+  });
+});
+
+describe("مكافأة شهر واحد", () => {
+  it("تبان في شهرها بس، والدايم يقعد كل شهر", () => {
+    const xs: AwardExtra[] = [
+      { id: "1", name: "أ", code: "01", mode: "fixed", amount: 500, period: "2026-12", reason: "سبب" },
+      { id: "2", name: "ب", code: "01", mode: "fixed", amount: 250 },
+    ];
+    expect(extrasPay(extrasFor(xs, "2026-12"), []).map((x) => x.total)).toEqual([500, 250]);
+    expect(extrasFor(xs, "2027-01").map((x) => x.id)).toEqual(["2"]);
+    expect(extrasFor(xs, null).map((x) => x.id)).toEqual(["2"]);
   });
 });

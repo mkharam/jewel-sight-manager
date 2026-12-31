@@ -22,7 +22,7 @@ import { rpcAll } from "@/lib/rpcAll";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import { GROWTH_MIX_FROM,
   AWARD_KEYS, AWARD_SHARES, IMP_POINTS, LOYALTY_TARGET, recPts, REC_NAME_SHARE, REC_PHONE_SHARE, CLOSE_RATIO, CRIT_POINTS, MGR_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
-  awardMoney, computeAwards, everyone, ratesOf, extraSellerIds, extrasPay, personalOutIds, improvements, jointShares, lentShares, thanksList,
+  awardMoney, computeAwards, everyone, ratesOf, extraSellerIds, extrasPay, extrasFor, personalOutIds, improvements, jointShares, lentShares, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson, type RiseMap,
 } from "@/lib/awards";
 import { AwardExtrasEditor, useAwardExtras } from "@/components/team/AwardExtras";
@@ -383,7 +383,7 @@ export default function MeetingBoard() {
         : !people.length ? <Card className="p-4 text-sm">ما فيش بائعين في فواتير الفترة هذي — اسم البائع بدا يتسجّل من نوفمبر 2026. اختار نوفمبر ولا بعده.</Card>
         : (<>
           <FixCard items={fixList({ branches: awardBranches, people: awardPeople, open: to >= tripoliToday(), noWa: !wa, waPart, checks: checks.data, extras: extrasList })} />
-          <div id="m-awards" className="scroll-mt-20"><AwardsCard key={from} branches={awardBranches} people={awardPeople} rise={riseQ.data?.rise} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} waPart={waPart} /></div>
+          <div id="m-awards" className="scroll-mt-20"><AwardsCard month={from.slice(0, 7) === to.slice(0, 7) ? from.slice(0, 7) : null} key={from} branches={awardBranches} people={awardPeople} rise={riseQ.data?.rise} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} waPart={waPart} /></div>
           <div id="m-everyone" className="scroll-mt-20"><EveryoneCard branches={awardBranches} people={awardPeople} outside={outsideMgrs} rise={riseQ.data?.rise} /></div>
           <Card id="m-tables" className="min-w-0 scroll-mt-20 space-y-2 p-3 print:break-before-page print:shadow-none">
             <h3 className="font-bold">الفروع</h3>
@@ -426,8 +426,8 @@ const AWARD_LABEL: Record<AwardKey, string> = {
 const fmt = (v: number) => Math.round(v).toLocaleString("en-US");
 
 /** جوايز الشهر: الفايزين وليش، ويستحقوا الشكر (قربوا)، والفلوس وكشف الصرف. */
-function AwardsCard({ branches, people, rise, label, open, noWa, waPart }: {
-  branches: AwardBranch[]; people: AwardPerson[]; rise?: RiseMap; label: string; open: boolean; noWa: boolean; waPart: string | null;
+function AwardsCard({ branches, people, rise, label, month, open, noWa, waPart }: {
+  branches: AwardBranch[]; people: AwardPerson[]; rise?: RiseMap; label: string; month: string | null; open: boolean; noWa: boolean; waPart: string | null;
 }) {
   const [budget, setBudgetS] = useState(() => load("meeting.awards.budget.v2", 10000));
   const [shares, setSharesS] = useState<Record<AwardKey, number>>(() => ({ ...AWARD_SHARES, ...load("meeting.awards.shares.v2", {}) }));
@@ -438,7 +438,8 @@ function AwardsCard({ branches, people, rise, label, open, noWa, waPart }: {
   const money = awardMoney(awards, budget, shares);
   // «برا الجوايز» (المحاسب والعمال): من برا الميزانية، وما يدخلوش في تقسيم جايزة الفرع.
   const extrasQ = useAwardExtras();
-  const extras = extrasPay(extrasQ.data ?? [], money);
+  const extras = extrasPay(extrasFor(extrasQ.data, month), money);
+  const rewards = extras.filter((x) => x.period && x.total > 0).sort((a, b) => b.total - a.total);
   const extraRows = extras.filter((x) => x.total > 0).sort((a, b) => b.total - a.total);
   const extrasTotal = extraRows.reduce((a, x) => a + x.total, 0);
   const noEvalM = people.filter((p) => p.manager && p.evalFinal == null);
@@ -552,6 +553,21 @@ function AwardsCard({ branches, people, rise, label, open, noWa, waPart }: {
       </div>
 
 
+      {rewards.length > 0 && (
+        <div className="space-y-1.5 rounded-xl border bg-card p-3 print:break-inside-avoid">
+          <h4 className="font-bold">🎁 مكافآت الشهر — للي ما خذوش جايزة</h4>
+          {rewards.map((x) => (
+            <div key={x.id} className="border-t pt-1.5 text-sm">
+              <p className="flex items-baseline justify-between gap-2">
+                <span className="min-w-0 font-semibold">{x.name} <span className="text-xs font-normal text-muted-foreground">{branches.find((b) => b.code === x.code)?.name}</span></span>
+                <b className="shrink-0 tabular-nums text-emerald-700 dark:text-emerald-400">{fmt(x.total)} د.ل</b>
+              </p>
+              {x.reason && <p className="text-xs leading-relaxed text-muted-foreground">{x.reason}</p>}
+            </div>
+          ))}
+        </div>
+      )}
+
       {thanks.length > 0 && (
         <div className="space-y-1.5 rounded-xl border bg-card p-3">
           <h4 className="font-bold">🙏 يستحقوا الشكر — ما خذوش جايزة لكن قربوا ولا تعبوا</h4>
@@ -653,7 +669,7 @@ function AwardsCard({ branches, people, rise, label, open, noWa, waPart }: {
         </div>
 
         <div>
-          <AwardExtrasEditor extras={extrasQ.data ?? []} branches={branches.map((b) => ({ code: b.code, name: b.name }))}
+          <AwardExtrasEditor extras={extrasFor(extrasQ.data, month)} branches={branches.map((b) => ({ code: b.code, name: b.name }))}
             totals={new Map(extras.map((x) => [x.id, x.total]))} />
         </div>
       </PaperFold>

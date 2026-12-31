@@ -26,6 +26,7 @@ Gold/jewellery shops management app (4 branches, Tripoli). React + Vite + TypeSc
   Payment accounts: CASH, BANK, C (card), SELL (credit; older CRE).
 - Shared salesman accounts (`amarsoft_salesmen.shared`: «بيعة مشتركة», «اشرف و محمد», «محل», SHOP) are left out
   of **employee** numbers only; branch weight/invoices include them. Internal customers (مسبوك/كسر) are excluded everywhere.
+- One-month rewards outside the budget (people with no prize): `award_extras` rows with `period` = 'YYYY-MM' and a `reason`; no `period` = every month.
 - Awards rules live in the header of `src/lib/awards.ts` (whole numbers only, points relative to the best;
   tests in `src/test/awards.test.ts`). Meeting page: `src/components/team/MeetingBoard.tsx`.
 

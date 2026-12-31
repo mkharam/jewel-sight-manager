@@ -766,7 +766,14 @@ export type AwardExtra = {
   sman?: string | null;
   /** مشرف الفرع المريض (غازي): ياخذ برضو من «أحسن مشرف» لو اللي مكانه ربحها بأرقام فرعه — نفس مبلغ الفايز، من برا الميزانية. */
   manager?: boolean;
+  /** مكافأة شهر واحد بس («YYYY-MM»، المالك 31 ديسمبر 2026): للي ما خذاش جايزة. فاضي = كل شهر. */
+  period?: string | null;
+  /** سبب المكافأة — يبان في الاجتماع. */
+  reason?: string | null;
 };
+/** اللي يخصّوا شهر الصفحة: الدايمين + مكافآت الشهر هذا بس. */
+export const extrasFor = (extras: AwardExtra[] | undefined, month: string | null) =>
+  (extras ?? []).filter((x) => !x.period || x.period === month);
 /** البياعين اللي «برا الجوايز» («فرع|حساب») — يطلعوا من الفريق ومن الجوايز الشخصية. */
 export const extraSellerIds = (extras: AwardExtra[] | undefined) =>
   new Set((extras ?? []).filter((x) => x.sman).map((x) => `${x.code}|${x.sman}`));
@@ -783,7 +790,7 @@ export const BRANCH_AWARD_KEYS: AwardKey[] = ["branch", "improved"];
 export function extrasPay(extras: AwardExtra[], money: { key: AwardKey; title: string; code?: string | null; amount: number; each: number }[]) {
   return extras.map((x) => {
     const from = x.mode === "fixed"
-      ? (x.amount ? [{ key: null as AwardKey | null, title: "ثابت كل شهر", amount: Math.round(x.amount) }] : [])
+      ? (x.amount ? [{ key: null as AwardKey | null, title: x.period ? "مكافأة الشهر" : "ثابت كل شهر", amount: Math.round(x.amount) }] : [])
       : money.filter((a) => (BRANCH_AWARD_KEYS.includes(a.key) || (x.manager && a.key === "manager")) && a.amount > 0 && a.code === x.code)
         .map((a) => ({ key: a.key as AwardKey | null, title: a.title, amount: Math.round(a.key === "manager" ? a.each : x.amount ?? a.each) }));
     return { ...x, from, total: from.reduce((s, f) => s + f.amount, 0) };
