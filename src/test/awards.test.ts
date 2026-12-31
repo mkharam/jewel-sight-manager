@@ -1,6 +1,6 @@
 // جوايز نوفمبر 2026 بالأرقام الحقيقية — القواعد تطلّع نفس اللي يطلع بالعقل.
 import { describe, expect, it } from "vitest";
-import { gapClosed, recPts, recTxt, awardMoney, computeAwards, everyone, extraSellerIds, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
+import { gapClosed, personalOutIds, growthMixed, recPts, recTxt, awardMoney, computeAwards, everyone, extraSellerIds, extrasPay, improvements, jointShares, lentShares, oldIndex, thanksList, type AwardBranch, type AwardExtra, type AwardPerson, type RiseMap } from "@/lib/awards";
 
 const B = (code: string, name: string, grams: number, prevGrams: number, invoices: number, rec: number, onTime: number, waPct: number, team: string[], cards: number,
   customers: number, returners: number, old?: number): AwardBranch => ({ code, name, grams, prevGrams, invoices, rec, onTime, waPct, team, cards, customers, returners, old });
@@ -333,5 +333,27 @@ describe("gapClosed — اللي واصل الحد", () => {
     expect(gapClosed(70, 40)).toBe(0.5);
     expect(gapClosed(80, 100)).toBeLessThan(0);
     expect(gapClosed(null, 100)).toBeNull();
+  });
+});
+
+describe("growthMixed — التطوّر في «أحسن فرع» نصه وزن ونصه فواتير", () => {
+  const b = { ...branches[0], grams: 1500, prevGrams: 1000, invoices: 90, prevInvoices: 100 };
+  it("من ديسمبر: متوسط الزوز (+50% و−10% = +20%)", () => expect(growthMixed({ ...b, growthMix: true })).toBeCloseTo(1.2));
+  it("نوفمبر وقبل: بالوزن بس", () => expect(growthMixed(b)).toBeCloseTo(1.5));
+  it("بلا عادة للفواتير: الوزن بس", () => expect(growthMixed({ ...b, growthMix: true, prevInvoices: 0 })).toBeCloseTo(1.5));
+});
+
+describe("غازي: مشرف عادي، ونصيبه من جايزة الفرع برا الميزانية", () => {
+  const x = (o: object) => ({ id: "g", name: "غازي", code: "02", mode: "branch_win", amount: null, sman: "01", manager: false, active: true, ...o }) as unknown as AwardExtra;
+  const mgr = new Set(["02|01"]);
+  it("ينافس على الجوايز الشخصية، والمريض والبياع لا", () => {
+    expect(extraSellerIds([x({})]).has("02|01")).toBe(true);
+    expect(personalOutIds([x({})], mgr).size).toBe(0);
+    expect(personalOutIds([x({ manager: true })], mgr).has("02|01")).toBe(true);
+    expect(personalOutIds([x({})], new Set()).has("02|01")).toBe(true);
+  });
+  it("الجايزة على 3، وهو نصيب بياع من برا، و«أحسن مشرف» ما تتحسبلهش مرتين", () => {
+    const pay = extrasPay([x({})], [{ key: "branch", title: "أحسن فرع", code: "02", amount: 3000, each: 1000 }, { key: "manager", title: "أحسن مشرف", code: "02", amount: 1500, each: 1500 }]);
+    expect(pay[0].total).toBe(1000);
   });
 });

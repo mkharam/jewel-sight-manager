@@ -18,10 +18,11 @@ import { daysToRange, periodDays, periodLabel, prevMonth, sb, tripoliToday, type
 import { riseFrom, teamFloor, toQualityRow } from "@/lib/leaderboardPoints";
 import { loadWeights, useStaffNumbers } from "@/pages/StaffEval";
 import { Input } from "@/components/ui/input";
+import { rpcAll } from "@/lib/rpcAll";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
-import {
+import { GROWTH_MIX_FROM,
   AWARD_KEYS, AWARD_SHARES, IMP_POINTS, LOYALTY_TARGET, recPts, REC_NAME_SHARE, REC_PHONE_SHARE, CLOSE_RATIO, CRIT_POINTS, MGR_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
-  awardMoney, computeAwards, everyone, ratesOf, extraSellerIds, extrasPay, improvements, jointShares, lentShares, thanksList,
+  awardMoney, computeAwards, everyone, ratesOf, extraSellerIds, extrasPay, personalOutIds, improvements, jointShares, lentShares, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson, type RiseMap,
 } from "@/lib/awards";
 import { AwardExtrasEditor, useAwardExtras } from "@/components/team/AwardExtras";
@@ -116,7 +117,7 @@ export default function MeetingBoard() {
       const [rows, stamps, levels, shared, trend, rowsAward, lent] = await Promise.all([
         sb.rpc("meeting_staff", { p_start: r.start, p_end: r.end, p_old_days: oldDays }),
         sb.rpc("meeting_stamps"),
-        sb.rpc("loyalty_levels"),
+        rpcAll<unknown>("loyalty_levels", {}, "phone9").then((data) => ({ data }), () => ({ data: [] as unknown[] })), // فوق 1000 زبون
         sb.from("amarsoft_salesmen").select("branch_code, sman").eq("shared", true),
         sb.rpc("meeting_branch_trend", { p_start: r.start, p_end: r.end }),
         oldDays === AWARD_OLD_DAYS ? Promise.resolve(null) : sb.rpc("meeting_staff", { p_start: r.start, p_end: r.end, p_old_days: AWARD_OLD_DAYS }),
@@ -185,7 +186,9 @@ export default function MeetingBoard() {
   const isShared = (p: Person) => q.data?.shared.has(p.id) ?? false;
   // «برا الجوايز» بحساب بيع (غازي وهو مريض): بيعه للفرع، لكن برا تقسيم الفرع وبرا الجوايز الشخصية والجداول.
   const extrasTop = useAwardExtras();
-  const outIds = extraSellerIds(extrasTop.data);
+  // splitOut: برا تقسيم جايزة الفرع (نصيبه من برا الميزانية). outIds: برا الجوايز الشخصية زادة — المشرف العادي (غازي) مش منهم.
+  const splitOut = extraSellerIds(extrasTop.data);
+  const outIds = personalOutIds(extrasTop.data, managers);
   // المشرف المريض (غازي): يقعد «مشرف» في المتصدرين (قايمة المشرفين، وسراج يبان بدله) — برا الجوايز برضو.
   const sickMgrIds = extraSellerIds(extrasTop.data?.filter((x) => x.manager));
   // علامة «مشرف» للمتصدرين (amarsoft_salesmen.is_manager): نفس مشرفين الاجتماع — تتحدّث وحدها لما المدير يفتح الصفحة
@@ -207,7 +210,8 @@ export default function MeetingBoard() {
     })();
   }, [managerSync]);
   const emps = people.filter((p) => !isShared(p) && !outIds.has(p.id) && !managers.has(p.id));
-  const mgrs = people.filter((p) => !isShared(p) && !outIds.has(p.id) && managers.has(p.id));
+  // المشرف اللي برا الميزانية (غازي) يقعد في جداول المشرفين — الجوايز والفلوس بس هي اللي برا.
+  const mgrs = people.filter((p) => !isShared(p) && managers.has(p.id));
   const codes = [...new Set(people.map((p) => p.branch_code))].sort();
   const branches = codes.map((code) => {
     const ps = people.filter((p) => p.branch_code === code);
@@ -226,7 +230,9 @@ export default function MeetingBoard() {
   type B = (typeof branches)[number];
   // جوايز الشهر: نفس الأرقام + التطوّر + الرد في الواتساب + التقييم.
   const waQ = useWaReplies(from, to);
-  const wa = waQ.result;
+  // ملف ناقص (يومين من الشهر) ما ينحسبش لأي فرع — لين يترفع الملف كامل.
+  const wa = waQ.cover.complete ? waQ.result : null;
+  const waPart = !wa && waQ.cover.have > 0 ? `${waQ.cover.have} من ${waQ.cover.need} يوم` : null;
   // «قبل الاجتماع — تصليحات»: فواتير تبي مراجعة (بلا زبون بسعر واطي، بلا بائع، مسبوك وكسر).
   const checks = useQuery({
     queryKey: ["meeting-checks", from, to],
@@ -252,7 +258,7 @@ export default function MeetingBoard() {
     recPhone: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + recOf(p).recPhone, 0),
     onTime: br.who.find((x) => x.id === b.code)?.m.entryPct ?? null,
     waPct: wa?.branches.find((x) => x.code === b.code)?.pct ?? null,
-    team: people.filter((p) => p.branch_code === b.code && !isShared(p) && !outIds.has(p.id)).map((p) => p.salesman_name),
+    team: people.filter((p) => p.branch_code === b.code && !isShared(p) && !splitOut.has(p.id)).map((p) => p.salesman_name),
     cards: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.cards, 0),
     customers: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.customers, 0),
     returners: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.returners, 0),
@@ -260,7 +266,7 @@ export default function MeetingBoard() {
     pieces: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.pieces, 0),
     oldShare: riseQ.data?.oldShare.get(b.code) ?? null,
     // «أكثر فرع تطوّر»: فواتيره على قد عادته، ونسب الفرع كامل الشهر هذا والثلاث شهور اللي قبل.
-    prevInvoices: q.data?.trend.get(b.code)?.prevInv ?? 0,
+    prevInvoices: q.data?.trend.get(b.code)?.prevInv ?? 0, growthMix: from >= GROWTH_MIX_FROM,
     ratesNow: riseQ.data?.brNow.get(b.code) ?? null, ratesBase: riseQ.data?.brBase.get(b.code) ?? null,
   }));
   const gramsOf = (id: string) => staff.who.find((w) => w.id === id)?.m.fair.grams ?? 0;
@@ -272,7 +278,7 @@ export default function MeetingBoard() {
   );
   const lent = lentShares(q.data?.lent ?? [], people.filter((p) => !isShared(p)).map((p) => ({ id: p.id, code: p.branch_code })));
   const skipTeam = (id: string) => (q.data?.shared.has(id) ?? false) || outIds.has(id);
-  const awardPeople: AwardPerson[] = people.filter((p) => !isShared(p) && !outIds.has(p.id)).map((p) => {
+  const awardAll: AwardPerson[] = people.filter((p) => !isShared(p) && (!outIds.has(p.id) || managers.has(p.id))).map((p) => {
     const j = joint.get(p.id)?.grams ?? 0;
     const l = lent.get(p.id);
     return {
@@ -289,13 +295,15 @@ export default function MeetingBoard() {
       } : {}),
     };
   });
+  const awardPeople = awardAll.filter((p) => !outIds.has(p.id));
+  const outsideMgrs = awardAll.filter((p) => outIds.has(p.id));
   // نستنوا نقاط الشهرين ونسبة القديم في المخزون زادة — باش الجوايز ما تبانش بالعدد وبعدها تتبدّل.
   const loading = q.isLoading || staff.q.isLoading || br.q.isLoading || riseQ.isLoading;
   const oldLabel = OLD_CHOICES.find(([d]) => d === oldDays)?.[1] ?? `${oldDays} يوم`;
 
   const personCols = (ranked: boolean): Col<Person>[] => [
     { key: "name", label: ranked ? "الموظف" : "المشرف", name: true, sort: (p) => p.salesman_name,
-      render: (p) => <><span className="font-semibold">{p.salesman_name}</span><span className="block text-[10px] text-muted-foreground">{branchName(p.branch_code)}{p.invoices < MIN_INV ? " · فواتير قليلة" : ""}</span></> },
+      render: (p) => <><span className="font-semibold">{p.salesman_name}</span><span className="block text-[10px] text-muted-foreground">{branchName(p.branch_code)}{p.invoices < MIN_INV ? " · فواتير قليلة" : ""}{outIds.has(p.id) ? " · برا ميزانية الجوايز" : splitOut.has(p.id) ? " · نصيبه من جايزة الفرع برا الميزانية" : ""}</span></> },
     { key: "score", label: "الجودة", sort: (p) => p.score, render: (p) => <span className={`text-base font-black ${scoreCls(p.score)}`}>{p.score ?? "—"}</span> },
     { wide: true, key: "inv", label: "فواتير", sort: (p) => p.invoices, render: (p) => <span className="font-bold">{p.invoices}</span> },
     { key: "rec", label: "سجّل الزبون", sort: (p) => ratio(p.with_both, p.invoices), render: (p) => of(p.with_both, p.invoices, true) },
@@ -374,9 +382,9 @@ export default function MeetingBoard() {
       {loading ? <div className="flex justify-center py-10"><Loader2 className="size-6 animate-spin text-primary" /></div>
         : !people.length ? <Card className="p-4 text-sm">ما فيش بائعين في فواتير الفترة هذي — اسم البائع بدا يتسجّل من نوفمبر 2026. اختار نوفمبر ولا بعده.</Card>
         : (<>
-          <FixCard items={fixList({ branches: awardBranches, people: awardPeople, open: to >= tripoliToday(), noWa: !wa, checks: checks.data, extras: extrasList })} />
-          <div id="m-awards" className="scroll-mt-20"><AwardsCard key={from} branches={awardBranches} people={awardPeople} rise={riseQ.data?.rise} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} /></div>
-          <div id="m-everyone" className="scroll-mt-20"><EveryoneCard branches={awardBranches} people={awardPeople} rise={riseQ.data?.rise} /></div>
+          <FixCard items={fixList({ branches: awardBranches, people: awardPeople, open: to >= tripoliToday(), noWa: !wa, waPart, checks: checks.data, extras: extrasList })} />
+          <div id="m-awards" className="scroll-mt-20"><AwardsCard key={from} branches={awardBranches} people={awardPeople} rise={riseQ.data?.rise} label={periodLabel(period)} open={to >= tripoliToday()} noWa={!wa} waPart={waPart} /></div>
+          <div id="m-everyone" className="scroll-mt-20"><EveryoneCard branches={awardBranches} people={awardPeople} outside={outsideMgrs} rise={riseQ.data?.rise} /></div>
           <Card id="m-tables" className="min-w-0 scroll-mt-20 space-y-2 p-3 print:break-before-page print:shadow-none">
             <h3 className="font-bold">الفروع</h3>
             <SortTable rows={branches} rowKey={(b) => b.code} initial="grams" cols={branchCols} />
@@ -418,8 +426,8 @@ const AWARD_LABEL: Record<AwardKey, string> = {
 const fmt = (v: number) => Math.round(v).toLocaleString("en-US");
 
 /** جوايز الشهر: الفايزين وليش، ويستحقوا الشكر (قربوا)، والفلوس وكشف الصرف. */
-function AwardsCard({ branches, people, rise, label, open, noWa }: {
-  branches: AwardBranch[]; people: AwardPerson[]; rise?: RiseMap; label: string; open: boolean; noWa: boolean;
+function AwardsCard({ branches, people, rise, label, open, noWa, waPart }: {
+  branches: AwardBranch[]; people: AwardPerson[]; rise?: RiseMap; label: string; open: boolean; noWa: boolean; waPart: string | null;
 }) {
   const [budget, setBudgetS] = useState(() => load("meeting.awards.budget.v2", 10000));
   const [shares, setSharesS] = useState<Record<AwardKey, number>>(() => ({ ...AWARD_SHARES, ...load("meeting.awards.shares.v2", {}) }));
@@ -458,7 +466,7 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
     <Card className="min-w-0 space-y-3 border-primary/40 bg-gold-soft p-3 print:break-before-page print:shadow-none">
       <h3 className="text-lg font-bold">🏅 جوايز {label}</h3>
       {open && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">الشهر هذا لسه ما كملش — الجوايز تتبدّل لين آخر يوم. أعلنها بعد ما يكمل.</p>}
-      {noWa && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">ما فيش ملف واتساب للشهر هذا — «أحسن فرع» انحسب بلا سرعة الرد. ارفعه من <TabLink to="/team" tab="replies" className="underline">سرعة الرد في الواتساب</TabLink>.</p>}
+      {noWa && <p className="rounded-lg bg-amber-500/15 p-2 text-xs font-semibold text-amber-800 dark:text-amber-300">{waPart ? `ملف الواتساب ناقص (فيه ${waPart} بس) وما انحسبش لأي فرع` : "ما فيش ملف واتساب للشهر هذا"} — «أحسن فرع» انحسب بلا سرعة الرد. ارفعه من <TabLink to="/team" tab="replies" className="underline">سرعة الرد في الواتساب</TabLink>.</p>}
       {noEvalM.length + noEvalE.length > 0 ? (
         <p className="rounded-lg bg-red-500/10 p-2 text-xs font-semibold text-red-800 dark:text-red-300 print:hidden">
           ⚠️ قبل ما تعلن: ناقصهم تقييم الشهر — {[
@@ -497,7 +505,7 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             ⚖️ <b>الوزن وعدد الفواتير داخلين في «أحسن فرع»</b>: {VOLUME_POINTS} نقاط لكل واحد زي باقي البنود
             (الأكثر وزن ياخذ {VOLUME_POINTS}، والباقي على قد وزنه منه) — جهد الفرع اللي يبيع أكثر ينحسب، والتسجيل والوقت والواتساب والولاء معاه.
-            و«التطوّر» يقعد زي ما هو: الفرع قدام عادته.
+            و«التطوّر» الفرع قدام عادته: من ديسمبر 2026 نصه وزن ونصه عدد فواتير (قبل كان بالوزن بس).
           </p>
           <p className="rounded-lg bg-card/60 p-2 text-xs leading-relaxed">
             💳 <b>بطاقة الولاء داخلة في كل الجوايز</b> (فاتورة لزبون عنده بطاقة المستويات ولا الخمس شريات): نقطة من نقاط «أحسن فرع» و«أحسن مشرف»،
@@ -703,8 +711,14 @@ function AwardsCard({ branches, people, rise, label, open, noWa }: {
 }
 
 /** «كل واحد وشن دار»: كل فرع ومشرف وموظف — حتى اللي ما ربحوش ولا فواتيرهم قليلة — بترتيبه وأحسن حاجة دارها. */
-function EveryoneCard({ branches, people, rise }: { branches: AwardBranch[]; people: AwardPerson[]; rise?: RiseMap }) {
-  const list = everyone(branches, people, computeAwards(branches, people, { rise }), { rise });
+function EveryoneCard({ branches, people, outside, rise }: { branches: AwardBranch[]; people: AwardPerson[]; outside: AwardPerson[]; rise?: RiseMap }) {
+  const awards = computeAwards(branches, people, { rise });
+  // برا الميزانية: يبان بنقاطه بين المشرفين، بلا ترتيب — ونقاط الباقيين وترتيبهم ما يتأثروش بيه.
+  const names = new Set(outside.map((p) => p.name));
+  const outRows = outside.length ? everyone(branches, [...people, ...outside], awards, { rise })
+    .filter((x) => x.kind === "manager" && names.has(x.name))
+    .map((x) => ({ ...x, rank: null, won: [], medals: [], note: `برا ميزانية الجوايز — ياخذ نصيبه لحاله لو فرعه ربح. شغله: ${x.score}` })) : [];
+  const list = [...everyone(branches, people, awards, { rise }), ...outRows];
   const groups = [
     { kind: "branch", title: "الفروع", how: "بنقاط «أحسن فرع»." },
     { kind: "manager", title: "المشرفين", how: "بنقاط «أحسن مشرف»: تطوّر فريقهم قدام عادته وتحسّن موظفينهم، أضعف موظف، القديم، بيعهم هم، وتقييم موظفينهم — وميدالياتهم على شغلهم هم وعلى فريقهم." },

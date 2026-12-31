@@ -1,15 +1,21 @@
-// خانة «التواصل» في صفحة الولاء (المدير العام). فوق: «حملة نهاية السنة» — كل الزباين بالرقم، كل فرع لحاله، مفروزين
-// بالمستوى (ذهبي، فضي، برونزي قريب للفضي من 50,000، برونزي)، واللي بلا بطاقة تتقدّمله هدية. تحت: المجموعات القديمة.
+// خانة «التواصل» في صفحة الولاء (المدير العام). فوق: «حملة نهاية السنة» — تبدا باللي بلا بطاقة (البطاقة هدية)، تختار الفرع
+// (ورقمه ينكتب في الرسالة)، وتبعت واحد واحد؛ الضغط على واتساب يعلّمه «تم». الرسالة والرقم في lib/yearEnd.ts. تحت: المجموعات القديمة.
 // الزبائن اللي يستاهلو مكالمة ولا رسالة — ذهبي بلا بطاقة، 5 شريات
 // (هدية 1,250 + 50 على القرام)، ذهبي عنده بطاقة. الرسالة تنفتح في واتساب جاهزة، وانت تبعتها بيدك، وبعدها «تم».
 import { useMemo, useState } from "react";
+import OutreachRow from "@/components/loyalty/OutreachRow";
+import GroupLink from "@/components/loyalty/GroupLink";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Loader2, MessageCircle } from "lucide-react";
+import { Check, Loader2, MessageCircle, Phone } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { normalizeAr } from "@/lib/arabic-search";
+import { TIER_ROWS, outreachPhone, tierOf, yearText, type TierKey, type Who } from "@/lib/yearEnd";
 import { sb } from "@/lib/amarsoft";
-import { CONTACT_LABELS, INSTALL_URL as INSTALL, waPhone } from "@/lib/loyalty";
+import { rpcAll } from "@/lib/rpcAll";
+import { CONTACT_LABELS, INSTALL_URL as INSTALL, cardPhone, waPhone } from "@/lib/loyalty";
 
 type Row = {
   phone9: string; phone: string; full_name: string; branch_code: string; branch_name: string; purchase_days: number; total_ld: number;
@@ -43,120 +49,141 @@ const GROUPS = [
 ] as const;
 
 // ===== حملة نهاية السنة =====
-const SILVER = 70_000, GOLD = 100_000, NEAR = 50_000;
 const YEAR_KEY = "year_end_2026";
-type TierKey = "gold" | "silver" | "near" | "bronze";
-const TIER_ROWS: { key: TierKey; label: string; hint: string; pct: number }[] = [
-  { key: "gold", label: "ذهبي", hint: "شرياتهم 100,000 فما فوق — خصم 5%", pct: 5 },
-  { key: "silver", label: "فضي", hint: "من 70,000 لـ100,000 — خصم 3%", pct: 3 },
-  { key: "near", label: "برونزي قريب للفضي", hint: "من 50,000 لـ70,000 — شوية ويوصلوا الفضي", pct: 1 },
-  { key: "bronze", label: "برونزي", hint: "تحت 50,000 — خصم 1%", pct: 1 },
+const PAGE = 40;
+const WHO: { key: Who; label: string; pick: (r: Row) => boolean }[] = [
+  { key: "none", label: "بلا بطاقة", pick: (r) => !r.has_card },
+  { key: "card", label: "عندهم بطاقة", pick: (r) => r.has_card },
+  { key: "all", label: "الكل", pick: () => true },
 ];
-const tierOf = (r: Row): TierKey => (r.total_ld >= GOLD ? "gold" : r.total_ld >= SILVER ? "silver" : r.total_ld >= NEAR ? "near" : "bronze");
-const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
-function yearText(r: Row): string {
-  const t = TIER_ROWS.find((x) => x.key === tierOf(r))!;
-  const lvl = t.key === "near" ? "البرونزية" : t.key === "bronze" ? "البرونزية" : t.key === "silver" ? "الفضية" : "الذهبية";
-  const toSilver = t.key === "near" ? `\nباقيلك ${fmt(SILVER - r.total_ld)} د.ل بس وتوصل الفضية (خصم 3%).` : "";
-  return r.has_card
-    ? `مرحبا${first(r.full_name)} 💚\nكل عام وانت بخير من مجوهرات مخرّم 🎉 شكراً إنك معانا السنة هذي.\nبطاقتك ${lvl}: خصم ${t.pct}% على كل شرية.${toSilver}\nنستنوك في أقرب فرع.`
-    : `مرحبا${first(r.full_name)} 💚\nكل عام وانت بخير من مجوهرات مخرّم 🎉 بمناسبة نهاية السنة عندك هدية منا: بطاقة ولاء ${lvl} بخصم ${t.pct}% على كل شرية، وشرياتك القديمة محسوبة.${toSilver}\nركّبها على موبايلك من هنا وسجّل بنفس رقمك:\n${INSTALL}`;
+
+/** رقم الفرع (branches.phone): ينكتب في الرسالة باش الزبون يكلّم فرعه. */
+function BranchPhone({ code, name, phone }: { code: string; name: string; phone: string | null }) {
+  const qc = useQueryClient();
+  const [edit, setEdit] = useState(!phone);
+  const [v, setV] = useState(phone ?? "");
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const p = cardPhone(v);
+    if ("error" in p) return toast.error("رقم الفرع لازم 09x xxx xxxx");
+    setBusy(true);
+    const { data, error } = await sb.from("branches").update({ phone: `0${p.phone9}` }).eq("code", code).select("code");
+    setBusy(false);
+    if (error || !data?.length) return toast.error(error?.message ?? "ما تحفظش");
+    toast.success(`تحفظ رقم ${name}`);
+    setEdit(false);
+    qc.invalidateQueries({ queryKey: ["outreach-branch-phones"] });
+  };
+  if (!edit && phone) return (
+    <p className="flex flex-wrap items-center gap-2 text-sm">
+      <Phone className="size-4 text-primary" />رقم {name}: <b dir="ltr">{phone}</b>
+      <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setEdit(true)}>بدّله</Button>
+    </p>
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <Phone className="size-4 text-primary" />
+      <span>رقم واتساب {name}:</span>
+      <Input value={v} onChange={(e) => setV(e.target.value)} dir="ltr" inputMode="tel" placeholder="09x xxx xxxx" className="h-9 w-36" />
+      <Button size="sm" disabled={busy || !v.trim()} onClick={save}>حفظ</Button>
+    </div>
+  );
 }
 
 function YearEnd({ data }: { data: Row[] }) {
   const qc = useQueryClient();
+  const [who, setWho] = useState<Who>("none");
   const [branch, setBranch] = useState("all");
   const [tier, setTier] = useState<TierKey | "all">("all");
-  const [noCard, setNoCard] = useState(false);
   const [hideDone, setHideDone] = useState(true);
+  const [find, setFind] = useState("");
+  const [shown, setShown] = useState(PAGE);
+  const phones = useQuery({
+    queryKey: ["outreach-branch-phones"],
+    queryFn: async () => {
+      const { data, error } = await sb.from("branches").select("code, phone");
+      if (error) throw error;
+      return new Map(((data ?? []) as { code: string; phone: string | null }[]).map((b) => [b.code, b.phone]));
+    },
+  }).data;
+  const isDone = (r: Row) => r.contacted.includes(YEAR_KEY);
   const branches = useMemo(() => [...new Map(data.map((r) => [r.branch_code, r.branch_name])).entries()].sort(), [data]);
-  const inBranch = data.filter((r) => branch === "all" || r.branch_code === branch);
-  const list = inBranch.filter((r) => (tier === "all" || tierOf(r) === tier) && (!noCard || !r.has_card) && (!hideDone || !r.contacted.includes(YEAR_KEY)));
-  const doneN = inBranch.filter((r) => r.contacted.includes(YEAR_KEY)).length;
+  const picked = data.filter(WHO.find((w) => w.key === who)!.pick);
+  const inBranch = picked.filter((r) => branch === "all" || r.branch_code === branch);
+  const q = find.trim(), qd = q.replace(/\D/g, "").replace(/^0/, "");
+  const list = inBranch.filter((r) => (tier === "all" || tierOf(r) === tier) && (!hideDone || !isDone(r))
+    && (!q || normalizeAr(r.full_name).includes(normalizeAr(q)) || (qd.length >= 3 && r.phone9.includes(qd))));
+  const doneN = inBranch.filter(isDone).length;
+  const cnt = (k: TierKey) => inBranch.filter((r) => tierOf(r) === k).length;
+  const reset = () => setShown(PAGE);
+
   const mark = async (r: Row, done: boolean) => {
-    const q = done ? sb.from("loyalty_contacts").upsert({ phone9: r.phone9, category: YEAR_KEY })
-      : sb.from("loyalty_contacts").delete().eq("phone9", r.phone9).eq("category", YEAR_KEY);
-    const { error } = await q;
+    const { error } = await (done ? sb.from("loyalty_contacts").upsert({ phone9: r.phone9, category: YEAR_KEY })
+      : sb.from("loyalty_contacts").delete().eq("phone9", r.phone9).eq("category", YEAR_KEY));
     if (error) return toast.error(error.message);
-    qc.invalidateQueries({ queryKey: ["loyalty-outreach"] });
+    // القائمة طويلة: نبدّلو الصف هذا بس، بلا ما نعاودو تحميل كل الزباين بعد كل رسالة.
+    qc.setQueryData<Row[]>(["loyalty-outreach"], (old) => old?.map((x) => (x.phone9 !== r.phone9 ? x
+      : { ...x, contacted: done ? [...x.contacted.filter((c) => c !== YEAR_KEY), YEAR_KEY] : x.contacted.filter((c) => c !== YEAR_KEY) })));
+    if (done) toast.success(`${r.full_name}: تم`, { action: { label: "رجّعه", onClick: () => void mark(r, false) } });
   };
+  // نفتحو الواتساب والرسالة جاهزة، ونعلّموه «تم» — لو ما بعتهاش يضغط «رجّعه».
   const send = (r: Row) => {
-    const ph = waPhone(r.phone);
-    if (!ph) return toast.error("الرقم مش صالح");
-    window.open(`https://wa.me/${ph}?text=${encodeURIComponent(yearText(r))}`, "_blank");
+    const ph = outreachPhone(r.phone);
+    if (!ph) return toast.error("الرقم مش واضح — راجعه في الفاتورة");
+    window.open(`https://wa.me/${ph}?text=${encodeURIComponent(yearText(r, phones?.get(r.branch_code)))}`, "_blank");
+    if (!isDone(r)) void mark(r, true);
   };
-  const cnt = (rs: Row[], k: TierKey) => rs.filter((r) => tierOf(r) === k).length;
+
   return (
     <div className="space-y-3">
-      {/* كل فرع: كم زبون في كل مستوى، وكم بلا بطاقة (هديته البطاقة). */}
-      <Card className="overflow-x-auto p-0">
-        <table className="w-full text-xs tabular-nums">
-          <thead className="bg-muted/60"><tr>
-            <th className="p-2 text-start">الفرع</th><th className="p-2">الكل</th>
-            {TIER_ROWS.map((t) => <th key={t.key} className="p-2">{t.label}</th>)}
-            <th className="p-2">بلا بطاقة</th><th className="p-2">تواصلنا</th>
-          </tr></thead>
-          <tbody>
-            {[...branches, ["all", "كل الفروع"] as [string, string]].map(([code, name]) => {
-              const rs = data.filter((r) => code === "all" || r.branch_code === code);
-              return (
-                <tr key={code} onClick={() => setBranch(code)} className={`cursor-pointer border-t ${branch === code ? "bg-primary/10 font-bold" : "hover:bg-muted/30"}`}>
-                  <td className="p-2 text-start">{name}</td><td className="p-2 text-center">{rs.length}</td>
-                  {TIER_ROWS.map((t) => <td key={t.key} className="p-2 text-center">{cnt(rs, t.key)}</td>)}
-                  <td className="p-2 text-center">{rs.filter((r) => !r.has_card).length}</td>
-                  <td className="p-2 text-center">{rs.filter((r) => r.contacted.includes(YEAR_KEY)).length}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </Card>
-      <div className="flex flex-wrap gap-1.5">
-        <Button size="sm" variant={tier === "all" ? "default" : "outline"} onClick={() => setTier("all")}>الكل ({inBranch.length})</Button>
-        {TIER_ROWS.map((t) => (
-          <Button key={t.key} size="sm" variant={tier === t.key ? "default" : "outline"} onClick={() => setTier(t.key)}>{t.label} ({cnt(inBranch, t.key)})</Button>
+      <div className="grid grid-cols-3 gap-1.5">
+        {WHO.map((w) => (
+          <Button key={w.key} variant={who === w.key ? "default" : "outline"} className="h-auto flex-col py-2" onClick={() => { setWho(w.key); reset(); }}>
+            <span className="text-lg font-black tabular-nums">{data.filter(w.pick).length}</span>
+            <span className="text-xs">{w.label}</span>
+          </Button>
         ))}
       </div>
+      {/* كل فرع: كم زبون، وكم باقي ما تواصلناش معاه، ورقم الفرع. */}
+      <div className="grid grid-cols-2 gap-1.5">
+        {branches.map(([code, name]) => {
+          const rs = picked.filter((r) => r.branch_code === code), d = rs.filter(isDone).length;
+          return (
+            <button key={code} type="button" onClick={() => { setBranch(branch === code ? "all" : code); reset(); }}
+              className={`rounded-xl border p-2.5 text-start ${branch === code ? "border-primary bg-primary/15" : "bg-card"}`}>
+              <span className="flex items-baseline justify-between gap-2"><b>{name}</b><b className="text-lg tabular-nums">{rs.length}</b></span>
+              <span className="block text-xs text-muted-foreground">بعتنا {d} · باقي {rs.length - d}</span>
+              <span className={`block text-xs ${phones?.get(code) ? "text-muted-foreground" : "text-amber-600"}`}>
+                {phones?.get(code) ? <span dir="ltr">{phones.get(code)}</span> : phones ? "ناقص رقم الفرع" : "…"}
+              </span>
+            </button>
+          );
+        })}
+      </div>
       <Card className="space-y-2 p-3 text-sm">
-        <p className="text-muted-foreground">
-          {tier === "all" ? "كل الزباين اللي عندهم رقم، من الأكبر شرية للأصغر." : TIER_ROWS.find((t) => t.key === tier)!.hint}
-          {" "}اللي بلا بطاقة: الرسالة تقدّمله البطاقة هدية. البرونزي القريب: الرسالة تقوله قداش باقيله للفضي. تواصلنا مع {doneN} من {inBranch.length}.
-        </p>
-        <div className="flex flex-wrap gap-3 text-xs">
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={noCard} onChange={(e) => setNoCard(e.target.checked)} /> بلا بطاقة بس</label>
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} /> خبّي اللي تواصلنا معاهم</label>
+        {branch === "all" ? <p className="text-muted-foreground">اضغط على فرع: تشوف زباينه بس، وتبعتله رابط المجموعة. توا: كل الفروع.</p>
+          : phones && <BranchPhone key={`${branch}-${phones.get(branch) ?? ""}`} code={branch} name={branches.find(([c]) => c === branch)?.[1] ?? branch} phone={phones.get(branch) ?? null} />}
+        <Input value={find} onChange={(e) => { setFind(e.target.value); reset(); }} placeholder="دوّر بالاسم ولا الرقم" className="h-9" />
+        <div className="flex flex-wrap gap-1.5">
+          <Button size="sm" className="h-8 text-xs" variant={tier === "all" ? "default" : "outline"} onClick={() => { setTier("all"); reset(); }}>كل المستويات</Button>
+          {TIER_ROWS.map((t) => (
+            <Button key={t.key} size="sm" className="h-8 text-xs" variant={tier === t.key ? "default" : "outline"} onClick={() => { setTier(t.key); reset(); }}>{t.label} ({cnt(t.key)})</Button>
+          ))}
         </div>
+        {tier !== "all" && <p className="text-xs text-muted-foreground">{TIER_ROWS.find((t) => t.key === tier)!.hint}</p>}
+        {branch !== "all" && <GroupLink branch={branch} branchName={branches.find(([c]) => c === branch)?.[1] ?? branch} phone={phones?.get(branch) ?? null} who={who} tier={tier === "all" ? null : tier}
+          total={inBranch.filter((r) => tier === "all" || tierOf(r) === tier).length} left={inBranch.filter((r) => (tier === "all" || tierOf(r) === tier) && !isDone(r)).length} />}
+        <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={hideDone} onChange={(e) => { setHideDone(e.target.checked); reset(); }} /> خبّي اللي بعتنالهم ({doneN} من {inBranch.length})</label>
+        {list[0] && (
+          <details className="text-xs">
+            <summary className="cursor-pointer font-semibold">شوف الرسالة</summary>
+            <p className="mt-1 whitespace-pre-line rounded-md bg-muted/50 p-2">{yearText(list[0], phones?.get(list[0].branch_code))}</p>
+          </details>
+        )}
       </Card>
-      {!list.length ? <Card className="p-8 text-center text-muted-foreground">ما فيش حد في القائمة هذي.</Card> : TIER_ROWS.filter((t) => tier === "all" || t.key === tier).map((t) => {
-        const rows = list.filter((r) => tierOf(r) === t.key);
-        if (!rows.length) return null;
-        return (
-          <div key={t.key} className="space-y-1.5">
-            <p className="text-sm font-bold">{t.label} <span className="font-normal text-muted-foreground">({rows.length})</span></p>
-            {rows.map((r) => {
-              const done = r.contacted.includes(YEAR_KEY);
-              return (
-                <Card key={r.phone9} className={`flex items-center gap-2 p-3 ${done ? "opacity-60" : ""}`}>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-bold">{r.full_name}
-                      <span className={`ms-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-normal ${r.has_card ? "bg-emerald-500/15 text-emerald-700" : "bg-amber-500/15 text-amber-700"}`}>
-                        {r.has_card ? `عنده بطاقة${r.card_installed ? "" : " (مش مركّبة)"}` : "بلا بطاقة — هدية"}
-                      </span>
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      <span dir="ltr">0{r.phone9}</span> · {r.branch_name} · {fmt(r.total_ld)} د.ل · {r.purchase_days} شرية
-                      · آخر شرية {new Date(r.last_at).toLocaleDateString("en-GB", { timeZone: "Africa/Tripoli" })}
-                      {t.key === "near" ? ` · باقيله ${fmt(SILVER - r.total_ld)} للفضي` : ""}
-                    </p>
-                  </div>
-                  <Button size="icon" variant="outline" onClick={() => send(r)} aria-label="فتح الرسالة في واتساب"><MessageCircle className="size-4" /></Button>
-                  <Button size="icon" variant={done ? "default" : "outline"} onClick={() => mark(r, !done)} aria-label={done ? "إلغاء تم" : "تم التواصل"}><Check className="size-4" /></Button>
-                </Card>
-              );
-            })}
-          </div>
-        );
-      })}
+      {!list.length && <Card className="p-8 text-center text-muted-foreground">ما فيش حد في القائمة هذي.</Card>}
+      {list.slice(0, shown).map((r) => <OutreachRow key={r.phone9} r={r} done={isDone(r)} onSend={() => send(r)} onMark={() => mark(r, !isDone(r))} />)}
+      {list.length > shown && <Button variant="outline" className="w-full" onClick={() => setShown(shown + PAGE)}>وريني أكثر (باقي {list.length - shown})</Button>}
     </div>
   );
 }
@@ -165,11 +192,8 @@ export default function LoyaltyOutreach() {
   const [mode, setMode] = useState<"year" | "groups">("year");
   const { data, isLoading } = useQuery({
     queryKey: ["loyalty-outreach"],
-    queryFn: async () => {
-      const { data, error } = await sb.rpc("loyalty_outreach");
-      if (error) throw error;
-      return (data ?? []) as Row[];
-    },
+    // 955 زبون في ديسمبر — صفحات، باش ما يطيحش حد لما يفوتوا الـ1000.
+    queryFn: async () => (await rpcAll<Row>("loyalty_outreach", {}, "phone9")).sort((a, b) => b.total_ld - a.total_ld),
   });
   if (isLoading) return <div className="flex justify-center py-12"><Loader2 className="size-6 animate-spin text-primary" /></div>;
   return (

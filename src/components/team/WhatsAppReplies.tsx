@@ -15,6 +15,7 @@ import { addDays, periodDays, periodLabel, prevMonth, sb, tripoliToday, type Per
 import {
   WA_BRANCHES, WA_DEFAULTS, allAnswers, computeReplies, fmtMin, guessPeople, parseChat, waAllTime, waBranchName, waKey, waMonths, waRows,
   VERDICT_LABEL, type WaKind, type WaMsg, type WaPerson, type WaRequest, type WaResult, type WaRole, type WaRow, type WaSettings, type WaVerdict,
+  waCover,
 } from "@/lib/waReplies";
 
 /** «2026-11-03T14:05:00» بتوقيت طرابلس من timestamptz. */
@@ -62,7 +63,8 @@ export function useWaReplies(from: string, to: string) {
     if (!setup.data || !msgs.data?.length) return null;
     return computeReplies(msgs.data, setup.data.people, setup.data.settings, from, to);
   }, [setup.data, msgs.data, from, to]);
-  return { result, loading: setup.isLoading || msgs.isLoading, setup: setup.data };
+  const cover = useMemo(() => waCover((msgs.data ?? []).map((m) => m.at.slice(0, 10)), from, to, tripoliToday()), [msgs.data, from, to]);
+  return { result, cover, loading: setup.isLoading || msgs.isLoading, setup: setup.data };
 }
 
 /** كل الرسايل المحمّلة (لكل الوقت) — كل شهر لوحده، باش كل واحد يتقارن بعادته. */

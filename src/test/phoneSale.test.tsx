@@ -16,6 +16,8 @@ const stock = [
   { tag: "03004410", type_name: "حلق", karat: "18", grams: 2 },
   { tag: "03004455", type_name: "سلسلة", karat: "21", grams: 7.5 },
 ];
+// بضاعة كثيرة قبل القطعة الجديدة (الفرع عنده حوالي 2000 والسيرفر يرجّع 1000 في المرة).
+let extraStock: unknown[] = [];
 // بطاقات الولاء برقم الزبون (loyalty_lookup).
 const settings = { ld_per_point: 100, silver_points: 700, gold_points: 1000, bronze_discount: 1, silver_discount: 3, gold_discount: 5 };
 const people: Record<string, unknown> = {
@@ -24,6 +26,7 @@ const people: Record<string, unknown> = {
   "944440000": { name: "خالد", phone9: "944440000", has_card: false, card_level: null, card_pct: null, purchases: null, history_ld: 2000, rewards_unused: null },
 };
 const lookups: Record<string, unknown> = {
+  "03003567": { found: true, in_stock: false, branch_code: "03", branch_name: "03 - الجرابة", type_name: "خاتم", grams: 25.68, sold_on: "2026-12-31" },
   "01009999": { found: true, in_stock: false, branch_code: "01", type_name: "سلسلة", karat: "21", grams: 5 },
 };
 
@@ -34,6 +37,8 @@ vi.mock("@/integrations/supabase/client", () => {
     q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data, error: null }).then(res);
     return q;
   };
+  // زي السيرفر: صفحة .range() بس، و1000 صف بالكثير.
+  const pages = (rows: unknown[]) => { const q = { order: () => q, range: (a: number, b: number) => Promise.resolve({ data: rows.slice(a, Math.min(b + 1, a + 1000)), error: null }) }; return q; };
   return {
     supabase: {
       from: (table: string) => ({
@@ -43,7 +48,7 @@ vi.mock("@/integrations/supabase/client", () => {
       }),
       rpc: (name: string, args: Record<string, string>) => {
         rpc(name, args);
-        if (name === "phone_sale_stock") return Promise.resolve({ data: args.p_branch === "03" ? stock : [], error: null });
+        if (name === "phone_sale_stock") return pages(args.p_branch === "03" ? [...stock, ...extraStock] : []);
         if (name === "amarsoft_lookup_tag") return Promise.resolve({ data: [lookups[args.p_code] ?? { found: false, in_stock: false }], error: null });
         if (name === "phone_sales_list") return Promise.resolve({ data: listRows, error: null });
         if (name === "loyalty_lookup") {
@@ -485,5 +490,21 @@ describe("phoneSale — codes for pieces without a barcode", () => {
     expect(isBarcode("18K GEN")).toBe(false);
     expect(codeFloorDirhams("18K GEN", 5, 650)).toBe(2437500);
     expect(codeFloorDirhams("GEN", 5, 650)).toBeNull();
+  });
+
+  it("الباركود الجديد يطلع حتى لو الفرع عنده فوق 1000 قطعة", async () => {
+    extraStock = [...Array.from({ length: 1500 }, (_, i) => ({ tag: `0301${String(i).padStart(4, "0")}`, type_name: "خاتم", karat: "18", grams: 1 })),
+      { tag: "03029991", type_name: "إسوارة جديدة", karat: "18", grams: 9 }];
+    page();
+    await ready();
+    fireEvent.change(screen.getByLabelText("باركود القطعة"), { target: { value: "29991" } });
+    expect(await screen.findByText(/إسوارة جديدة/)).toBeInTheDocument();
+    extraStock = [];
+  });
+  it("القطعة المبيوعة: يقول متى انباعت بدل «ما فيش»", async () => {
+    page();
+    await ready();
+    fireEvent.change(screen.getByLabelText("باركود القطعة"), { target: { value: "3567" } });
+    expect(await screen.findByText(/03003567.*انباعت يوم 31\/12\/2026/)).toBeInTheDocument();
   });
 });

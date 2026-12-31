@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -33,6 +33,7 @@ function usernameToEmail(input: string): string {
 
 export default function Auth() {
   const navigate = useNavigate();
+  const from = (useLocation().state as { from?: string } | null)?.from;
   const { session } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -42,8 +43,8 @@ export default function Auth() {
   // resolving doesn't mean the AuthProvider's session state has updated yet,
   // so navigating right after the call can race ProtectedRoute back here.
   useEffect(() => {
-    if (session) navigate("/", { replace: true });
-  }, [session, navigate]);
+    if (session) navigate(from?.startsWith("/") && !from.startsWith("//") ? from : "/", { replace: true });
+  }, [session, navigate, from]);
 
   const submitLogin = async (e: React.FormEvent) => {
     e.preventDefault();

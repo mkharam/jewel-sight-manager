@@ -266,8 +266,9 @@ export function teamFloor(rows: QualityRow[], code: string, skip: (id: string) =
  * الفروع في المتصدرين (للإدارة بس): نفس حسبة «أحسن فرع» من أرقام الشهر هذا — الوزن والتطوّر من meeting_branch_trend
  * (كل بيع الفرع)، والتسجيل والولاء والوقت والزباين من فواتير الفرع كلها. الواتساب ما يدخلش هنا (ملفه في الاجتماع).
  */
-export type BranchTrend = { branch_code: string; grams: number; prev_grams: number; invoices: number };
-export function branchBoard(rows: QualityRow[], trend: BranchTrend[], branchName: (code: string) => string) {
+export type BranchTrend = { branch_code: string; grams: number; prev_grams: number; invoices: number; prev_invoices?: number };
+/** growthMix: «التطوّر» نصه وزن ونصه فواتير (الشهر من GROWTH_MIX_FROM) — زي الاجتماع. */
+export function branchBoard(rows: QualityRow[], trend: BranchTrend[], branchName: (code: string) => string, growthMix = false) {
   const codes = [...new Set([...rows.map((r) => r.branch_code), ...trend.map((t) => t.branch_code)])];
   const branches: AwardBranch[] = codes.map((code) => {
     const rs = rows.filter((r) => r.branch_code === code);
@@ -276,6 +277,7 @@ export function branchBoard(rows: QualityRow[], trend: BranchTrend[], branchName
     const known = sum((r) => r.entry_known);
     return {
       code, name: branchName(code), grams: Number(t?.grams ?? sum((r) => r.grams)), prevGrams: Number(t?.prev_grams ?? 0),
+      prevInvoices: Number(t?.prev_invoices ?? 0), growthMix,
       invoices: Number(t?.invoices ?? sum((r) => r.invoices)), rec: sum((r) => r.rec), recName: sum((r) => r.rec_name ?? 0), recPhone: sum((r) => r.rec_phone ?? 0),
       onTime: known > 0 ? Math.round((sum((r) => r.on_time) / known) * 100) : null, waPct: null, team: rs.filter((r) => !r.is_manager).map((r) => r.salesman_name ?? r.sman),
       cards: sum((r) => r.cards), customers: sum((r) => r.customers), returners: sum((r) => r.returners), old: sum((r) => r.old_pieces),

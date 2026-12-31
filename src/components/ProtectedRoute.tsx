@@ -1,4 +1,4 @@
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAuth, isManagerOrAdmin } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,7 @@ import { Sparkles, Clock } from "lucide-react";
 
 export default function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { session, loading, rolesLoading, roles, profile } = useAuth();
+  const loc = useLocation();
 
 
   if (loading || (session && rolesLoading)) {
@@ -20,7 +21,7 @@ export default function ProtectedRoute({ children }: { children: React.ReactNode
       </div>
     );
   }
-  if (!session) return <Navigate to="/auth" replace />;
+  if (!session) return <Navigate to="/auth" replace state={{ from: `${loc.pathname}${loc.search}` }} />; // بعد الدخول يرجع لنفس الرابط
 
   // موظف بدون فرع: لا يرى البضاعة حتى يعيّنه المدير
   if (!isManagerOrAdmin(roles) && !profile?.branch_id) {

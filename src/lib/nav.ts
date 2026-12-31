@@ -132,7 +132,7 @@ export const NAV: NavSection[] = [
       { to: "/check", label: "شيّك قطعة", hint: "القطعة ما تتباعش في أمارسوفت؟ اعرف ليش وبلّغ الإدارة", icon: ScanLine, roles: ALL, keywords: "مفيش فستوك no stock باركود ما تتباعش موجودة امارسوفت" },
       { to: "/transfers", label: "التحويلات والطلبات", hint: "نقل قطع بين الفروع، وطلب قطعة نفدت", icon: ArrowLeftRight, roles: ALL, badgeKey: "requests", keywords: "تحويل نقل" },
       { to: "/transfers?tab=reorders", label: "إعادة الطلب", hint: "طلب قطعة نفدت من المورد", icon: PackagePlus, roles: ALL, badgeKey: "reorders", searchOnly: true, keywords: "مورد نفدت" },
-      { to: "/watches", label: "الساعات", hint: "مخزون الساعات", icon: Watch, roles: ALL },
+      { to: "/watches", label: "الساعات", hint: "المخزون والبيع والدفعات والرد", icon: Watch, roles: ALL, keywords: "رولكس rolex ساعة دفعة باقي" },
       { to: "/admin/repairs", label: "الصيانة", hint: "قطع الزبائن عند الفني", icon: Wrench, roles: AMS, keywords: "تصليح" },
       { to: "/stock", label: "المخزون والجرد", hint: "المخزون، شيّك قطعة والجرد، والمشاكل", icon: Boxes, roles: AMS, keywords: "جرد مسح باركود امارسوفت شيك قطعة مشاكل مختفية" },
       { to: "/stock?tab=check", label: "شيّك وجرد", hint: "شيّك قطعة، والجرد بالباركود، في صفحة وحدة", icon: ScanLine, roles: AMS, searchOnly: true, keywords: "شيك قطعة جرد باركود" },
