@@ -52,6 +52,7 @@
 //  * الفلوس: ميزانية وحدة تتقسم على الجوايز بنسب (تتبدّل)؛ جايزة الفرع تتقسم بالتساوي على فريقه (البياعين بس).
 //  * «برا الجوايز» (المحاسب، العمال، ولا مشرف مريض زي غازي في ديسمبر 2026): من برا الميزانية وما يدخلوش في تقسيم
 //    الفرع — extrasPay تحت. لو عنده حساب بيع (sman) بيعه يقعد للفرع، لكن هو برا الجوايز الشخصية.
+//    المشرف اللي مش مريض (غازي من 31 ديسمبر 2026): نصيبه من جايزة الفرع بس برا الميزانية، وينافس على «أحسن مشرف» عادي (personalOutIds).
 //    المشرف المريض (manager): لو اللي مكانه ربح «أحسن مشرف» بأرقام فرعه، ياخذ نفس مبلغه من برا الميزانية.
 
 export type AwardBranch = {
@@ -769,6 +770,15 @@ export type AwardExtra = {
 /** البياعين اللي «برا الجوايز» («فرع|حساب») — يطلعوا من الفريق ومن الجوايز الشخصية. */
 export const extraSellerIds = (extras: AwardExtra[] | undefined) =>
   new Set((extras ?? []).filter((x) => x.sman).map((x) => `${x.code}|${x.sman}`));
+/**
+ * اللي برا الجوايز الشخصية زادة: بياع ولا مشرف مريض (manager) في «برا الجوايز». المشرف العادي (غازي، المالك 31 ديسمبر 2026)
+ * نصيبه من جايزة الفرع بس هو اللي برا الميزانية — فرعه فيه أربعة، فالجايزة تقعد على ثلاثة زي باقي الفروع — وينافس على
+ * «أحسن مشرف» زي غيره.
+ */
+export const personalOutIds = (extras: AwardExtra[] | undefined, managers: Set<string>) => {
+  const sick = extraSellerIds(extras?.filter((x) => x.manager));
+  return new Set([...extraSellerIds(extras)].filter((id) => sick.has(id) || !managers.has(id)));
+};
 export const BRANCH_AWARD_KEYS: AwardKey[] = ["branch", "improved"];
 export function extrasPay(extras: AwardExtra[], money: { key: AwardKey; title: string; code?: string | null; amount: number; each: number }[]) {
   return extras.map((x) => {

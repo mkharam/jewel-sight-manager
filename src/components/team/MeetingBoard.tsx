@@ -21,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import { useWaReplies } from "@/components/team/WhatsAppReplies";
 import { GROWTH_MIX_FROM,
   AWARD_KEYS, AWARD_SHARES, IMP_POINTS, LOYALTY_TARGET, recPts, REC_NAME_SHARE, REC_PHONE_SHARE, CLOSE_RATIO, CRIT_POINTS, MGR_POINTS, CUSTOMER_POINTS, EMP_EVAL_SHARE, CUSTOMER_SHARE, EMP_INV_SHARE, EMP_WEIGHT_SHARE, MIN_REC, OLD_POINTS, OLD_SHARE, SALES_INV_SHARE, SALES_LOYALTY_SHARE, SALES_WEIGHT_SHARE, VOLUME_POINTS,
-  awardMoney, computeAwards, everyone, ratesOf, extraSellerIds, extrasPay, improvements, jointShares, lentShares, thanksList,
+  awardMoney, computeAwards, everyone, ratesOf, extraSellerIds, extrasPay, personalOutIds, improvements, jointShares, lentShares, thanksList,
   type AwardBranch, type AwardKey, type AwardPerson, type RiseMap,
 } from "@/lib/awards";
 import { AwardExtrasEditor, useAwardExtras } from "@/components/team/AwardExtras";
@@ -185,7 +185,9 @@ export default function MeetingBoard() {
   const isShared = (p: Person) => q.data?.shared.has(p.id) ?? false;
   // «برا الجوايز» بحساب بيع (غازي وهو مريض): بيعه للفرع، لكن برا تقسيم الفرع وبرا الجوايز الشخصية والجداول.
   const extrasTop = useAwardExtras();
-  const outIds = extraSellerIds(extrasTop.data);
+  // splitOut: برا تقسيم جايزة الفرع (نصيبه من برا الميزانية). outIds: برا الجوايز الشخصية زادة — المشرف العادي (غازي) مش منهم.
+  const splitOut = extraSellerIds(extrasTop.data);
+  const outIds = personalOutIds(extrasTop.data, managers);
   // المشرف المريض (غازي): يقعد «مشرف» في المتصدرين (قايمة المشرفين، وسراج يبان بدله) — برا الجوايز برضو.
   const sickMgrIds = extraSellerIds(extrasTop.data?.filter((x) => x.manager));
   // علامة «مشرف» للمتصدرين (amarsoft_salesmen.is_manager): نفس مشرفين الاجتماع — تتحدّث وحدها لما المدير يفتح الصفحة
@@ -255,7 +257,7 @@ export default function MeetingBoard() {
     recPhone: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + recOf(p).recPhone, 0),
     onTime: br.who.find((x) => x.id === b.code)?.m.entryPct ?? null,
     waPct: wa?.branches.find((x) => x.code === b.code)?.pct ?? null,
-    team: people.filter((p) => p.branch_code === b.code && !isShared(p) && !outIds.has(p.id)).map((p) => p.salesman_name),
+    team: people.filter((p) => p.branch_code === b.code && !isShared(p) && !splitOut.has(p.id)).map((p) => p.salesman_name),
     cards: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.cards, 0),
     customers: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.customers, 0),
     returners: people.filter((p) => p.branch_code === b.code).reduce((a, p) => a + p.returners, 0),
@@ -300,7 +302,7 @@ export default function MeetingBoard() {
 
   const personCols = (ranked: boolean): Col<Person>[] => [
     { key: "name", label: ranked ? "الموظف" : "المشرف", name: true, sort: (p) => p.salesman_name,
-      render: (p) => <><span className="font-semibold">{p.salesman_name}</span><span className="block text-[10px] text-muted-foreground">{branchName(p.branch_code)}{p.invoices < MIN_INV ? " · فواتير قليلة" : ""}{outIds.has(p.id) ? " · برا ميزانية الجوايز" : ""}</span></> },
+      render: (p) => <><span className="font-semibold">{p.salesman_name}</span><span className="block text-[10px] text-muted-foreground">{branchName(p.branch_code)}{p.invoices < MIN_INV ? " · فواتير قليلة" : ""}{outIds.has(p.id) ? " · برا ميزانية الجوايز" : splitOut.has(p.id) ? " · نصيبه من جايزة الفرع برا الميزانية" : ""}</span></> },
     { key: "score", label: "الجودة", sort: (p) => p.score, render: (p) => <span className={`text-base font-black ${scoreCls(p.score)}`}>{p.score ?? "—"}</span> },
     { wide: true, key: "inv", label: "فواتير", sort: (p) => p.invoices, render: (p) => <span className="font-bold">{p.invoices}</span> },
     { key: "rec", label: "سجّل الزبون", sort: (p) => ratio(p.with_both, p.invoices), render: (p) => of(p.with_both, p.invoices, true) },
